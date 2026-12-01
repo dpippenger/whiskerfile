@@ -140,7 +140,7 @@ Pets, records, labs, trends, health records, PDF reports and AI lab import have 
 
 #### Acceptance Criteria
 
-1. THE image SHALL build from `oven/bun:1.4.4-slim`, install Chromium and tini, run the source with `bun src/server/index.ts` under `/usr/bin/tini --` as a non-root user, and set `NODE_ENV=production`, `DATA_DIR=/data`, `BACKUP_DIR=/backups` and `CHROMIUM_PATH=/usr/bin/chromium` (manual)
+1. THE image SHALL build from `oven/bun:1.4.5-slim`, install Chromium and tini, run the source with `bun src/server/index.ts` under `/usr/bin/tini --` as a non-root user, and set `NODE_ENV=production`, `DATA_DIR=/data`, `BACKUP_DIR=/backups` and `CHROMIUM_PATH=/usr/bin/chromium` (manual)
 2. THE image SHALL check health every 30 s by fetching `http://localhost:3000/healthz` with a 3 s timeout (manual)
 3. THE compose `app` service SHALL publish no host port, run as `${APP_UID:-1000}:${APP_GID:-1000}`, mount `./data` at `/data` and `${BACKUP_PATH:-./backups}` at `/backups`, and pass only `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `BACKUP_CRON`, `ANTHROPIC_API_KEY` and `TZ` (default `UTC`) (manual)
 4. IF `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` or `TUNNEL_TOKEN` is unset, THE compose file SHALL refuse to start (`:?`) (manual)
