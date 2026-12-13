@@ -45,7 +45,7 @@ Each person turns reminders on per device in Settings, under **Reminders**, and 
 
 ## Reading lab reports with Claude
 
-With `ANTHROPIC_API_KEY` set in `.env`, the lab form gets **Read results from a document**. Pick the lab's PDF or a photo of a printed receipt: the document is attached to the report and sent to Anthropic's API, which reads each result, unit and range as printed and matches them to your list of tests. The form is filled in for you to check; nothing is saved until you save it. Values you have already typed are kept, results that aren't in your list are listed for you to add by hand, and no range is ever filled in that the document doesn't print. It uses Claude Opus 5.5, and each document read is billed to your Anthropic account. Without a key, the button explains what to set.
+With `ANTHROPIC_API_KEY` set in `.env`, the lab form gets **Read results from a document**. Pick the lab's PDF or a photo of a printed receipt: the document is attached to the report and sent to Anthropic's API, which reads each result, unit and range as printed and matches them to your list of tests. The form is filled in for you to check; nothing is saved until you save it. Values you have already typed are kept, results that aren't in your list are listed for you to add by hand, and no range is ever filled in that the document doesn't print. When the vet printed on the report is one of your saved vets, that vet is selected; a vet is never added from a document. It uses Claude Opus 5.5, and each document read is billed to your Anthropic account. Without a key, the button explains what to set.
 
 ## Development
 
