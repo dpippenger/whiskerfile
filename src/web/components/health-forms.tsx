@@ -1,13 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import type { ZodType } from "zod";
-import type { Condition, Medication, Vaccination } from "../../server/db/schema";
+import type { Condition, Medication, MedicationDose, Vaccination } from "../../server/db/schema";
 import { localToday } from "../../shared/dates";
 import {
   CONDITION_KIND_LABEL,
   CONDITION_KINDS,
   conditionInput,
+  medicationDoseInput,
   medicationInput,
+  REPEAT_UNITS,
   vaccinationInput,
   VACCINE_SUGGESTIONS,
 } from "../../shared/health";
@@ -16,10 +18,11 @@ import { Field, Input, Select, Textarea } from "./ui/field";
 import { FormActions, issuesToErrors, type Errors } from "./record-forms";
 import { VetPicker } from "./vets";
 
-type Kind = "vaccinations" | "medications" | "conditions";
+// A dose is only ever edited here; "Mark as given" adds one.
+type Kind = "vaccinations" | "medications" | "conditions" | "medication-doses";
 
 /**
- * State, validation and saving shared by the three health forms. `path` is the
+ * State, validation and saving shared by the health forms. `path` is the
  * API collection; a record being edited is saved in place, otherwise added to
  * the pet.
  */
@@ -166,9 +169,18 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
       endDate: record?.endDate ?? "",
       reason: record?.reason ?? "",
       notes: record?.notes ?? "",
+      repeatEvery: record?.repeatEvery ? String(record.repeatEvery) : "",
+      repeatUnit: record?.repeatUnit ?? "month",
     },
     record?.id,
     onDone,
+    [],
+    // No number means the medication doesn't repeat, whatever the unit reads.
+    ({ repeatEvery, repeatUnit, ...f }) => ({
+      ...f,
+      repeatEvery: repeatEvery.trim() ? Number(repeatEvery) : null,
+      repeatUnit: repeatEvery.trim() ? repeatUnit : null,
+    }),
   );
   return (
     <form onSubmit={submit} noValidate className="space-y-5">
@@ -191,7 +203,51 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
         <Field label="Reason" htmlFor={`${id}-reason`} error={errors.reason} className="sm:col-span-2">
           <Input {...field("reason")} autoComplete="off" />
         </Field>
+        <Field
+          label="Repeats every"
+          htmlFor={`${id}-repeatEvery`}
+          error={errors.repeatEvery}
+          hint="For a dose given on an interval, such as a flea or worming treatment: the interval from the vet or the label. Leave empty otherwise."
+          className="sm:col-span-2"
+        >
+          <div className="flex gap-2">
+            <Input {...field("repeatEvery")} type="number" inputMode="numeric" min={1} max={999} className="w-24" />
+            <Select {...field("repeatUnit")} invalid={false} aria-label="Interval unit" className="flex-1">
+              {REPEAT_UNITS.map((unit) => (
+                <option key={unit} value={unit}>
+                  {UNIT_LABEL[unit]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </Field>
       </div>
+      <Field label="Notes" htmlFor={`${id}-notes`} error={errors.notes}>
+        <Textarea {...field("notes")} rows={3} />
+      </Field>
+      {actions}
+    </form>
+  );
+}
+
+const UNIT_LABEL = { day: "days", week: "weeks", month: "months" } as const;
+
+/** Corrects or removes one logged dose of a medication. */
+export function DoseForm({ petId, record, onDone }: { petId: number; record: MedicationDose; onDone: () => void }) {
+  const { id, errors, field, submit, actions } = useHealthForm(
+    petId,
+    "medication-doses",
+    medicationDoseInput,
+    { date: record.date, notes: record.notes ?? "" },
+    record.id,
+    onDone,
+    ["date"],
+  );
+  return (
+    <form onSubmit={submit} noValidate className="space-y-5">
+      <Field label="Date given" htmlFor={`${id}-date`} error={errors.date}>
+        <Input {...field("date")} type="date" />
+      </Field>
       <Field label="Notes" htmlFor={`${id}-notes`} error={errors.notes}>
         <Textarea {...field("notes")} rows={3} />
       </Field>

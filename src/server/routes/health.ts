@@ -1,14 +1,16 @@
-import { desc, eq } from "drizzle-orm";
-import { conditionInput, medicationInput, vaccinationInput } from "../../shared/health";
+import { desc, eq, sql } from "drizzle-orm";
+import { conditionInput, medicationDoseInput, medicationInput, vaccinationInput } from "../../shared/health";
 import type { Db } from "../db";
 import {
   conditions,
+  medicationDoses,
   medications,
   pets,
   users,
   vaccinations,
   type Condition,
   type Medication,
+  type MedicationDose,
   type Vaccination,
 } from "../db/schema";
 import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
@@ -17,14 +19,29 @@ import { unknownVet } from "./vets";
 type WithAuthor<T> = T & { author: string };
 export type PetHealth = {
   vaccinations: WithAuthor<Vaccination>[];
-  medications: WithAuthor<Medication>[];
+  /** Each course with its dose log, newest dose first. */
+  medications: (WithAuthor<Medication> & { doses: WithAuthor<MedicationDose>[] })[];
   conditions: WithAuthor<Condition>[];
 };
+
+/** The day a medication was last given: the latest date in its dose log, null with none. For a select from `medications`. */
+export const lastDose = sql<
+  string | null
+>`(select max(date) from medication_doses where medication_id = medications.id)`.as("lastDose");
 
 const petExists = (db: Db, id: number) => !!db.select({ id: pets.id }).from(pets).where(eq(pets.id, id)).get();
 
 /** A pet's vaccinations, medications and conditions, newest first, with who added each. */
 export function petHealth(db: Db, petId: number): PetHealth {
+  const doses = db
+    .select({ row: medicationDoses, author: users.name })
+    .from(medicationDoses)
+    .innerJoin(medications, eq(medications.id, medicationDoses.medicationId))
+    .innerJoin(users, eq(users.id, medicationDoses.createdBy))
+    .where(eq(medications.petId, petId))
+    .orderBy(desc(medicationDoses.date), desc(medicationDoses.id))
+    .all()
+    .map(({ row, author }) => ({ ...row, author }));
   return {
     vaccinations: db
       .select({ row: vaccinations, author: users.name })
@@ -41,7 +58,7 @@ export function petHealth(db: Db, petId: number): PetHealth {
       .where(eq(medications.petId, petId))
       .orderBy(desc(medications.startDate), desc(medications.id))
       .all()
-      .map(({ row, author }) => ({ ...row, author })),
+      .map(({ row, author }) => ({ ...row, author, doses: doses.filter((d) => d.medicationId === row.id) })),
     conditions: db
       .select({ row: conditions, author: users.name })
       .from(conditions)
@@ -125,6 +142,42 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         const id = idParam(req.params.id);
         const row = id ? db.delete(medications).where(eq(medications.id, id)).returning().get() : undefined;
         return row ? new Response(null, { status: 204 }) : error(404, "Medication not found");
+      }),
+    },
+
+    // The dose log: each dose given, with who logged it. Several on one day are fine.
+    "/api/medications/:id/doses": {
+      POST: authed<"/api/medications/:id/doses">(async (req, user) => {
+        const medicationId = idParam(req.params.id);
+        if (
+          !medicationId ||
+          !db.select({ id: medications.id }).from(medications).where(eq(medications.id, medicationId)).get()
+        ) {
+          return error(404, "Medication not found");
+        }
+        const parsed = await parseJson(req, medicationDoseInput);
+        if ("response" in parsed) return parsed.response;
+        const row = db
+          .insert(medicationDoses)
+          .values({ ...parsed.data, medicationId, createdBy: user.id, createdAt: Date.now() })
+          .returning()
+          .get();
+        return Response.json(row, { status: 201 });
+      }),
+    },
+    "/api/medication-doses/:id": {
+      PUT: authed<"/api/medication-doses/:id">(async (req) => {
+        const id = idParam(req.params.id);
+        if (!id) return error(404, "Dose not found");
+        const parsed = await parseJson(req, medicationDoseInput);
+        if ("response" in parsed) return parsed.response;
+        const row = db.update(medicationDoses).set(parsed.data).where(eq(medicationDoses.id, id)).returning().get();
+        return row ? Response.json(row) : error(404, "Dose not found");
+      }),
+      DELETE: authed<"/api/medication-doses/:id">((req) => {
+        const id = idParam(req.params.id);
+        const row = id ? db.delete(medicationDoses).where(eq(medicationDoses.id, id)).returning().get() : undefined;
+        return row ? new Response(null, { status: 204 }) : error(404, "Dose not found");
       }),
     },
 
