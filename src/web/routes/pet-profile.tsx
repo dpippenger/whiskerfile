@@ -15,7 +15,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import type { Condition, Medication, MedicationDose, Pet, Vaccination } from "../../server/db/schema";
+import type { Condition, Medication, MedicationDose, MedicationSupply, Pet, Vaccination } from "../../server/db/schema";
 import type { CalendarAppointment } from "../../shared/calendar";
 import { formatAge, formatDate, localToday } from "../../shared/dates";
 import { CHIP_LOOKUP_URL, reproductiveLabel, SEX_LABEL, SPECIES_LABEL } from "../../shared/pets";
@@ -24,7 +24,7 @@ import { Page } from "../components/page";
 import { PetPhoto } from "../components/pet-photo";
 import { AppointmentForm, PetAppointments } from "../components/appointment-form";
 import { FileForm, FilesTab } from "../components/attachments";
-import { ConditionForm, DoseForm, MedicationForm, VaccinationForm } from "../components/health-forms";
+import { ConditionForm, DoseForm, MedicationForm, SupplyForm, VaccinationForm } from "../components/health-forms";
 import { HealthTab } from "../components/health-tab";
 import { ReportButton } from "../components/report-dialog";
 import { LabReportView, LabsTab } from "../components/labs";
@@ -115,6 +115,7 @@ type DialogState =
   | { mode: "vaccination"; record?: Vaccination }
   | { mode: "medication"; record?: Medication }
   | { mode: "dose"; record: MedicationDose }
+  | { mode: "supply"; medication: Medication; record?: MedicationSupply }
   | { mode: "condition"; record?: Condition }
   | null;
 
@@ -150,6 +151,7 @@ function dialogTitle(state: Exclude<DialogState, null>): string {
   if (state.mode === "vaccination") return state.record ? "Edit vaccination" : "Add vaccination";
   if (state.mode === "medication") return state.record ? "Edit medication" : "Add medication";
   if (state.mode === "dose") return "Edit dose";
+  if (state.mode === "supply") return state.record ? "Edit supply entry" : `Update ${state.medication.drug} supply`;
   if (state.mode === "condition") return state.record ? "Edit condition" : "Add condition";
   const what = state.kind === "vet" ? "vet visit" : "home exam";
   return state.entry ? `Edit ${what}` : `Add ${what}`;
@@ -194,7 +196,9 @@ function Records({
           ? { mode: "weight", measurement: editing.measurement }
           : editing.type === "file"
             ? { mode: "file", attachment: editing.attachment }
-            : ({ mode: editing.type, record: editing.record } as DialogState),
+            : editing.type === "supply"
+              ? { mode: "supply", medication: editing.medication, record: editing.record }
+              : ({ mode: editing.type, record: editing.record } as DialogState),
     );
 
   const error = records.error ?? weights.error ?? labs.error ?? health.error;
@@ -332,6 +336,9 @@ function Records({
         {dialog?.mode === "vaccination" && <VaccinationForm petId={petId} record={dialog.record} onDone={close} />}
         {dialog?.mode === "medication" && <MedicationForm petId={petId} record={dialog.record} onDone={close} />}
         {dialog?.mode === "dose" && <DoseForm petId={petId} record={dialog.record} onDone={close} />}
+        {dialog?.mode === "supply" && (
+          <SupplyForm petId={petId} medicationId={dialog.medication.id} record={dialog.record} onDone={close} />
+        )}
         {dialog?.mode === "condition" && <ConditionForm petId={petId} record={dialog.record} onDone={close} />}
       </Dialog>
     </div>

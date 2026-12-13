@@ -17,7 +17,7 @@ import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
 import { cn } from "../lib/utils";
 
-const ICON = { vaccine: Syringe, medication: Pill, dose: Pill, appointment: CalendarClock };
+const ICON = { vaccine: Syringe, medication: Pill, dose: Pill, supply: Pill, appointment: CalendarClock };
 
 /** The first day of the week where the reader lives (0 is Sunday); Monday when the browser doesn't say. */
 function weekStart(): number {
@@ -81,7 +81,7 @@ function EventRow({ event, showDate = false, onOpen }: { event: CalendarEvent; s
       </span>
       {event.status === "overdue" && (
         <Badge tone="danger" className="shrink-0">
-          {event.kind === "appointment" ? "Not recorded" : "Overdue"}
+          {event.kind === "appointment" ? "Not recorded" : event.kind === "supply" ? "Ran out" : "Overdue"}
         </Badge>
       )}
       {event.status === "today" && (
@@ -169,8 +169,24 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
   // Refetched on every close, a cancel included: a refused save means the list is out of date.
   const close = () => {
     setDialog(null);
+    if (params.has("appointment")) {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("appointment");
+          return next;
+        },
+        { replace: true },
+      );
+    }
     void queryClient.invalidateQueries({ queryKey: ["calendar"] });
   };
+  // A reminder's address names its appointment: that form is open until it is closed.
+  const linked = calendar.data?.appointments.find(
+    (appointment) =>
+      String(appointment.id) === params.get("appointment") && pets.some((pet) => pet.id === appointment.petId),
+  );
+  const shown: DialogState = dialog ?? (linked ? { mode: "appointment", appointment: linked } : null);
   const open: Open = (appointment) => setDialog({ mode: "appointment", appointment });
 
   const weeks = monthWeeks(month, weekStart());
@@ -320,22 +336,22 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
         </ol>
       </div>
 
-      <Dialog open={dialog !== null} onClose={close} title={dialog ? dialogTitle(dialog) : ""}>
-        {dialog?.mode === "appointment" && (
+      <Dialog open={shown !== null} onClose={close} title={shown ? dialogTitle(shown) : ""}>
+        {shown?.mode === "appointment" && (
           <AppointmentForm
             pets={pets}
-            appointment={dialog.appointment}
+            appointment={shown.appointment}
             defaultPetId={petId}
             today={today}
             onDone={close}
             onRecordVisit={(appointment) => setDialog({ mode: "visit", appointment, kind: "vet" })}
           />
         )}
-        {dialog?.mode === "visit" && (
+        {shown?.mode === "visit" && (
           <EntryForm
-            petId={dialog.appointment.petId}
+            petId={shown.appointment.petId}
             units={units}
-            appointment={dialog.appointment}
+            appointment={shown.appointment}
             onKindChange={(kind) => setDialog((d) => (d?.mode === "visit" ? { ...d, kind } : d))}
             onDone={close}
           />

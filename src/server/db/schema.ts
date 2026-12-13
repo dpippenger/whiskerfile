@@ -1,8 +1,9 @@
 import { index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import { CONDITION_KINDS, REPEAT_UNITS } from "../../shared/health";
+import { CONDITION_KINDS, REPEAT_UNITS, SUPPLY_KINDS } from "../../shared/health";
 import { ANALYTE_CATEGORIES, COMPARATORS, LAB_SOURCES } from "../../shared/labs";
 import { CHART_COLORS, REPRODUCTIVE, SEXES, SPECIES } from "../../shared/pets";
 import { ENTRY_KINDS, TEMPERATURE_UNITS, VITALS, WEIGHT_UNITS } from "../../shared/records";
+import { DEFAULT_LEAD_DAYS } from "../../shared/reminders";
 
 // Timestamps are epoch milliseconds so rows serialise to JSON unchanged.
 // Calendar dates are "YYYY-MM-DD" text (see src/shared/dates.ts).
@@ -14,6 +15,10 @@ export const users = sqliteTable("users", {
   // Null means "follow the browser's locale".
   weightUnit: text({ enum: WEIGHT_UNITS }),
   temperatureUnit: text({ enum: TEMPERATURE_UNITS }),
+  // Reminder preferences belong to the person, not the device (src/shared/reminders.ts).
+  reminderLeadDays: integer().notNull().default(DEFAULT_LEAD_DAYS),
+  // Calendar event kinds turned off; a kind added later is on for everyone.
+  reminderMutedKinds: text({ mode: "json" }).$type<string[]>().notNull().default([]),
   createdAt: integer().notNull(),
 });
 
@@ -286,6 +291,11 @@ export const medications = sqliteTable(
     repeatUnit: text({ enum: REPEAT_UNITS }),
     // Doses a day as entered from the vet's instructions or the label; null when a day's doses are not counted.
     dosesPerDay: integer(),
+    // Supply, all as the household entered it: units used each dose (0.5 for half a tablet),
+    // refills left on the prescription, and how many days before running out to warn.
+    amountPerDose: real(),
+    refillsRemaining: integer(),
+    supplyWarnDays: integer(),
     createdBy: integer()
       .notNull()
       .references(() => users.id),
@@ -313,6 +323,29 @@ export const medicationDoses = sqliteTable(
     createdAt: integer().notNull(),
   },
   (t) => [index("medication_doses_medication_date").on(t.medicationId, t.date)],
+);
+
+/**
+ * What was on hand of a medication on a day, after a refill or by a count.
+ * The latest entry (by date, then id) is the quantity the run-out estimate
+ * starts from; the rest is the history of refills and counts.
+ */
+export const medicationSupplies = sqliteTable(
+  "medication_supplies",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    medicationId: integer()
+      .notNull()
+      .references(() => medications.id, { onDelete: "cascade" }),
+    kind: text({ enum: SUPPLY_KINDS }).notNull(),
+    date: text().notNull(),
+    quantity: real().notNull(),
+    createdBy: integer()
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer().notNull(),
+  },
+  (t) => [index("medication_supplies_medication_date").on(t.medicationId, t.date)],
 );
 
 /** A diagnosis, allergy, surgery or dental procedure, active until resolved. */
@@ -362,7 +395,62 @@ export const appointments = sqliteTable(
   (t) => [index("appointments_pet").on(t.petId)],
 );
 
+/**
+ * The server's VAPID key pair, generated at first start (src/server/push.ts).
+ * Browsers subscribe with the public key, so replacing the row would strand
+ * every device.
+ */
+export const pushKeys = sqliteTable("push_keys", {
+  // Always 1: there is one pair.
+  id: integer().primaryKey(),
+  // The uncompressed P-256 point, base64url, as browsers take it.
+  publicKey: text().notNull(),
+  // A JWK, as JSON.
+  privateKey: text().notNull(),
+});
+
+/** A browser that switched reminders on: its push subscription. */
+export const pushDevices = sqliteTable(
+  "push_devices",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    userId: integer()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text().notNull().unique(),
+    p256dh: text().notNull(),
+    auth: text().notNull(),
+    // "Chrome on Android", from the User-Agent that subscribed.
+    label: text().notNull(),
+    createdAt: integer().notNull(),
+  },
+  (t) => [index("push_devices_user").on(t.userId)],
+);
+
+/**
+ * Every reminder sent: one row per person, event and stage, written before
+ * the notification goes out. The unique index is what makes sending
+ * idempotent across restarts and re-runs.
+ */
+export const reminderLog = sqliteTable(
+  "reminder_log",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    userId: integer()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // A calendar event's key ("vaccine-12") and the date it had when reminded.
+    eventKey: text().notNull(),
+    eventDate: text().notNull(),
+    stage: text({ enum: ["ahead", "day"] }).notNull(),
+    // The server's date when it was sent; one digest per person per day.
+    sentOn: text().notNull(),
+  },
+  (t) => [uniqueIndex("reminder_log_once").on(t.userId, t.eventKey, t.eventDate, t.stage)],
+);
+
 export type User = typeof users.$inferSelect;
+export type PushDevice = typeof pushDevices.$inferSelect;
 export type ChipRegistry = typeof chipRegistries.$inferSelect;
 export type StoredFile = typeof files.$inferSelect;
 export type Vet = typeof vets.$inferSelect;
@@ -376,5 +464,6 @@ export type LabResult = typeof labResults.$inferSelect;
 export type Vaccination = typeof vaccinations.$inferSelect;
 export type Medication = typeof medications.$inferSelect;
 export type MedicationDose = typeof medicationDoses.$inferSelect;
+export type MedicationSupply = typeof medicationSupplies.$inferSelect;
 export type Condition = typeof conditions.$inferSelect;
 export type BackupRun = typeof backupRuns.$inferSelect;

@@ -1,72 +1,75 @@
 import { asc, eq, isNotNull, or, sql } from "drizzle-orm";
 import { appointmentInput, type CalendarData } from "../../shared/calendar";
+import type { Db } from "../db";
 import { appointments, medications, pets, vaccinations } from "../db/schema";
 import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
-import { dailyDoseDates, lastDose } from "./health";
+import { dailyDoseDates, lastDose, latestSupplies } from "./health";
 import { unknownVet } from "./vets";
 
-export function calendarRoutes({ db }: AppContext, authed: Authed) {
-  /**
-   * Every pet's dated records as stored. What is due, late or today depends on
-   * the reader's date, so the browser works it out (calendarEvents); nothing
-   * here reads the server's clock.
-   */
-  function calendar(): CalendarData {
-    const doseDates = dailyDoseDates(db);
-    return {
-      pets: db
-        .select({ id: pets.id, name: pets.name, chartColor: pets.chartColor, deceasedOn: pets.deceasedOn })
-        .from(pets)
-        .orderBy(asc(sql`${pets.name} collate nocase`))
-        .all(),
-      vaccinations: db
-        .select({
-          id: vaccinations.id,
-          petId: vaccinations.petId,
-          vaccine: vaccinations.vaccine,
-          dateGiven: vaccinations.dateGiven,
-          dueDate: vaccinations.dueDate,
-        })
-        .from(vaccinations)
-        .orderBy(asc(vaccinations.id))
-        .all(),
-      medications: db
-        .select({
-          id: medications.id,
-          petId: medications.petId,
-          drug: medications.drug,
-          startDate: medications.startDate,
-          endDate: medications.endDate,
-          repeatEvery: medications.repeatEvery,
-          repeatUnit: medications.repeatUnit,
-          dosesPerDay: medications.dosesPerDay,
-          lastDose,
-        })
-        .from(medications)
-        .where(
-          or(isNotNull(medications.endDate), isNotNull(medications.repeatEvery), isNotNull(medications.dosesPerDay)),
-        )
-        .orderBy(asc(medications.id))
-        .all()
-        .map((m) => ({ ...m, doseDates: doseDates.get(m.id) ?? [] })),
-      appointments: db
-        .select({
-          id: appointments.id,
-          petId: appointments.petId,
-          date: appointments.date,
-          time: appointments.time,
-          vetId: appointments.vetId,
-          reason: appointments.reason,
-          notes: appointments.notes,
-        })
-        .from(appointments)
-        .orderBy(asc(appointments.id))
-        .all(),
-    };
-  }
-
+/**
+ * Every pet's dated records as stored. What is due, late or today depends on
+ * the reader's date, so the browser works it out (calendarEvents); nothing
+ * here reads the server's clock. The daily reminders read the same rows.
+ */
+export function calendarData(db: Db): CalendarData {
+  const doseDates = dailyDoseDates(db);
+  const supplies = latestSupplies(db);
   return {
-    "/api/calendar": { GET: authed(() => Response.json(calendar())) },
+    pets: db
+      .select({ id: pets.id, name: pets.name, chartColor: pets.chartColor, deceasedOn: pets.deceasedOn })
+      .from(pets)
+      .orderBy(asc(sql`${pets.name} collate nocase`))
+      .all(),
+    vaccinations: db
+      .select({
+        id: vaccinations.id,
+        petId: vaccinations.petId,
+        vaccine: vaccinations.vaccine,
+        dateGiven: vaccinations.dateGiven,
+        dueDate: vaccinations.dueDate,
+      })
+      .from(vaccinations)
+      .orderBy(asc(vaccinations.id))
+      .all(),
+    medications: db
+      .select({
+        id: medications.id,
+        petId: medications.petId,
+        drug: medications.drug,
+        startDate: medications.startDate,
+        endDate: medications.endDate,
+        repeatEvery: medications.repeatEvery,
+        repeatUnit: medications.repeatUnit,
+        dosesPerDay: medications.dosesPerDay,
+        amountPerDose: medications.amountPerDose,
+        refillsRemaining: medications.refillsRemaining,
+        supplyWarnDays: medications.supplyWarnDays,
+        lastDose,
+      })
+      .from(medications)
+      .where(or(isNotNull(medications.endDate), isNotNull(medications.repeatEvery), isNotNull(medications.dosesPerDay)))
+      .orderBy(asc(medications.id))
+      .all()
+      .map((m) => ({ ...m, doseDates: doseDates.get(m.id) ?? [], supply: supplies.get(m.id) ?? null })),
+    appointments: db
+      .select({
+        id: appointments.id,
+        petId: appointments.petId,
+        date: appointments.date,
+        time: appointments.time,
+        vetId: appointments.vetId,
+        reason: appointments.reason,
+        notes: appointments.notes,
+      })
+      .from(appointments)
+      .orderBy(asc(appointments.id))
+      .all(),
+  };
+}
+
+export function calendarRoutes({ db }: AppContext, authed: Authed) {
+  return {
+    "/api/calendar": { GET: authed(() => Response.json(calendarData(db))) },
 
     "/api/pets/:id/appointments": {
       POST: authed<"/api/pets/:id/appointments">(async (req, user) => {

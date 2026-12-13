@@ -94,7 +94,13 @@ const booked = (date: string, time: string, reason: string) => ({ date, time, ve
  * overdue since October, a visit on Nov 20 and one on Dec 8), Zeus (a course
  * ending Nov 30) and Pepper, who has passed away but still has rows.
  */
-async function open(today: string | null = TODAY, address = "/calendar", view: "calendar" | "pet" = "calendar") {
+async function open(
+  today: string | null = TODAY,
+  address = "/calendar",
+  view: "calendar" | "pet" = "calendar",
+  /** Records added to Miso before the screen is shown. */
+  more?: (post: (path: string, body: object) => Promise<number>, miso: number) => Promise<void>,
+) {
   const api = await startApi();
   const { call } = api;
   const post = async (path: string, body: object) =>
@@ -124,6 +130,7 @@ async function open(today: string | null = TODAY, address = "/calendar", view: "
   const vet = await post("/api/vets", { ...VET, name: "Dr. Okafor" });
   await post(`/api/pets/${miso}/appointments`, { ...booked("2026-12-08", "14:30", "Thyroid recheck"), vetId: vet });
   await post(`/api/pets/${pepper}/appointments`, booked("2026-11-27", "", "Pepper's check-up"));
+  await more?.(post, miso);
 
   // An address held in memory: the router's own listens to the window it was
   // first imported under, which is another test file's.
@@ -139,7 +146,8 @@ async function open(today: string | null = TODAY, address = "/calendar", view: "
   /** Every address visited, oldest first. */
   const visited = route.history!;
   // The pet filter fills in once the calendar has loaded; a pet's page lists its appointments.
-  if (view === "calendar") await page.findByRole("option", { name: "Miso" });
+  // (An appointment's form opened by the address lists the pets too.)
+  if (view === "calendar") await page.findAllByRole("option", { name: "Miso" });
   else await page.findByRole("list", { name: "Appointments" });
 
   const texts = (list: HTMLElement) => rtl.within(list).queryAllByRole("listitem");
@@ -244,6 +252,58 @@ test("an event opens the record it came from", async () => {
   expect((form.getByLabelText("Date") as HTMLInputElement).value).toBe("2026-11-20");
   // An appointment stays on its pet.
   expect((form.getByLabelText("Pet") as HTMLSelectElement).disabled).toBe(true);
+});
+
+test("a supply is on the day it runs out, and late once that day has passed", async () => {
+  const screen = await open(TODAY, "/calendar", "calendar", async (post, miso) => {
+    const supplied = async (drug: string, quantity: number) => {
+      const id = await post(`/api/pets/${miso}/medications`, {
+        drug,
+        dose: "",
+        frequency: "",
+        startDate: "2026-01-31",
+        endDate: "",
+        reason: "",
+        notes: "",
+        dosesPerDay: 1,
+        amountPerDose: 1,
+      });
+      await post(`/api/medications/${id}/supplies`, { kind: "count", date: "2026-11-20", quantity });
+    };
+    // Three tablets cover Nov 20 to 22; nine cover through the 28th.
+    await supplied("Methimazole", 3);
+    await supplied("Benazepril", 9);
+  });
+  const late = screen.texts(screen.attention()!).map((item) => item.textContent);
+  expect(late.at(-1)).toMatch(/Methimazole runs out.*Miso.*Nov.*23.*Ran out/);
+  const upcoming = screen.inAgenda().getByRole("link", { name: /Benazepril runs out/ });
+  expect(upcoming.getAttribute("href")).toBe(`/pets/${screen.miso}/health`);
+  expect(screen.agenda().find((day) => day.includes("Benazepril"))).toMatch(/Nov(ember)? 29/);
+});
+
+test("an address that names an appointment opens its form, as a reminder's does", async () => {
+  // The recheck is the first appointment stored; a reminder about it opens this address.
+  const screen = await open(TODAY, "/calendar?month=2026-12&appointment=1");
+  expect(screen.recheck).toBe(1);
+  const form = screen.dialog("Edit appointment");
+  expect((form.getByLabelText("Reason") as HTMLInputElement).value).toBe("Blood pressure recheck");
+  // Its day has come, so the visit can be recorded straight from the reminder.
+  expect(form.getByRole("button", { name: "Record the visit" })).toBeTruthy();
+
+  // Closing drops the appointment from the address without a new history entry, and keeps the month.
+  rtl.fireEvent.click(form.getByRole("button", { name: "Cancel" }));
+  expect(page.queryByRole("dialog")).toBeNull();
+  expect(screen.visited).toEqual(["/calendar?month=2026-12"]);
+  expect(page.getByRole("heading", { level: 2, name: /December 2026/ })).toBeTruthy();
+});
+
+test("an address that names no appointment of a living pet opens nothing", async () => {
+  // 3 is Pepper's, who has passed away; 99 does not exist.
+  await open(TODAY, "/calendar?appointment=3");
+  expect(page.queryByRole("dialog")).toBeNull();
+  rtl.cleanup();
+  await open(TODAY, "/calendar?appointment=99");
+  expect(page.queryByRole("dialog")).toBeNull();
 });
 
 test("an appointment can be added and deleted from the calendar", async () => {

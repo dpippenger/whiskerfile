@@ -2,11 +2,11 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
-import { medicationDoses, medications } from "../../server/db/schema";
+import { medicationDoses, medications, medicationSupplies } from "../../server/db/schema";
 import { startApi } from "../../server/test-support";
 import { settled, testQueryClient } from "../test-support";
 
-// Repeating medications and short courses on the dashboard and a pet's Health
+// Repeating medications, short courses and medication supplies on the dashboard and a pet's Health
 // tab, rendered in a DOM and wired to the real API in process. Both screens read the clock, so
 // each test sets the day it is.
 
@@ -351,4 +351,141 @@ test("the medication form takes a course by its length or its stop date and stor
     .all()
     .find((m) => m.drug === "Gabapentin");
   expect(saved).toMatchObject({ startDate: "2026-11-20", endDate: "2026-11-26", dosesPerDay: 3 });
+});
+
+/**
+ * Miso has Methimazole, half a tablet twice a day with 30 counted on Nov 1 (so
+ * it runs out Dec 1, inside its week of warning) and one refill left after that one;
+ * Benazepril, which ran out on Nov 24 with no refills left; and Atenolol, with
+ * months of supply. Pepper has a medication that would have run out.
+ */
+async function openSupplies(view: View) {
+  const api = await start();
+  const { post, miso, pepper } = api;
+  const supplied = async (petId: number, drug: string, fields: object, supply: object) => {
+    const id = await post(`/api/pets/${petId}/medications`, course(drug, { supplyWarnDays: 7, ...fields }));
+    await post(`/api/medications/${id}/supplies`, supply);
+    return id;
+  };
+  const daily = { dosesPerDay: 1, amountPerDose: 1 };
+  const counted = (quantity: number) => ({ kind: "count", date: "2026-11-20", quantity });
+  const methimazole = await supplied(
+    miso,
+    "Methimazole",
+    { dosesPerDay: 2, amountPerDose: 0.5, refillsRemaining: 2 },
+    { kind: "refill", date: "2026-11-01", quantity: 30 },
+  );
+  await supplied(miso, "Benazepril", { ...daily, refillsRemaining: 0 }, counted(4));
+  await supplied(miso, "Atenolol", daily, counted(60));
+  await supplied(pepper, "Insulin", daily, counted(4));
+  show(view, miso);
+  const supplies = () => api.db.select().from(medicationSupplies).all();
+  const stored = (id: number) =>
+    api.db
+      .select()
+      .from(medications)
+      .all()
+      .find((m) => m.id === id)!;
+  return { ...api, methimazole, supplies, stored };
+}
+
+test("the dashboard warns of a supply that is running low or has run out", async () => {
+  await openSupplies("dashboard");
+  const list = await page.findByRole("list", { name: "Medications running low" });
+  // Run out first; nothing for Atenolol, which has months left, or for Pepper, who has passed away.
+  expect(rtl.within(list).getAllByRole("listitem").map(text)).toEqual([
+    "Benazepril ran out Nov 24, 2026 · prescription needs renewing",
+    "Methimazole running low · runs out Dec 1, 2026",
+  ]);
+  expect(page.getAllByRole("list", { name: "Medications running low" })).toHaveLength(1);
+  expect(document.body.textContent).not.toContain("Insulin");
+});
+
+test("the Health tab shows when each supply runs out, records a refill, and corrects or removes an entry", async () => {
+  const screen = await openSupplies("health");
+  const row = async (drug: string) => text((await page.findByText(drug)).closest("li")!);
+  expect(await row("Methimazole")).toMatch(
+    /Running low · runs out Dec 1, 2026.*30 on hand on Nov 1, 2026 · 0.5 a dose · 1 refill left/,
+  );
+  expect(await row("Benazepril")).toMatch(/Ran out Nov 24, 2026 · prescription needs renewing.*no refills left/);
+  // Far from running out: the date, with no warning.
+  expect(await row("Atenolol")).toMatch(/^Atenolol0 of 1 given todayRuns out Jan 19, 2027Since/);
+
+  // A refill today: sixty tablets last sixty days, and it used the last refill.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Update Methimazole supply" }));
+  const dialog = rtl.within(page.getByRole("dialog", { name: "Update Methimazole supply" }));
+  expect(dialog.getByLabelText<HTMLSelectElement>("Entry").value).toBe("refill");
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  expect(dialog.getByText("Use a number from 0, with up to 3 decimals")).toBeTruthy();
+  rtl.fireEvent.change(dialog.getByLabelText("Quantity on hand"), { target: { value: "60" } });
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  await rtl.waitFor(async () =>
+    expect(await row("Methimazole")).toMatch(
+      /^Methimazole0 of 2 given todayRuns out Jan 25, 2027.*60 on hand on Nov 26, 2026 · 0.5 a dose · no refills left.*Refills and counts \(2\)/,
+    ),
+  );
+  expect(screen.supplies().at(-1)).toMatchObject({ kind: "refill", date: "2026-11-26", quantity: 60 });
+  expect(screen.stored(screen.methimazole).refillsRemaining).toBe(0);
+
+  // Corrected: it was a count, of three and a half tablets. With no refills left, the warning says to renew.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Edit Methimazole refill of Nov 26, 2026", hidden: true }));
+  const edit = rtl.within(page.getByRole("dialog", { name: "Edit supply entry" }));
+  rtl.fireEvent.change(edit.getByLabelText("Entry"), { target: { value: "count" } });
+  rtl.fireEvent.change(edit.getByLabelText("Quantity on hand"), { target: { value: "3.5" } });
+  rtl.fireEvent.click(edit.getByRole("button", { name: "Save" }));
+  await rtl.waitFor(async () =>
+    expect(await row("Methimazole")).toMatch(
+      /Running low · runs out Nov 29, 2026 · prescription needs renewing.*3.5 on hand/,
+    ),
+  );
+
+  // An entry can't be dated after today.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Edit Methimazole count of Nov 26, 2026", hidden: true }));
+  const again = rtl.within(page.getByRole("dialog", { name: "Edit supply entry" }));
+  rtl.fireEvent.change(again.getByLabelText("Date"), { target: { value: "2026-11-27" } });
+  rtl.fireEvent.click(again.getByRole("button", { name: "Save" }));
+  expect(again.getByText("Can't be in the future")).toBeTruthy();
+
+  // Removed: the refill before it is what is on hand again.
+  rtl.fireEvent.click(again.getByRole("button", { name: "Delete" }));
+  rtl.fireEvent.click(again.getByRole("button", { name: "Confirm delete" }));
+  await rtl.waitFor(async () =>
+    expect(await row("Methimazole")).toMatch(
+      /runs out Dec 1, 2026.*30 on hand on Nov 1, 2026.*Refills and counts \(1\)/,
+    ),
+  );
+  expect(screen.supplies()).toHaveLength(4);
+});
+
+test("the medication form takes the amount per dose, the refills and the days of warning as typed", async () => {
+  const screen = await openSupplies("health");
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Edit Atenolol" }));
+  const dialog = rtl.within(page.getByRole("dialog", { name: "Edit medication" }));
+  const input = (label: string) => dialog.getByLabelText<HTMLInputElement>(label);
+  expect(input("Amount per dose").value).toBe("1");
+  expect(input("Refills remaining").value).toBe("");
+  expect(input("Warn when supply is under").value).toBe("7");
+
+  // The estimate is so much a dose, so many doses a day: one without the other is refused.
+  rtl.fireEvent.change(input("Doses per day"), { target: { value: "" } });
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  expect(dialog.getByText("Enter the doses per day too")).toBeTruthy();
+
+  rtl.fireEvent.change(input("Doses per day"), { target: { value: "1" } });
+  rtl.fireEvent.change(input("Amount per dose"), { target: { value: "0.25" } });
+  rtl.fireEvent.change(input("Refills remaining"), { target: { value: "3" } });
+  rtl.fireEvent.change(input("Warn when supply is under"), { target: { value: "" } });
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  // Sixty tablets at a quarter a day last 240 days from the count.
+  await rtl.waitFor(() =>
+    expect(text(page.getByText("Atenolol").closest("li")!)).toMatch(
+      /Runs out Jul 18, 2027.*60 on hand on Nov 20, 2026 · 0.25 a dose · 3 refills left/,
+    ),
+  );
+  const saved = screen.db
+    .select()
+    .from(medications)
+    .all()
+    .find((m) => m.drug === "Atenolol");
+  expect(saved).toMatchObject({ amountPerDose: 0.25, refillsRemaining: 3, supplyWarnDays: null });
 });
