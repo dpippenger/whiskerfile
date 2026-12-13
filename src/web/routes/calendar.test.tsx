@@ -1,10 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { appointments, entries } from "../../server/db/schema";
 import { startApi } from "../../server/test-support";
+import { settled, testQueryClient } from "../test-support";
 
 // The Calendar screen rendered in a DOM and wired to the real API in process.
 // The screen takes its `today` as a prop, so each test names the day it is.
@@ -53,8 +54,9 @@ beforeAll(async () => {
   ({ memoryLocation } = await import("wouter/memory-location"));
 });
 
-afterEach(() => {
-  rtl.cleanup();
+afterEach(async () => {
+  // Before the stand-ins go, and before the DOM does after the last test.
+  await settled(rtl.cleanup);
   globalThis.fetch = realFetch;
   setSystemTime();
 });
@@ -128,7 +130,7 @@ async function open(today: string | null = TODAY, address = "/calendar", view: "
   const route = memoryLocation({ path: address, record: true });
   page = rtl.within(document.body);
   rtl.render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={testQueryClient()}>
       <wouter.Router hook={route.hook} searchHook={route.searchHook}>
         {view === "calendar" ? <Calendar today={today ?? undefined} /> : <PetProfile id={miso} />}
       </wouter.Router>
@@ -441,7 +443,7 @@ test("a pet's page says so when its appointments can't be read, and reads them o
   const route = memoryLocation({ path: `/pets/${petId}` });
   page = rtl.within(document.body);
   rtl.render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={testQueryClient()}>
       <wouter.Router hook={route.hook} searchHook={route.searchHook}>
         <PetProfile id={petId} />
       </wouter.Router>

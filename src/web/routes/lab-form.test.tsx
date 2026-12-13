@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { files, labReports, vets } from "../../server/db/schema";
@@ -8,6 +8,7 @@ import type { LabReportWithResults } from "../../server/routes/labs";
 import { startApi } from "../../server/test-support";
 import { localToday } from "../../shared/dates";
 import type { Extraction } from "../../shared/lab-import";
+import { settled, testQueryClient } from "../test-support";
 
 // The lab form rendered in a DOM and wired to the real API in process: the
 // form's fetch goes through the route table, so only Claude's reading and the
@@ -54,8 +55,9 @@ beforeAll(async () => {
   ({ LabEntry } = await import("./lab-form"));
 });
 
-afterEach(() => {
-  rtl.cleanup();
+afterEach(async () => {
+  // Before the stand-ins go, and before the DOM does after the last test.
+  await settled(rtl.cleanup);
   globalThis.fetch = realFetch;
   delete globals.createImageBitmap;
   delete globals.OffscreenCanvas;
@@ -179,7 +181,7 @@ async function open(
     reportId = (await json<{ id: number }>(call(`/api/pets/${petId}/labs`, { method: "POST", body }))).id;
   }
 
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = testQueryClient();
   // Bound here, not testing-library's `screen`: that keeps the document it was imported under.
   page = rtl.within(document.body);
   const { container } = rtl.render(
