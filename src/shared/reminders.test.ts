@@ -18,6 +18,8 @@ const booked = (id: number, date: string, time: string | null, reason: string | 
   notes: null,
 });
 
+const NO_SUPPLY = { amountPerDose: null, refillsRemaining: null, supplyWarnDays: null, supply: null };
+
 /** Miso: a vaccine due in a week and a visit today at 14:30. Zeus: a course ending tomorrow, a visit last week. */
 const DATA: CalendarData = {
   pets: PETS,
@@ -34,6 +36,7 @@ const DATA: CalendarData = {
       dosesPerDay: null,
       lastDose: null,
       doseDates: [],
+      ...NO_SUPPLY,
     },
   ],
   appointments: [booked(9, TODAY, "14:30", "Thyroid recheck"), booked(3, "2026-12-01", null, "Missed check", 2)],
@@ -70,6 +73,7 @@ test("the next dose of a repeating medication is reminded like any other event",
     dosesPerDay: null,
     lastDose: "2026-11-12",
     doseDates: [],
+    ...NO_SUPPLY,
   };
   const data = { ...DATA, vaccinations: [], appointments: [], medications: [flea] };
   const on = (today: string, mutedKinds: string[] = []) => {
@@ -82,6 +86,37 @@ test("the next dose of a repeating medication is reminded like any other event",
   // Late doses are the calendar's business; a muted kind is silent.
   expect(on("2026-12-13")).toBeNull();
   expect(on("2026-12-12", ["dose"])).toBeNull();
+});
+
+test("the day a medication's supply runs out is reminded like any other event", () => {
+  // Half a tablet twice a day, ten tablets counted on Dec 2: the supply runs out on Dec 12.
+  const methimazole = {
+    id: 5,
+    petId: 1,
+    drug: "Methimazole",
+    startDate: "2026-06-12",
+    endDate: null,
+    repeatEvery: null,
+    repeatUnit: null,
+    dosesPerDay: 2,
+    lastDose: null,
+    doseDates: [],
+    amountPerDose: 0.5,
+    refillsRemaining: 0,
+    supplyWarnDays: null,
+    supply: { date: "2026-12-02", quantity: 10 },
+  };
+  const data = { ...DATA, vaccinations: [], appointments: [], medications: [methimazole] };
+  const on = (today: string, mutedKinds: string[] = ["dose"]) => {
+    const due = dueReminders(events(data, today), today, { leadDays: 3, mutedKinds });
+    return due.length ? digest(due, today) : null;
+  };
+  expect(on("2026-12-08")).toBeNull();
+  // By the person's lead time, whatever days of warning the medication has.
+  expect(on("2026-12-09")).toEqual({ title: "Miso: Methimazole runs out", body: "In 3 days", url: "/pets/1/health" });
+  expect(on("2026-12-12")).toMatchObject({ body: "Today" });
+  expect(on("2026-12-13")).toBeNull();
+  expect(on("2026-12-12", ["dose", "supply"])).toBeNull();
 });
 
 test("a kind the person turned off is never due", () => {
