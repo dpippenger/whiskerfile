@@ -40,13 +40,18 @@ export const accepted = (status: number) => status >= 200 && status < 300;
  * log is read and written with no await between, so a re-run, a restart or
  * an overlapping run never sends one twice. A person who was sent a digest
  * on `today` gets no second one that day.
+ *
+ * A person's devices are read just before their digest goes out, not once
+ * for the run, so a device removed while an earlier person's push is awaited
+ * gets nothing; a person left with no device has nothing logged.
  */
 export async function sendReminders(ctx: Context, today: string): Promise<void> {
   const { db } = ctx;
   const events = calendarEvents(calendarData(db), today);
-  const devices = Map.groupBy(db.select().from(pushDevices).all(), (device) => device.userId);
-  for (const [userId, own] of devices) {
-    const user = db.select().from(users).where(eq(users.id, userId)).get()!;
+  for (const user of db.select().from(users).all()) {
+    const userId = user.id;
+    const own = db.select().from(pushDevices).where(eq(pushDevices.userId, userId)).all();
+    if (!own.length) continue;
     const mine = eq(reminderLog.userId, userId);
     if (
       db
