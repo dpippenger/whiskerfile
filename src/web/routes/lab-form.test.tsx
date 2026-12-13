@@ -213,7 +213,16 @@ async function open(
     const selectedIndex = [...picker.options].findIndex((o) => o.textContent === label);
     rtl.fireEvent.change(picker, { target: { selectedIndex } });
   };
-  return { ...api, container, field, pick, type, notice, stored, labs, analyteId, readButton, vet, chooseVet };
+  /** Resolves when a reading or an upload the form started has failed. */
+  const failed = () =>
+    new Promise<void>((resolve) => {
+      const stop = client.getMutationCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "error") return;
+        stop();
+        resolve();
+      });
+    });
+  return { ...api, container, field, pick, type, notice, stored, labs, analyteId, readButton, vet, chooseVet, failed };
 }
 
 /** A reader that answers with `extraction` and records each document it was given. */
@@ -392,6 +401,35 @@ test("without an API key the form says what to set and detaches the document tha
   expect(await page.findByText("Reading documents needs an Anthropic API key; set ANTHROPIC_API_KEY")).toBeTruthy();
   expect(page.queryByLabelText("Remove idexx.pdf")).toBeNull();
   expect(page.queryByRole("status")).toBeNull();
+});
+
+test("a missing API key detaches the document even when the refusal arrives before the form renders it", async () => {
+  const form = await open();
+  // React renders nothing until act's callback is over, so the upload and the
+  // 501 have both come back before the form has rendered the attached document.
+  // The typing leaves an update waiting, which makes React queue the attaching
+  // behind it instead of working it out at once.
+  await rtl.act(async () => {
+    const refused = form.failed();
+    form.type("Notes", "Fasted");
+    form.pick(pdf());
+    await refused;
+  });
+  expect(page.getByText("Reading documents needs an Anthropic API key; set ANTHROPIC_API_KEY")).toBeTruthy();
+  expect(page.queryAllByLabelText("Remove idexx.pdf")).toHaveLength(0);
+  expect(form.field("Notes").value).toBe("Fasted");
+});
+
+test("a missing API key leaves a document attached that was attached before it was picked for reading", async () => {
+  const form = await open();
+  const attach = form.container.querySelector('input[type="file"]:not([accept])')!;
+  rtl.fireEvent.change(attach, { target: { files: [pdf()] } });
+  expect(await page.findByLabelText("Remove idexx.pdf")).toBeTruthy();
+
+  // The same document again: the server stores it once, and the form holds it once.
+  form.pick(pdf());
+  expect(await page.findByText("Reading documents needs an Anthropic API key; set ANTHROPIC_API_KEY")).toBeTruthy();
+  expect(page.getAllByLabelText("Remove idexx.pdf")).toHaveLength(1);
 });
 
 test("the read picker offers only PDFs and images", async () => {
