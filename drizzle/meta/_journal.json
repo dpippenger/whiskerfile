@@ -99,13 +99,6 @@
       "when": 1797185734606,
       "tag": "0013_medication_doses",
       "breakpoints": true
-    },
-    {
-      "idx": 14,
-      "version": "6",
-      "when": 1797187789838,
-      "tag": "0014_reminders",
-      "breakpoints": true
     }
   ]
 }
