@@ -323,6 +323,14 @@ test("the medication form takes a course by its length or its stop date and stor
   rtl.fireEvent.change(length, { target: { value: "7" } });
   expect(stopped.value).toBe("2026-11-26");
 
+  // A length that isn't a whole number of days is refused and leaves the stop date alone.
+  rtl.fireEvent.change(length, { target: { value: "1.5" } });
+  expect(stopped.value).toBe("2026-11-26");
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  expect(dialog.getByText("Use a whole number of days from 1 to 9999")).toBeTruthy();
+  expect(screen.db.select().from(medications).all()[1]).toMatchObject({ drug: "Gabapentin", endDate: "2026-11-29" });
+  rtl.fireEvent.change(length, { target: { value: "7" } });
+
   // Doses per day and a repeat interval don't go together.
   rtl.fireEvent.change(dialog.getByLabelText("Doses per day"), { target: { value: "3" } });
   rtl.fireEvent.change(dialog.getByLabelText("Repeats every"), { target: { value: "1" } });

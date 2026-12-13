@@ -166,7 +166,7 @@ This spec covers the three record types, their validation and API, the Health ta
 7. THE `petAlerts()` function SHALL return as `doses` every Repeating_Medication whose Next_Dose has a Due_Status, with that date, overdue ones first, each group in drug-name order. (`src/web/lib/alerts.test.ts`)
 8. THE dashboard SHALL render them as a list labelled "Medications due", each a badge reading "{drug} overdue" (danger) or "{drug} due {date}" (warning) beside a **Mark as given** button (Requirement 13), placed in the pet's card but outside its link. (`src/web/routes/doses.test.tsx`)
 
-9. THE `petAlerts()` function SHALL return as `courses` every course with a Course_Status, each with that status, in drug-name order, and none of them in `doses`. (`src/web/lib/alerts.test.ts`)
+9. THE `petAlerts()` function SHALL return as `courses` every course with a Course_Status and no Repeat_Interval, each with that status, in drug-name order, and none of them in `doses`; a Repeating_Medication is listed by its Next_Dose only, even when it has an end date. (`src/web/lib/alerts.test.ts`)
 10. THE dashboard SHALL render them as a list labelled "Medications in progress", each with the drug and the Course_Status badges of Requirement 14.4, and **Mark as given** while today's doses are fewer than Doses_Per_Day, placed in the pet's card but outside its link. (`src/web/routes/doses.test.tsx`)
 
 ### Requirement 10: Pet summary fields for alerts
@@ -219,7 +219,7 @@ This spec covers the three record types, their validation and API, the Health ta
 3. THE Health tab SHALL offer **Mark as given** on each such course that has a Next_Dose, and the dashboard on each course it lists as due. WHEN it is pressed, THE System SHALL log a Given_Dose dated Local_Today with no notes, in that one press, and both screens and the Calendar SHALL show the new Next_Dose without a reload. (`src/web/routes/doses.test.tsx`; the Calendar is manual)
 4. THE Health tab SHALL list a course's Dose_Log under "Doses given ({n})", closed until opened, newest first, each with its date, author and notes, for current, upcoming and past courses alike, and show nothing for a course with no Given_Dose. (`src/web/routes/doses.test.tsx` for a current course; the rest is manual)
 5. THE Dose_Log SHALL give each Given_Dose an edit button opening a dialog titled "Edit dose" with its date and notes, Save, and Delete with a second, confirming press; a date after Local_Today SHALL be refused with "Can't be in the future". (`src/web/routes/doses.test.tsx`)
-6. A course with no Repeat_Interval SHALL show no Next_Dose and no **Mark as given**, and read as it did before intervals existed. (`src/web/routes/doses.test.tsx`)
+6. A course with neither a Repeat_Interval nor Doses_Per_Day SHALL show no Next_Dose and no **Mark as given**, and, without an end date, read as it did before intervals existed (Requirement 14.9 for one with an end date). (`src/web/routes/doses.test.tsx`)
 
 ### Requirement 14: Short courses
 
@@ -227,7 +227,7 @@ This spec covers the three record types, their validation and API, the Health ta
 
 #### Acceptance Criteria
 
-1. THE medication form SHALL offer "Course length" in days beside the stop date. WHEN a whole number from 1 to 9999 is typed there, THE form SHALL set the stop date to the start date plus that many days less one (`courseEndDate()`), so a 10-day course from 20 Nov stops on 29 Nov; WHEN it is emptied, THE form SHALL empty the stop date. WHEN the start and stop dates are both set, THE field SHALL read their Course_Length (`courseDays()`). The length is never sent or stored: a course entered either way is saved as a start and an end date. (`src/web/routes/doses.test.tsx`; the arithmetic in `src/shared/health.test.ts`)
+1. THE medication form SHALL offer "Course length" in days beside the stop date. WHEN a whole number from 1 to 9999 is typed there, THE form SHALL set the stop date to the start date plus that many days less one (`courseEndDate()`), so a 10-day course from 20 Nov stops on 29 Nov; WHEN it is emptied, THE form SHALL empty the stop date. IF anything else is typed there, THEN THE form SHALL leave the stop date as it is, say "Use a whole number of days from 1 to 9999" and refuse to save until it is corrected. WHEN the start and stop dates are both set, THE field SHALL read their Course_Length (`courseDays()`). The length is never sent or stored: a course entered either way is saved as a start and an end date. (`src/web/routes/doses.test.tsx`; the arithmetic in `src/shared/health.test.ts`)
 2. THE medication form SHALL offer "Doses per day" as a number, empty unless typed, and SHALL send none while it is empty. (`src/web/routes/doses.test.tsx`)
 3. THE `courseStatus()` function SHALL return, for a `current` course that has an end date or Doses_Per_Day: `progress` as the day the course is on and its Course_Length, the start date being day 1, or nothing without an end date; `doses` as the Given_Doses dated Local_Today and the Doses_Per_Day, or nothing without Doses_Per_Day; and `missed`, the doses missed from the start date to the day before Local_Today (criterion 6). It SHALL return nothing for a course that is `upcoming` or `past`, for one with neither an end date nor Doses_Per_Day, and for a Deceased_Pet. (`src/shared/health.test.ts`)
 4. THE Health tab SHALL show a course's Course_Status beside its name: "Day {n} of {length}" (info badge), "{given} of {perDay} given today" (success badge once all are given) and, when any were missed, "{n} doses missed" or "1 dose missed" (danger badge); and SHALL show a course's Doses_Per_Day as "{n} doses a day" ("1 dose a day"). (`src/web/routes/doses.test.tsx`)
@@ -405,7 +405,7 @@ stateDiagram-v2
 
 ## Out of Scope
 
-- Vaccine schedules, booster intervals, suggested due dates or built-in repeat intervals; the only computed dates are the 30-day due-soon window and a Next_Dose from an entered interval.
+- Vaccine schedules, booster intervals, suggested due dates or built-in repeat intervals; the only computed dates are the 30-day due-soon window, a Next_Dose from an entered interval, a stop date from an entered length, and the next daily dose from the Doses_Per_Day and the Dose_Log.
 - A prescription's quantity, amount per dose, refills and remaining supply; that feature is to build on the Dose_Log and Doses_Per_Day.
 - Times of day for a day's doses, a dose that is due on some days only, and a course length in weeks; Doses_Per_Day is one number for every day of the course.
 - Logging a dose for a day other than today in one step (mark it as given, then correct the date), and doses on the timeline or in the PDF report.

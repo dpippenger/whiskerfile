@@ -43,7 +43,11 @@ export function dailyDoseDates(db: Db): Map<number, string[]> {
     .where(isNotNull(medications.dosesPerDay))
     .orderBy(asc(medicationDoses.date), asc(medicationDoses.id))
     .all();
-  for (const { medicationId, date } of rows) dates.set(medicationId, [...(dates.get(medicationId) ?? []), date]);
+  for (const { medicationId, date } of rows) {
+    const list = dates.get(medicationId);
+    if (list) list.push(date);
+    else dates.set(medicationId, [date]);
+  }
   return dates;
 }
 

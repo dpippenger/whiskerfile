@@ -93,6 +93,7 @@ test("medications being given today show how far their course is, today's doses 
         course(4, "Metacam", { startDate: "2026-11-19", endDate: "2026-11-23" }), // not started
         course(5, "Cefalexin", { startDate: "2026-11-01", endDate: "2026-11-17", dosesPerDay: 2 }), // ended
         repeating(6, "Milbemax", "2026-10-01"), // neither an end date nor doses per day
+        repeating(7, "Bravecto", "2026-08-01", { endDate: "2027-01-01" }), // repeats: due, not a course
       ],
       latestLab: null,
     },
@@ -103,8 +104,8 @@ test("medications being given today show how far their course is, today's doses 
     ["Gabapentin", { day: 4, days: 10 }, null, 0],
     ["Prednisolone", null, { given: 0, perDay: 1 }, 0],
   ]);
-  // A course is not a repeating medication: nothing about it is "due".
-  expect(doses).toEqual([]);
+  // A course is not a repeating medication: nothing about it is "due", and what repeats is not a course.
+  expect(doses.map((d) => d.medication.drug)).toEqual(["Bravecto"]);
 });
 
 test("a latest report with nothing out of range raises no lab alert", () => {

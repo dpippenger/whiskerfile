@@ -187,17 +187,29 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
     }),
   );
   // The length is only another way to type the stop date: it is read from the two dates and never saved.
+  // A length that isn't a number of days is kept as typed and refused, leaving the stop date alone.
+  const [badLength, setBadLength] = useState<string | null>(null);
   const length =
-    isIsoDate(form.startDate) && isIsoDate(form.endDate) && form.endDate >= form.startDate
+    badLength ??
+    (isIsoDate(form.startDate) && isIsoDate(form.endDate) && form.endDate >= form.startDate
       ? String(courseDays(form.startDate, form.endDate))
-      : "";
+      : "");
   const setLength = (value: string) => {
     const days = Number(value);
     const valid = isIsoDate(form.startDate) && Number.isInteger(days) && days >= 1 && days <= MAX_COURSE_DAYS;
-    setForm((f) => ({ ...f, endDate: valid ? courseEndDate(f.startDate, days) : "" }));
+    setBadLength(value.trim() === "" || valid ? null : value);
+    if (value.trim() === "" || valid)
+      setForm((f) => ({ ...f, endDate: valid ? courseEndDate(f.startDate, days) : "" }));
   };
   return (
-    <form onSubmit={submit} noValidate className="space-y-5">
+    <form
+      onSubmit={(e) => {
+        if (badLength === null) submit(e);
+        else e.preventDefault();
+      }}
+      noValidate
+      className="space-y-5"
+    >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Medication" htmlFor={`${id}-drug`} error={errors.drug} className="sm:col-span-2">
           <Input {...field("drug")} autoComplete="off" />
@@ -214,10 +226,16 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
         <Field label="Stopped" htmlFor={`${id}-endDate`} error={errors.endDate} hint="Leave empty while ongoing.">
           <Input {...field("endDate")} type="date" />
         </Field>
-        <Field label="Course length" htmlFor={`${id}-length`} hint="In days, counting the first. Sets the stop date.">
+        <Field
+          label="Course length"
+          htmlFor={`${id}-length`}
+          error={badLength === null ? undefined : `Use a whole number of days from 1 to ${MAX_COURSE_DAYS}`}
+          hint="In days, counting the first. Sets the stop date."
+        >
           <Input
             id={`${id}-length`}
             value={length}
+            invalid={badLength !== null}
             onChange={(e) => setLength(e.target.value)}
             type="number"
             inputMode="numeric"

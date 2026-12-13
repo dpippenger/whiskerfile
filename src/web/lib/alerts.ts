@@ -25,7 +25,8 @@ export function petAlerts(
     })
     .sort(overdueFirst);
   const courses = pet.medications.flatMap((medication) => {
-    const status = courseStatus(medication, medication.doseDates, today);
+    // A repeating medication is listed by its next dose, not as a course, even when it has an end date.
+    const status = medication.repeatEvery ? null : courseStatus(medication, medication.doseDates, today);
     return status ? [{ medication, ...status }] : [];
   });
   const lab = pet.latestLab?.flagged.length ? pet.latestLab : null;
