@@ -6,8 +6,11 @@ import { failInterruptedRuns, runBackup } from "./backup";
 import { config } from "./config";
 import Anthropic from "@anthropic-ai/sdk";
 import { openDb } from "./db";
+import { vapidKeys, webPush } from "./push";
+import { sendReminders } from "./reminders";
 import { claudeLabReader } from "./import/claude";
 import { chromiumPdf } from "./report/pdf";
+import { localToday } from "../shared/dates";
 import { staticRoutes } from "./static";
 
 function authOptions(): AuthOptions {
@@ -35,12 +38,21 @@ const ctx = {
   backupDir: config.backupDir,
   renderPdf: config.chromiumPath ? chromiumPdf(config.chromiumPath) : undefined,
   readLab: config.anthropicApiKey ? claudeLabReader(new Anthropic({ apiKey: config.anthropicApiKey })) : undefined,
+  push: webPush(await vapidKeys(db), config.vapidSubject),
 };
 
 failInterruptedRuns(db);
 Bun.cron(config.backupCron, async () => {
   const run = await runBackup(ctx);
   if (run.status === "failed") console.error(`Backup failed: ${run.error}`);
+});
+// Not run at startup: a restart in the night must not send the day's reminders early.
+Bun.cron(config.reminderCron, async () => {
+  try {
+    await sendReminders(ctx, localToday());
+  } catch (err) {
+    console.error(`Reminders failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
 });
 
 const server = Bun.serve({

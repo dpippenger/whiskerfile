@@ -4,13 +4,15 @@ import type { Authenticate } from "./auth";
 import type { BackupContext } from "./backup";
 import type { User } from "./db/schema";
 import type { ReadLab } from "./import/claude";
+import type { Push } from "./push";
 import type { RenderPdf } from "./report/pdf";
 
 /**
  * What routes share: the database and folders, the PDF printer when Chromium
- * is configured, and the lab document reader when an Anthropic API key is.
+ * is configured, the lab document reader when an Anthropic API key is, and
+ * the sender of push notifications.
  */
-export type AppContext = BackupContext & { renderPdf?: RenderPdf; readLab?: ReadLab };
+export type AppContext = BackupContext & { renderPdf?: RenderPdf; readLab?: ReadLab; push: Push };
 
 export type Handler<P extends string> = (
   req: BunRequest<P>,
