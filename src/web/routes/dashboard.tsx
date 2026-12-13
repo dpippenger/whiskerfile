@@ -9,6 +9,7 @@ import { PetPhoto } from "../components/pet-photo";
 import { Sparkline } from "../components/sparkline";
 import { CourseBadges } from "../components/course-badges";
 import { MarkGiven } from "../components/mark-given";
+import { SupplyBadge } from "../components/supply-badge";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
 import { petAlerts } from "../lib/alerts";
@@ -44,10 +45,13 @@ function WeightLine({ pet, units }: { pet: PetSummary; units: Units }) {
   );
 }
 
-/** Vaccines overdue or due soon, then the results outside their range on the latest lab report. */
+/**
+ * Vaccines overdue or due soon, medications whose supply is low or has run
+ * out, then the results outside their range on the latest lab report.
+ */
 function Alerts({ pet, today }: { pet: PetSummary; today: string }) {
-  const { due, lab } = petAlerts(pet, today);
-  if (due.length === 0 && !lab) return null;
+  const { due, supplies, lab } = petAlerts(pet, today);
+  if (due.length === 0 && supplies.length === 0 && !lab) return null;
   return (
     <div className="space-y-2 border-t border-border pt-3">
       {due.length > 0 && (
@@ -57,6 +61,15 @@ function Alerts({ pet, today }: { pet: PetSummary; today: string }) {
               <Badge tone={status === "overdue" ? "danger" : "warning"}>
                 {dose.vaccine} {status === "overdue" ? "overdue" : `due ${formatDate(dose.dueDate!)}`}
               </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      {supplies.length > 0 && (
+        <ul aria-label="Medications running low" className="flex flex-wrap gap-1.5">
+          {supplies.map(({ medication, ...status }) => (
+            <li key={medication.id}>
+              <SupplyBadge {...status} drug={medication.drug} />
             </li>
           ))}
         </ul>
