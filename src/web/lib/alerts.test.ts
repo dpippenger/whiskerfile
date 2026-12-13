@@ -8,6 +8,16 @@ const dose = (id: number, vaccine: string, dateGiven: string, dueDate: string | 
   dateGiven,
   dueDate,
 });
+const repeating = (id: number, drug: string, lastDose: string | null, fields: object = {}) => ({
+  id,
+  drug,
+  startDate: "2025-01-01",
+  endDate: null,
+  repeatEvery: 3,
+  repeatUnit: "month" as const,
+  lastDose,
+  ...fields,
+});
 const latestLab = {
   id: 7,
   date: "2026-11-06",
@@ -24,6 +34,7 @@ test("overdue vaccines come before those due soon, and superseded or distant dos
         dose(3, "Rabies", "2023-11-01", "2024-11-01"), // superseded by the dose above
         dose(4, "FVRCP", "2025-10-14", "2026-10-14"), // overdue
       ],
+      medications: [],
       latestLab,
     },
     TODAY,
@@ -35,19 +46,48 @@ test("overdue vaccines come before those due soon, and superseded or distant dos
   expect(lab).toBe(latestLab);
 });
 
+test("repeating medications whose next dose is overdue or near are listed, overdue first", () => {
+  const { doses } = petAlerts(
+    {
+      deceasedOn: null,
+      vaccinations: [],
+      medications: [
+        repeating(1, "Advocate", "2026-09-01"), // due 1 Dec: soon
+        repeating(2, "Bravecto", "2026-08-01"), // due 1 Nov: overdue
+        repeating(3, "Milbemax", "2026-10-01"), // due 1 Jan: more than 30 days away
+        repeating(4, "Drontal", "2026-05-01", { endDate: "2026-10-01" }), // the course has ended
+      ],
+      latestLab: null,
+    },
+    TODAY,
+  );
+  expect(doses.map((d) => [d.medication.drug, d.dueDate, d.status])).toEqual([
+    ["Bravecto", "2026-11-01", "overdue"],
+    ["Advocate", "2026-12-01", "due-soon"],
+  ]);
+});
+
 test("a latest report with nothing out of range raises no lab alert", () => {
-  expect(petAlerts({ deceasedOn: null, vaccinations: [], latestLab: { ...latestLab, flagged: [] } }, TODAY)).toEqual({
+  expect(
+    petAlerts({ deceasedOn: null, vaccinations: [], medications: [], latestLab: { ...latestLab, flagged: [] } }, TODAY),
+  ).toEqual({
     due: [],
+    doses: [],
     lab: null,
   });
-  expect(petAlerts({ deceasedOn: null, vaccinations: [], latestLab: null }, TODAY).lab).toBeNull();
+  expect(petAlerts({ deceasedOn: null, vaccinations: [], medications: [], latestLab: null }, TODAY).lab).toBeNull();
 });
 
 test("a pet that has passed away raises no alerts", () => {
   expect(
     petAlerts(
-      { deceasedOn: "2026-01-12", vaccinations: [dose(1, "FVRCP", "2020-06-01", "2021-06-01")], latestLab },
+      {
+        deceasedOn: "2026-01-12",
+        vaccinations: [dose(1, "FVRCP", "2020-06-01", "2021-06-01")],
+        medications: [repeating(1, "Bravecto", "2025-01-01")],
+        latestLab,
+      },
       TODAY,
     ),
-  ).toEqual({ due: [], lab: null });
+  ).toEqual({ due: [], doses: [], lab: null });
 });

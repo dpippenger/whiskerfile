@@ -163,6 +163,11 @@ test("the calendar returns every pet's dated records as stored, with no status",
   });
   const short = await post(`/api/pets/${zeus}/medications`, course({ endDate: "2026-11-30" }));
   await post(`/api/pets/${zeus}/medications`, course({ drug: "Methimazole" }));
+  const flea = await post(
+    `/api/pets/${petId}/medications`,
+    course({ drug: "Bravecto", startDate: "2026-01-31", repeatEvery: 3, repeatUnit: "month" }),
+  );
+  for (const date of ["2026-08-01", "2026-05-02"]) await post(`/api/medications/${flea.id}/doses`, { date, notes: "" });
   const booked = await post(`/api/pets/${bella}/appointments`, appointment({ time: "" }));
 
   const res = await call("/api/calendar");
@@ -179,8 +184,29 @@ test("the calendar returns every pet's dated records as stored, with no status",
       { id: old.id, petId, vaccine: "Rabies", dateGiven: "2023-12-01", dueDate: "2024-12-01" },
       { id: latest.id, petId, vaccine: "Rabies", dateGiven: "2025-12-01", dueDate: null },
     ],
-    // Only courses with a last day.
-    medications: [{ id: short.id, petId: zeus, drug: "Amoxicillin", endDate: "2026-11-30" }],
+    // Only courses with a last day or a repeat interval, as entered, with the day each was last given.
+    medications: [
+      {
+        id: short.id,
+        petId: zeus,
+        drug: "Amoxicillin",
+        startDate: "2026-11-20",
+        endDate: "2026-11-30",
+        repeatEvery: null,
+        repeatUnit: null,
+        lastDose: null,
+      },
+      {
+        id: flea.id,
+        petId,
+        drug: "Bravecto",
+        startDate: "2026-01-31",
+        endDate: null,
+        repeatEvery: 3,
+        repeatUnit: "month",
+        lastDose: "2026-08-01",
+      },
+    ],
     appointments: [
       { id: booked.id, petId: bella, date: "2026-12-08", time: null, vetId: null, reason: "Dental check", notes: null },
     ],

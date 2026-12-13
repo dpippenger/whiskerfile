@@ -467,6 +467,28 @@ const health: [number, string, object][] = [
   ],
 ];
 for (const [petId, kind, body] of health) await call(`/pets/${petId}/${kind}`, "POST", body);
+
+// Repeating treatments with their dose logs: Miso's flea treatment is overdue
+// and her wormer is due soon; Biscuit's was given last week.
+const repeating: [string, string, number, "week" | "month", number[]][] = [
+  ["Miso", "Flea and tick spot-on", 1, "month", [100, 68, 37]],
+  ["Miso", "Wormer", 3, "month", [170, 78]],
+  ["Biscuit", "Flea and tick chew", 12, "week", [7]],
+];
+for (const [name, drug, repeatEvery, repeatUnit, givenDaysAgo] of repeating) {
+  const { id } = await call<{ id: number }>(`/pets/${idOf(name)}/medications`, "POST", {
+    drug,
+    dose: null,
+    frequency: null,
+    startDate: daysAgo(givenDaysAgo[0]!),
+    endDate: null,
+    reason: null,
+    notes: null,
+    repeatEvery,
+    repeatUnit,
+  });
+  for (const days of givenDaysAgo) await call(`/medications/${id}/doses`, "POST", { date: daysAgo(days), notes: null });
+}
 console.log("Added health records");
 
 // Booked visits for the calendar: one whose day has passed without the visit

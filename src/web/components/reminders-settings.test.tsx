@@ -273,14 +273,14 @@ test("a test to a subscription the push service has dropped says so and reads as
 test("what to be reminded of is saved as it is changed", async () => {
   const screen = await open();
   const me = () => screen.db.select().from(users).get()!;
-  const kinds = ["Vaccines due", "Medication courses ending", "Appointments"];
+  const kinds = ["Vaccines due", "Medication courses ending", "Medication doses due", "Appointments"];
   const checked = () => kinds.map((kind) => (page.getByLabelText(kind) as HTMLInputElement).checked);
-  expect(checked()).toEqual([true, true, true]);
+  expect(checked()).toEqual([true, true, true, true]);
   expect((page.getByLabelText("First reminder") as HTMLSelectElement).value).toBe("7");
   expect(rtl.within(page.getByLabelText("First reminder")).getAllByRole("option")).toHaveLength(7);
 
   rtl.fireEvent.click(page.getByLabelText("Appointments"));
-  await rtl.waitFor(() => expect(checked()).toEqual([true, true, false]));
+  await rtl.waitFor(() => expect(checked()).toEqual([true, true, true, false]));
   expect(me()).toMatchObject({ reminderLeadDays: 7, reminderMutedKinds: ["appointment"] });
 
   rtl.fireEvent.change(page.getByLabelText("First reminder"), { target: { value: "0" } });
@@ -289,7 +289,7 @@ test("what to be reminded of is saved as it is changed", async () => {
   expect(page.getByRole("option", { name: "On the day only" })).toBeTruthy();
 
   rtl.fireEvent.click(page.getByLabelText("Appointments"));
-  await rtl.waitFor(() => expect(checked()).toEqual([true, true, true]));
+  await rtl.waitFor(() => expect(checked()).toEqual([true, true, true, true]));
   expect(me()).toMatchObject({ reminderLeadDays: 0, reminderMutedKinds: [] });
 });
 

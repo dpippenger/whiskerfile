@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   addDays,
+  addInterval,
   addMonths,
   daysBetween,
   elapsed,
@@ -135,4 +136,21 @@ test("daysBetween counts whole days either way, across months and leap days", ()
   expect(daysBetween("2028-02-28", "2028-03-01")).toBe(2);
   expect(daysBetween("2026-12-08", "2026-12-01")).toBe(-7);
   for (const days of [0, 1, 30, 365]) expect(daysBetween("2026-03-01", addDays("2026-03-01", days))).toBe(days);
+});
+
+test("an interval steps by days, weeks or months, and a month step stops at a shorter month's end", () => {
+  expect(addInterval("2026-11-18", 10, "day")).toBe("2026-11-28");
+  expect(addInterval("2026-12-25", 2, "week")).toBe("2027-01-08");
+  expect(addInterval("2026-03-15", 1, "month")).toBe("2026-04-15");
+  expect(addInterval("2026-11-18", 3, "month")).toBe("2027-02-18");
+  // 31 Jan + 1 month: the last day of February, leap year or not.
+  expect(addInterval("2026-01-31", 1, "month")).toBe("2026-02-28");
+  expect(addInterval("2028-01-31", 1, "month")).toBe("2028-02-29");
+  expect(addInterval("2026-08-31", 1, "month")).toBe("2026-09-30");
+  expect(addInterval("2026-12-31", 2, "month")).toBe("2027-02-28");
+  // A day every month has is kept, across any number of years.
+  expect(addInterval("2026-12-01", 1, "month")).toBe("2027-01-01");
+  expect(addInterval("2024-02-29", 12, "month")).toBe("2025-02-28");
+  expect(addInterval("2024-02-29", 48, "month")).toBe("2028-02-29");
+  expect(addInterval("2026-05-31", 999, "month")).toBe("2109-08-31");
 });

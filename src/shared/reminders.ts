@@ -14,6 +14,7 @@ import { addDays, daysBetween } from "./dates";
 export const REMINDER_KINDS: Record<CalendarEvent["kind"], string> = {
   vaccine: "Vaccines due",
   medication: "Medication courses ending",
+  dose: "Medication doses due",
   appointment: "Appointments",
 };
 

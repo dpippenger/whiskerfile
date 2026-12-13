@@ -100,6 +100,21 @@ export function daysBetween(from: string, to: string): number {
 }
 
 /**
+ * The calendar date `count` days, weeks or months after `date`. A step in
+ * months keeps the day of the month, clamped to the end of a shorter month:
+ * one month after Jan 31 is Feb 28 or 29.
+ */
+export function addInterval(date: string, count: number, unit: "day" | "week" | "month"): string {
+  if (unit !== "month") return addDays(date, unit === "week" ? count * 7 : count);
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  const total = m - 1 + count;
+  const year = y + Math.floor(total / 12);
+  const month = (total % 12) + 1;
+  const pad = (n: number, width = 2) => String(n).padStart(width, "0");
+  return `${pad(year, 4)}-${pad(month)}-${pad(Math.min(d, daysInMonth(year, month)))}`;
+}
+
+/**
  * Whether a date lies in the future everywhere on Earth: later than tomorrow
  * in UTC. The server doesn't know the browser's time zone, and tomorrow in
  * UTC covers every zone's "today", so this is the bound the shared validators

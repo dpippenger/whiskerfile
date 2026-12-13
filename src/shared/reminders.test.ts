@@ -22,7 +22,18 @@ const booked = (id: number, date: string, time: string | null, reason: string | 
 const DATA: CalendarData = {
   pets: PETS,
   vaccinations: [{ id: 4, petId: 1, vaccine: "Rabies", dateGiven: "2025-12-15", dueDate: "2026-12-15" }],
-  medications: [{ id: 6, petId: 2, drug: "Amoxicillin", endDate: "2026-12-09" }],
+  medications: [
+    {
+      id: 6,
+      petId: 2,
+      drug: "Amoxicillin",
+      startDate: "2026-11-30",
+      endDate: "2026-12-09",
+      repeatEvery: null,
+      repeatUnit: null,
+      lastDose: null,
+    },
+  ],
   appointments: [booked(9, TODAY, "14:30", "Thyroid recheck"), booked(3, "2026-12-01", null, "Missed check", 2)],
 };
 const events = (data = DATA, today = TODAY) => calendarEvents(data, today);
@@ -42,6 +53,31 @@ test("nothing is due for an event before today, overdue or not", () => {
   // Zeus's missed visit on Dec 1 is overdue and the course is past: neither is reminded.
   expect(due(30, [], "2026-12-10")).toEqual(["vaccine-4 ahead"]);
   expect(due(30, [], "2026-12-16")).toEqual([]);
+});
+
+test("the next dose of a repeating medication is reminded like any other event", () => {
+  // Flea drops every month, last given on Nov 12: the next is due Dec 12.
+  const flea = {
+    id: 8,
+    petId: 1,
+    drug: "Flea drops",
+    startDate: "2026-06-12",
+    endDate: null,
+    repeatEvery: 1,
+    repeatUnit: "month" as const,
+    lastDose: "2026-11-12",
+  };
+  const data = { ...DATA, vaccinations: [], appointments: [], medications: [flea] };
+  const on = (today: string, mutedKinds: string[] = []) => {
+    const due = dueReminders(events(data, today), today, { leadDays: 3, mutedKinds });
+    return due.length ? digest(due, today) : null;
+  };
+  expect(on("2026-12-08")).toBeNull();
+  expect(on("2026-12-09")).toEqual({ title: "Miso: Flea drops due", body: "In 3 days", url: "/pets/1/health" });
+  expect(on("2026-12-12")).toMatchObject({ body: "Today" });
+  // Late doses are the calendar's business; a muted kind is silent.
+  expect(on("2026-12-13")).toBeNull();
+  expect(on("2026-12-12", ["dose"])).toBeNull();
 });
 
 test("a kind the person turned off is never due", () => {

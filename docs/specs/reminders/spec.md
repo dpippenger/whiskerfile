@@ -23,7 +23,7 @@ The Calendar, health records and pet profiles have their own specs and appear he
 
 - **Calendar_Event**, **Event_Status**: as in `docs/specs/calendar/spec.md`. **Deceased_Pet**: as in `docs/specs/health-records/spec.md`.
 - **Server_Today**: the server's calendar date as `YYYY-MM-DD` in the process's time zone (`TZ`), from `localToday()` in `src/shared/dates.ts`.
-- **Reminder_Kind**: a Calendar_Event kind (`vaccine`, `medication`, `appointment`), with the label Settings shows for it in `REMINDER_KINDS` (`src/shared/reminders.ts`).
+- **Reminder_Kind**: a Calendar_Event kind (`vaccine`, `medication`, `dose`, `appointment`), with the label Settings shows for it in `REMINDER_KINDS` (`src/shared/reminders.ts`).
 - **Lead_Days**: how many days before an event a person is first reminded of it: one of 0, 1, 2, 3, 7, 14 or 30. Stored on the user; 7 until they choose.
 - **Muted_Kinds**: the Reminder_Kinds a person turned off. Stored on the user; empty until they choose.
 - **Stage**: which of an event's two reminders this is: `ahead` (its date is after Server_Today and no more than Lead_Days after it) or `day` (its date is Server_Today).
@@ -280,7 +280,7 @@ stateDiagram-v2
 
 - Google Calendar sync and any other calendar export; a separate future feature.
 - An email fallback, SMS, or any channel other than Web Push.
-- The next dose of a recurring medication, a course ending and a prescription running low as reminders: each becomes remindable when the feature that adds its Calendar_Event kind adds its label to `REMINDER_KINDS`.
+- A prescription running low as a reminder: it becomes remindable when the feature that adds its Calendar_Event kind adds its label to `REMINDER_KINDS`, as the next dose of a repeating medication (`dose`) did.
 - Repeated reminders for something overdue, and catching up a day the server was down for: an event's `day` Reminder is sent only on its day. The Calendar's "Needs attention" list shows what is late.
 - A time of day or Lead_Days per person, per pet or per kind, and a household time zone other than the server's `TZ`.
 - Snoozing, or acting on a reminder from the notification itself.
