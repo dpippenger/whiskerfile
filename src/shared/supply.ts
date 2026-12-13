@@ -26,20 +26,26 @@ export type SupplyCount = { date: string; quantity: number };
 // Amounts have at most three decimals, so thousandths are whole numbers and divide without drift.
 const thousandths = (amount: number) => Math.round(amount * 1000);
 
+/** A supply that would last longer than this many days (a hundred years) has no estimate. */
+const MAX_DAYS = 36_500;
+
 /**
  * The first day the supply no longer covers every dose: the count's day (or
  * the medication's first day, when that is later) plus the whole days of doses
  * the quantity holds. The day of the count takes its doses from the quantity.
- * Null without doses per day, an amount per dose and a count.
+ * Null without doses per day, an amount per dose and a count, and for a
+ * quantity that would last over a hundred years (a mistyped figure, and a date
+ * the calendar could not hold).
  */
 export function runOutDate(
   m: Pick<Supplied, "startDate" | "dosesPerDay" | "amountPerDose">,
   supply: SupplyCount | null,
 ): string | null {
-  if (!supply || !m.dosesPerDay || !m.amountPerDose) return null;
+  const perDay = thousandths(m.amountPerDose ?? 0) * (m.dosesPerDay ?? 0);
+  if (!supply || perDay <= 0) return null;
   const from = supply.date > m.startDate ? supply.date : m.startDate;
-  const days = Math.floor(thousandths(supply.quantity) / (thousandths(m.amountPerDose) * m.dosesPerDay));
-  return addDays(from, days);
+  const days = Math.floor(thousandths(supply.quantity) / perDay);
+  return days > MAX_DAYS ? null : addDays(from, days);
 }
 
 /**

@@ -399,6 +399,7 @@ test("a medication keeps the supply figures it is given, and an amount per dose 
   const put = (body: object) => call(`/api/medications/${id}`, { method: "PUT", body });
   for (const [body, fields] of [
     [daily({ amountPerDose: 0 }), { amountPerDose: "Use a number above 0, with up to 3 decimals" }],
+    [daily({ amountPerDose: 1e-10 }), { amountPerDose: "Use a number above 0, with up to 3 decimals" }],
     [daily({ amountPerDose: 0.0005 }), { amountPerDose: "Use a number above 0, with up to 3 decimals" }],
     [daily({ dosesPerDay: null }), { amountPerDose: "Enter the doses per day too" }],
     [daily({ refillsRemaining: -1 }), { refillsRemaining: "Use a whole number from 0 to 99" }],

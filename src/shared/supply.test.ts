@@ -42,6 +42,10 @@ test("there is no estimate without doses per day, an amount per dose and a count
   expect(runOutDate(medication({ dosesPerDay: null }), counted(30))).toBeNull();
   expect(runOutDate(medication({ amountPerDose: null }), counted(30))).toBeNull();
   expect(runOutDate(medication(), null)).toBeNull();
+  // An amount too small to count in thousandths, and a quantity that would last over a hundred years.
+  expect(runOutDate(medication({ amountPerDose: 1e-10 }), counted(30))).toBeNull();
+  expect(runOutDate(medication({ amountPerDose: 0.001, dosesPerDay: 1 }), counted(100_000))).toBeNull();
+  expect(runOutDate(medication({ amountPerDose: 0.001, dosesPerDay: 1 }), counted(36.5))).toBe("2126-10-08");
 });
 
 test("the supply is low once it runs out within the warning days, and out from the day it runs out", () => {

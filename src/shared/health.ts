@@ -90,7 +90,7 @@ export const medicationInput = z
     // Units used each dose (tablets, ml) as the label says, such as 0.5; empty when the supply is not tracked.
     amountPerDose: z
       .number(AMOUNT)
-      .gt(0, AMOUNT)
+      .min(0.001, AMOUNT)
       .max(10_000, AMOUNT)
       .refine(threeDecimals, AMOUNT)
       .nullable()
