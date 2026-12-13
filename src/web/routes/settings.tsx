@@ -4,6 +4,7 @@ import type { BackupRun } from "../../server/db/schema";
 import { Page } from "../components/page";
 import { CatalogSettings } from "../components/catalog-settings";
 import { RegistriesSettings } from "../components/registries-settings";
+import { RemindersSettings } from "../components/reminders-settings";
 import { UnitsSettings } from "../components/units-settings";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -79,6 +80,7 @@ export function Settings() {
           )}
         </Card>
         <div className="space-y-4">
+          <RemindersSettings />
           <UnitsSettings />
           <RegistriesSettings />
           <CatalogSettings />

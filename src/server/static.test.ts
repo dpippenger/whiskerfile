@@ -19,3 +19,11 @@ test("every icon the web app manifest names is served", async () => {
     expect(served.headers.get("content-type")).toBe(icon.type);
   }
 });
+
+test("the service worker is served from the root, never stale", async () => {
+  const served = await dispatch(staticRoutes, new Request("http://whiskerfile.test/sw.js"));
+  expect(served.status).toBe(200);
+  expect(served.headers.get("content-type")).toBe("text/javascript");
+  expect(served.headers.get("cache-control")).toBe("no-cache");
+  expect(await served.text()).toContain('addEventListener("push"');
+});

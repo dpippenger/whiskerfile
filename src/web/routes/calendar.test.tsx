@@ -139,7 +139,8 @@ async function open(today: string | null = TODAY, address = "/calendar", view: "
   /** Every address visited, oldest first. */
   const visited = route.history!;
   // The pet filter fills in once the calendar has loaded; a pet's page lists its appointments.
-  if (view === "calendar") await page.findByRole("option", { name: "Miso" });
+  // (An appointment's form opened by the address lists the pets too.)
+  if (view === "calendar") await page.findAllByRole("option", { name: "Miso" });
   else await page.findByRole("list", { name: "Appointments" });
 
   const texts = (list: HTMLElement) => rtl.within(list).queryAllByRole("listitem");
@@ -244,6 +245,31 @@ test("an event opens the record it came from", async () => {
   expect((form.getByLabelText("Date") as HTMLInputElement).value).toBe("2026-11-20");
   // An appointment stays on its pet.
   expect((form.getByLabelText("Pet") as HTMLSelectElement).disabled).toBe(true);
+});
+
+test("an address that names an appointment opens its form, as a reminder's does", async () => {
+  // The recheck is the first appointment stored; a reminder about it opens this address.
+  const screen = await open(TODAY, "/calendar?month=2026-12&appointment=1");
+  expect(screen.recheck).toBe(1);
+  const form = screen.dialog("Edit appointment");
+  expect((form.getByLabelText("Reason") as HTMLInputElement).value).toBe("Blood pressure recheck");
+  // Its day has come, so the visit can be recorded straight from the reminder.
+  expect(form.getByRole("button", { name: "Record the visit" })).toBeTruthy();
+
+  // Closing drops the appointment from the address without a new history entry, and keeps the month.
+  rtl.fireEvent.click(form.getByRole("button", { name: "Cancel" }));
+  expect(page.queryByRole("dialog")).toBeNull();
+  expect(screen.visited).toEqual(["/calendar?month=2026-12"]);
+  expect(page.getByRole("heading", { level: 2, name: /December 2026/ })).toBeTruthy();
+});
+
+test("an address that names no appointment of a living pet opens nothing", async () => {
+  // 3 is Pepper's, who has passed away; 99 does not exist.
+  await open(TODAY, "/calendar?appointment=3");
+  expect(page.queryByRole("dialog")).toBeNull();
+  rtl.cleanup();
+  await open(TODAY, "/calendar?appointment=99");
+  expect(page.queryByRole("dialog")).toBeNull();
 });
 
 test("an appointment can be added and deleted from the calendar", async () => {
