@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isEmail, isPhone, telHref, vetInput, vetLabel } from "./vets";
+import { isEmail, isPhone, matchPrintedVet, telHref, vetInput, vetLabel } from "./vets";
 
 const blank = { name: "Dr. Okafor", clinic: "", phone: "", email: "", address: "", website: "", notes: "" };
 const fields = (input: object) => (vetInput.safeParse(input).error?.issues ?? []).map((i) => i.path.join("."));
@@ -86,4 +86,47 @@ test("a vet is named with its clinic when it has one", () => {
     "Dr. Okafor · Northside Animal Hospital",
   );
   expect(vetLabel({ name: "Northside Animal Hospital", clinic: null })).toBe("Northside Animal Hospital");
+});
+
+const SAVED = [
+  { id: 1, name: "Dr. Okafor", clinic: "Northside Animal Hospital" },
+  { id: 2, name: "Dr. Lee", clinic: "Northside Animal Hospital" },
+  { id: 3, name: "Dr. Lee", clinic: "Eastside Vets" },
+  { id: 4, name: "Dr. Haddad", clinic: null },
+  { id: 5, name: "Riverbend Veterinary Clinic", clinic: null },
+  { id: 6, name: "Dr. Moreau", clinic: "Hillcrest Vets" },
+];
+const matched = (vet: string | null, clinic: string | null) => matchPrintedVet({ vet, clinic }, SAVED).map((v) => v.id);
+
+test("a printed vet matches a saved vet by name, ignoring case and punctuation", () => {
+  expect(matched("Dr. Okafor", null)).toEqual([1]);
+  expect(matched("DR OKAFOR", null)).toEqual([1]);
+  expect(matched("  dr.okafor, ", null)).toEqual([1]);
+  expect(matched("Dr. Haddad", "Any Clinic")).toEqual([4]);
+  // Not the same name: nothing is guessed from a part of it.
+  expect(matched("Okafor", null)).toEqual([]);
+  expect(matched("Dr. Okafor-Smith", null)).toEqual([]);
+});
+
+test("a printed clinic tells apart saved vets with the same name, and rules out a vet at another clinic", () => {
+  expect(matched("Dr. Lee", null)).toEqual([2, 3]);
+  expect(matched("Dr. Lee", "EASTSIDE VETS.")).toEqual([3]);
+  expect(matched("Dr. Lee", "Westside Vets")).toEqual([]);
+  expect(matched("Dr. Okafor", "Eastside Vets")).toEqual([]);
+});
+
+test("with no vet printed, the clinic matches saved vets at it or named after it", () => {
+  expect(matched(null, "hillcrest vets")).toEqual([6]);
+  expect(matched(null, "Riverbend Veterinary Clinic")).toEqual([5]);
+  expect(matched(null, "Northside Animal Hospital")).toEqual([1, 2]);
+  expect(matched(null, "Lakeside Vets")).toEqual([]);
+  // A vet printed without a clinic is never matched to a practice by its name.
+  expect(matched("Riverbend Veterinary Clinic", null)).toEqual([5]);
+  expect(matched("Hillcrest Vets", null)).toEqual([]);
+});
+
+test("nothing printed, or only punctuation, matches nothing", () => {
+  expect(matched(null, null)).toEqual([]);
+  expect(matched(" ", "—")).toEqual([]);
+  expect(matchPrintedVet({ vet: "-", clinic: null }, [{ id: 9, name: "-", clinic: "." }])).toEqual([]);
 });

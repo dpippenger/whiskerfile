@@ -54,6 +54,8 @@ For the report itself:
 - lab: the laboratory or analyser name as printed, or null.
 - accession: the accession, requisition or sample number as printed, or null.
 - source: "reference_lab" for an external laboratory such as IDEXX or Antech, "in_house" for an analyser at the clinic, "other" when it is neither, null when unclear.
+- vet: the name of the veterinarian who ordered the tests, as printed (often labelled Doctor, Veterinarian, Attending or Ordered by), or null when none is printed. Never the pet's owner, a pathologist or someone at the laboratory.
+- clinic: the name of the veterinary clinic or hospital the tests were ordered by, as printed, or null when none is printed. The name only, without an address, phone number or account number, and never the laboratory's own name.
 
 Catalog (code — name):
 `;

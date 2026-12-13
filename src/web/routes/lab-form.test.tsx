@@ -2,7 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { files, labReports } from "../../server/db/schema";
+import { files, labReports, vets } from "../../server/db/schema";
 import { ReadLabError, type LabDocument, type ReadLab } from "../../server/import/claude";
 import type { LabReportWithResults } from "../../server/routes/labs";
 import { startApi } from "../../server/test-support";
@@ -79,6 +79,8 @@ const EXTRACTION: Extraction = {
   lab: "IDEXX",
   accession: "A-1",
   source: "in_house",
+  vet: null,
+  clinic: null,
   results: [
     CREATININE,
     { code: "SDMA", printedName: "SDMA", value: "18", unit: "µg/dL", rangeLow: null, rangeHigh: "14" },
@@ -136,9 +138,14 @@ function decodeImagesAs(width: number, height: number) {
 
 /**
  * The form for a pet, served by the API with `readLab` as its reader (none:
- * no API key). `report` opens an existing report for editing.
+ * no API key). `report` opens an existing report for editing, and `saved` are
+ * the household's vets, as [name, clinic].
  */
-async function open(readLab?: ReadLab, report?: { lab: string; value: string }) {
+async function open(
+  readLab?: ReadLab,
+  report?: { lab: string; value: string },
+  saved: [name: string, clinic: string][] = [],
+) {
   const api = await startApi({ readLab });
   const { call, db } = api;
   const json = async <T,>(res: Promise<Response>) => (await (await res).json()) as T;
@@ -153,6 +160,10 @@ async function open(readLab?: ReadLab, report?: { lab: string; value: string }) 
   const catalog = await json<{ id: number; code: string }[]>(call("/api/analytes"));
   const analyteId = (code: string) => catalog.find((a) => a.code === code)!.id;
   const labs = () => json<LabReportWithResults[]>(call(`/api/pets/${petId}/labs`));
+  for (const [name, clinic] of saved) {
+    const body = { name, clinic, phone: "", email: "", address: "", website: "", notes: "" };
+    expect((await call("/api/vets", { method: "POST", body })).status).toBe(201);
+  }
   let reportId: number | undefined;
   if (report) {
     const body = {
@@ -190,7 +201,17 @@ async function open(readLab?: ReadLab, report?: { lab: string; value: string }) 
   const type = (label: string, value: string) => rtl.fireEvent.change(field(label), { target: { value } });
   const notice = () => page.findByRole("status");
   const stored = () => db.select().from(files).all();
-  return { ...api, container, field, pick, type, notice, stored, labs, analyteId, readButton };
+  /** The label of the vet chosen in the picker. */
+  const vet = () => {
+    const picker = page.getByLabelText<HTMLSelectElement>("Vet");
+    return [...picker.options].find((o) => o.value === picker.value)?.textContent;
+  };
+  const chooseVet = (label: string) => {
+    const picker = page.getByLabelText<HTMLSelectElement>("Vet");
+    const selectedIndex = [...picker.options].findIndex((o) => o.textContent === label);
+    rtl.fireEvent.change(picker, { target: { selectedIndex } });
+  };
+  return { ...api, container, field, pick, type, notice, stored, labs, analyteId, readButton, vet, chooseVet };
 }
 
 /** A reader that answers with `extraction` and records each document it was given. */
@@ -474,4 +495,72 @@ test("a vet added from the form is selected without saving the report, then save
   rtl.fireEvent.click(page.getByRole("button", { name: "Save results" }));
   await rtl.waitFor(async () => expect((await form.labs())[0]!.lab).toBe("Antech"));
   expect((await form.labs())[0]!.vetId).toBe(Number(form.field("Vet").value));
+});
+
+const SAVED_VETS: [string, string][] = [
+  ["Dr. Okafor", "Northside Animal Hospital"],
+  ["Dr. Lee", "Northside Animal Hospital"],
+  ["Dr. Lee", "Eastside Vets"],
+];
+const printing = (vet: string | null, clinic: string | null) => reader({ ...EXTRACTION, vet, clinic }).readLab;
+
+test("a printed vet that is exactly one saved vet is selected, named in the notice and saved", async () => {
+  const form = await open(printing("DR OKAFOR", "Northside Animal Hospital."), undefined, SAVED_VETS);
+  expect(form.vet()).toBe("No vet");
+  form.pick(pdf());
+
+  const notice = await form.notice();
+  expect(notice.textContent).toContain(
+    "Vet set to Dr. Okafor · Northside Animal Hospital, the vet printed on the document.",
+  );
+  expect(form.vet()).toBe("Dr. Okafor · Northside Animal Hospital");
+
+  rtl.fireEvent.click(page.getByRole("button", { name: "Save results" }));
+  await rtl.waitFor(async () => expect(await form.labs()).toHaveLength(1));
+  const all = form.db.select().from(vets).all();
+  expect((await form.labs())[0]!.vetId).toBe(all.find((v) => v.name === "Dr. Okafor")!.id);
+  // The reading added no vet and changed none.
+  expect(all).toMatchObject(
+    SAVED_VETS.map(([name, clinic]) => ({ name, clinic, phone: null, email: null, address: null })),
+  );
+});
+
+test("a printed vet that matches no saved vet, or several, selects nothing and is named as printed", async () => {
+  const none = await open(printing("Dr. Haddad", "Riverbend Vets"), undefined, SAVED_VETS);
+  none.pick(pdf());
+  expect((await none.notice()).textContent).toContain(
+    "The document names Dr. Haddad · Riverbend Vets as the vet, which matches no saved vet. Choose the vet, or add it with New vet.",
+  );
+  expect(none.vet()).toBe("No vet");
+  expect(none.db.select().from(vets).all()).toHaveLength(SAVED_VETS.length);
+  rtl.cleanup();
+
+  const several = await open(printing("Dr. Lee", null), undefined, SAVED_VETS);
+  several.pick(pdf());
+  expect((await several.notice()).textContent).toContain(
+    "The document names Dr. Lee as the vet, which matches more than one saved vet. Choose the vet yourself.",
+  );
+  expect(several.vet()).toBe("No vet");
+  rtl.cleanup();
+
+  // A report that prints no vet says nothing about one.
+  const unprinted = await open(printing(null, null), undefined, SAVED_VETS);
+  unprinted.pick(pdf());
+  expect((await unprinted.notice()).textContent).not.toMatch(/Vet set to|as the vet/);
+  expect(unprinted.vet()).toBe("No vet");
+});
+
+test("a vet chosen before reading is kept, and so is a choice of no vet", async () => {
+  const form = await open(printing("Dr. Okafor", "Northside Animal Hospital"), undefined, SAVED_VETS);
+  form.chooseVet("Dr. Lee · Eastside Vets");
+  form.pick(pdf());
+  expect((await form.notice()).textContent).not.toMatch(/Vet set to|as the vet/);
+  expect(form.vet()).toBe("Dr. Lee · Eastside Vets");
+
+  // Set back to no vet by hand: the reader's choice, which a second reading leaves alone.
+  rtl.fireEvent.click(page.getByLabelText("Dismiss"));
+  form.chooseVet("No vet");
+  form.pick(pdf("again.pdf"));
+  expect((await form.notice()).textContent).toContain("from again.pdf.");
+  expect(form.vet()).toBe("No vet");
 });

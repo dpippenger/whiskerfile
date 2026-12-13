@@ -18,33 +18,33 @@
     "prepare": "husky"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "@happy-dom/global-registrator": "21.0.4",
     "@testing-library/react": "16.3.3",
     "@types/bun": "latest",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "bun-plugin-tailwind": "^0.1.2",
     "drizzle-kit": "^0.31.11",
     "husky": "9.1.7",
-    "knip": "6.48.0",
-    "lint-staged": "17.6.2",
-    "prettier": "3.10.1"
+    "knip": "6.53.0",
+    "lint-staged": "17.7.0",
+    "prettier": "3.10.2"
   },
   "peerDependencies": {
     "typescript": "^7"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.12.0",
+    "@anthropic-ai/sdk": "^1.14.0",
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
-    "@tanstack/react-query": "^5.108.3",
+    "@tanstack/react-query": "^5.108.4",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
     "echarts": "6.1.0",
     "jose": "^6.2.18",
-    "lucide-react": "^1.77.0",
+    "lucide-react": "^1.84.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.1",

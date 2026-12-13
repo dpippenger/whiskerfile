@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import type { Extraction, LabDraft } from "../../shared/lab-import";
-import { files, labReports } from "../db/schema";
+import { files, labReports, vets } from "../db/schema";
 import { READ_TIMEOUT_SECONDS, ReadLabError, type ReadLab } from "../import/claude";
 import { startApi } from "../test-support";
 
@@ -9,6 +9,8 @@ const EXTRACTION: Extraction = {
   lab: "IDEXX",
   accession: "A-1",
   source: "reference_lab",
+  vet: " Dr. Okafor ",
+  clinic: null,
   results: [
     { code: "CREA", printedName: "Creatinine", value: "2.9", unit: "mg/dL", rangeLow: "0.6", rangeHigh: "2.4" },
     { code: null, printedName: "Cystatin B", value: "0.4", unit: "µg/L", rangeLow: null, rangeHigh: null },
@@ -34,6 +36,8 @@ test("a document is read into a draft for the form, with the catalog offered to 
   expect(res.status).toBe(200);
   const draft = (await res.json()) as LabDraft;
   expect(draft.date).toBe("2026-11-06");
+  // The printed vet goes to the form as text; matching it to a saved vet is the form's job.
+  expect(draft).toMatchObject({ vet: "Dr. Okafor", clinic: null });
   expect(draft.results).toHaveLength(1);
   expect(draft.results[0]).toMatchObject({ valueText: "2.9", unit: "mg/dL", refLow: "0.6", refHigh: "2.4" });
   expect(draft.unmatched).toEqual([
@@ -47,6 +51,7 @@ test("a document is read into a draft for the form, with the catalog offered to 
   // Nothing is saved: not a report, not the document.
   expect(db.select().from(labReports).all()).toEqual([]);
   expect(db.select().from(files).all()).toEqual([]);
+  expect(db.select().from(vets).all()).toEqual([]);
 });
 
 test("an unexpected failure answers 500 and logs only its kind, never what was read", async () => {
