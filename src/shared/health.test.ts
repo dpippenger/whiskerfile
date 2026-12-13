@@ -2,10 +2,14 @@ import { expect, test } from "bun:test";
 import { addDays } from "./dates";
 import {
   conditionInput,
+  doseDue,
   isActiveCondition,
   isCurrentMedication,
+  medicationDoseInput,
   medicationInput,
   medicationState,
+  nextDoseDue,
+  repeatLabel,
   vaccinationInput,
   vaccineKey,
   vaccineStatus,
@@ -192,4 +196,103 @@ test("inputs reject end dates before their start", () => {
       notes: "",
     }),
   ).toEqual(["drug"]);
+});
+
+const course = (fields: object = {}) => ({
+  drug: "Bravecto",
+  dose: "",
+  frequency: "",
+  startDate: "2026-01-31",
+  endDate: "",
+  reason: "",
+  notes: "",
+  ...fields,
+});
+
+test("a medication repeats only on the interval that was entered", () => {
+  // Sent without an interval, as every medication was before: it doesn't repeat.
+  expect(medicationInput.parse(course())).toMatchObject({ repeatEvery: null, repeatUnit: null });
+  expect(medicationInput.parse(course({ repeatEvery: null, repeatUnit: null }))).toMatchObject({ repeatEvery: null });
+  for (const [repeatEvery, repeatUnit] of [
+    [1, "month"],
+    [3, "month"],
+    [2, "week"],
+    [10, "day"],
+    [999, "day"],
+  ] as const) {
+    expect(medicationInput.parse(course({ repeatEvery, repeatUnit }))).toMatchObject({ repeatEvery, repeatUnit });
+  }
+  const issues = (fields: object) =>
+    medicationInput.safeParse(course(fields)).error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  for (const repeatEvery of [0, -1, 1.5, 1000, "3", Number.NaN]) {
+    expect(issues({ repeatEvery, repeatUnit: "month" })).toEqual(["repeatEvery: Use a whole number from 1 to 999"]);
+  }
+  expect(issues({ repeatEvery: 1, repeatUnit: "year" })?.[0]).toStartWith("repeatUnit:");
+  // Half an interval is not one.
+  expect(issues({ repeatEvery: 3, repeatUnit: null })).toEqual([
+    "repeatEvery: Enter both a number and days, weeks or months",
+  ]);
+  expect(issues({ repeatEvery: null, repeatUnit: "month" })).toEqual([
+    "repeatEvery: Enter both a number and days, weeks or months",
+  ]);
+});
+
+test("a dose given has a day that has already come, and optional notes", () => {
+  expect(medicationDoseInput.parse({ date: "2026-03-01", notes: "  With dinner " })).toEqual({
+    date: "2026-03-01",
+    notes: "With dinner",
+  });
+  expect(medicationDoseInput.parse({ date: "2026-03-01", notes: null }).notes).toBeNull();
+  const issue = (input: object) => medicationDoseInput.safeParse(input).error?.issues[0]?.message;
+  expect(issue({ date: "2026-02-30", notes: "" })).toBe("Use a valid date");
+  expect(issue({ date: addDays(new Date().toISOString().slice(0, 10), 2), notes: "" })).toBe("Can't be in the future");
+  expect(issue({ date: "2026-03-01", notes: "x".repeat(2001) })).toBeDefined();
+});
+
+test("an interval reads as typed", () => {
+  expect(repeatLabel(1, "month")).toBe("Every month");
+  expect(repeatLabel(3, "month")).toBe("Every 3 months");
+  expect(repeatLabel(2, "week")).toBe("Every 2 weeks");
+  expect(repeatLabel(1, "day")).toBe("Every day");
+});
+
+const monthly = { startDate: "2026-01-31", endDate: null, repeatEvery: 1, repeatUnit: "month" as const };
+
+test("the next dose is one interval after the last dose given", () => {
+  // Until a dose is logged, the first is due on the start date.
+  expect(nextDoseDue(monthly, null)).toBe("2026-01-31");
+  // 31 Jan + 1 month, then on from whichever day the dose was really given.
+  expect(nextDoseDue(monthly, "2026-01-31")).toBe("2026-02-28");
+  expect(nextDoseDue(monthly, "2026-02-28")).toBe("2026-03-28");
+  expect(nextDoseDue(monthly, "2026-03-04")).toBe("2026-04-04");
+  expect(nextDoseDue({ ...monthly, repeatEvery: 3 }, "2026-11-30")).toBe("2027-02-28");
+  expect(nextDoseDue({ ...monthly, repeatEvery: 2, repeatUnit: "week" }, "2026-12-25")).toBe("2027-01-08");
+  expect(nextDoseDue({ ...monthly, repeatEvery: 10, repeatUnit: "day" }, "2026-02-20")).toBe("2026-03-02");
+});
+
+test("a medication with no interval, or whose course ends first, has no next dose", () => {
+  expect(nextDoseDue({ ...monthly, repeatEvery: null, repeatUnit: null }, "2026-03-01")).toBeNull();
+  expect(nextDoseDue({ ...monthly, repeatEvery: null, repeatUnit: null }, null)).toBeNull();
+  // The last day of the course still counts.
+  expect(nextDoseDue({ ...monthly, endDate: "2026-04-01" }, "2026-03-01")).toBe("2026-04-01");
+  expect(nextDoseDue({ ...monthly, endDate: "2026-03-31" }, "2026-03-01")).toBeNull();
+});
+
+test("a next dose is overdue or due soon by the rule vaccines follow", () => {
+  const due = (lastDose: string | null, m: object = {}, deceasedOn: string | null = null) =>
+    doseDue({ ...monthly, repeatEvery: 3, ...m }, lastDose, today, deceasedOn);
+  // today is 2026-11-18
+  expect(due("2026-08-17")).toEqual({ dueDate: "2026-11-17", status: "overdue" });
+  expect(due("2026-08-18")).toEqual({ dueDate: "2026-11-18", status: "due-soon" });
+  expect(due("2026-09-18")).toEqual({ dueDate: "2026-12-18", status: "due-soon" });
+  expect(due("2026-09-19")).toEqual({ dueDate: "2026-12-19", status: null });
+  expect(due(null)).toEqual({ dueDate: "2026-01-31", status: "overdue" });
+  // A course not yet started is due on its first day.
+  expect(due(null, { startDate: "2026-12-01" })).toEqual({ dueDate: "2026-12-01", status: "due-soon" });
+  // Nothing is due without an interval, after the course has ended, or for a pet that has passed away.
+  expect(due("2026-08-17", { repeatEvery: null, repeatUnit: null })).toBeNull();
+  expect(due("2026-08-01", { endDate: "2026-11-17" })).toBeNull();
+  expect(due("2026-08-01", { endDate: "2026-11-18" })).toEqual({ dueDate: "2026-11-01", status: "overdue" });
+  expect(due("2026-08-17", {}, "2026-11-01")).toBeNull();
+  expect(due("2026-08-17", {}, "2027-06-01")).toBeNull();
 });
