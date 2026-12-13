@@ -106,13 +106,6 @@
       "when": 1797187187543,
       "tag": "0014_medication_doses_per_day",
       "breakpoints": true
-    },
-    {
-      "idx": 15,
-      "version": "6",
-      "when": 1797188404392,
-      "tag": "0015_medication_supplies",
-      "breakpoints": true
     }
   ]
 }
