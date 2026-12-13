@@ -1,16 +1,34 @@
 import type { PetSummary } from "../../server/routes/pets";
-import { vaccineStatus } from "../../shared/health";
+import { courseStatus, doseDue, vaccineStatus } from "../../shared/health";
 
 /**
  * What a pet's dashboard card warns about: vaccines overdue (first) or due
- * soon, and its latest lab report when results on it are out of range.
- * Nothing for a pet that has passed away.
+ * soon, repeating medications whose next dose is overdue (first) or due soon,
+ * the medications being given today that have an end date or doses per day
+ * (how far through, today's doses, doses missed), and its latest lab report
+ * when results on it are out of range. Nothing for a pet that has passed away.
  */
-export function petAlerts(pet: Pick<PetSummary, "deceasedOn" | "vaccinations" | "latestLab">, today: string) {
-  if (pet.deceasedOn) return { due: [], lab: null };
+export function petAlerts(
+  pet: Pick<PetSummary, "deceasedOn" | "vaccinations" | "medications" | "latestLab">,
+  today: string,
+) {
+  if (pet.deceasedOn) return { due: [], doses: [], courses: [], lab: null };
+  const overdueFirst = (a: { status: unknown }, b: { status: unknown }) =>
+    Number(b.status === "overdue") - Number(a.status === "overdue");
   const due = vaccineStatus(pet.vaccinations, today)
     .filter((v) => v.status)
-    .sort((a, b) => Number(b.status === "overdue") - Number(a.status === "overdue"));
+    .sort(overdueFirst);
+  const doses = pet.medications
+    .flatMap((medication) => {
+      const next = doseDue(medication, medication.lastDose, today);
+      return next?.status ? [{ medication, dueDate: next.dueDate, status: next.status }] : [];
+    })
+    .sort(overdueFirst);
+  const courses = pet.medications.flatMap((medication) => {
+    // A repeating medication is listed by its next dose, not as a course, even when it has an end date.
+    const status = medication.repeatEvery ? null : courseStatus(medication, medication.doseDates, today);
+    return status ? [{ medication, ...status }] : [];
+  });
   const lab = pet.latestLab?.flagged.length ? pet.latestLab : null;
-  return { due, lab };
+  return { due, doses, courses, lab };
 }

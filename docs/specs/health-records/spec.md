@@ -2,9 +2,13 @@
 
 ## Introduction
 
-Whiskerfile keeps three kinds of health record for each pet: vaccinations (one row per dose), medications (one row per course) and conditions (diagnoses, allergies, surgeries, dental work and anything else). The owner adds them from the pet's "Add record" menu, reviews them on the pet's Health tab, sees them on the pet's timeline, and gets warned on the dashboard when a vaccine is overdue or due soon or when the pet's latest lab report has results outside their printed range.
+Whiskerfile keeps three kinds of health record for each pet: vaccinations (one row per dose), medications (one row per course, with a log of the doses given) and conditions (diagnoses, allergies, surgeries, dental work and anything else). The owner adds them from the pet's "Add record" menu, reviews them on the pet's Health tab, sees them on the pet's timeline, and gets warned on the dashboard when a vaccine or the next dose of a repeating medication is overdue or due soon, or when the pet's latest lab report has results outside their printed range.
 
 A hard project rule shapes this feature: the app never invents medical facts. It has no vaccine schedules, booster intervals or doses. A vaccine's next due date is typed by the user from the certificate or the clinic's reminder, vaccine names are free text with suggestions only, and dose and frequency are free text as printed on the label. Every status the app shows (overdue, due soon, current, upcoming, past, active, resolved) is derived only from dates the user entered.
+
+A medication given on a repeating interval, such as a monthly flea treatment or a three-monthly wormer, follows the same rule. The household enters the interval (every N days, weeks or months, from the vet's instructions or the label; the app offers none) and logs each dose given. The one date the app works out is the next dose: the entered interval after the last dose logged.
+
+A short course, such as ten days of an antibiotic, is a medication with a start and a stop date. The household can type the stop date or a length in days, and only the two dates are stored. While the course runs the app says which day it is on. If the household also enters how many doses a day the vet or the label says, each day's doses can be ticked off against that number and the doses missed on earlier days are counted. Everything here is arithmetic on what was entered: the two dates, the doses per day and the doses logged.
 
 Statuses depend on today's date. The server runs in UTC, so it never reads its own clock to decide what is due: the API returns raw records and the browser computes each status from `localToday()`, the user's own calendar date. The PDF report is the one place the server computes statuses, from the `today` the browser sends with the request (see the pdf-health-reports spec).
 
@@ -14,11 +18,18 @@ This spec covers the three record types, their validation and API, the Health ta
 
 - **Dose**: one vaccinations row: vaccine name, date given, optional next due date, lot, vet (a link to a saved vet, see `docs/specs/vets/spec.md`) and notes.
 - **Course**: one medications row: drug, optional dose and frequency text, start date, optional end date, reason and notes.
+- **Repeat_Interval**: a course's optional `repeatEvery` (a whole number from 1 to 999) and `repeatUnit` (`day`, `week` or `month`), both set or both empty. A course with one is a **Repeating_Medication**.
+- **Given_Dose**: one `medication_doses` row: a course, the date it was given, optional notes, and the user who logged it. A course's **Dose_Log** is its Given_Doses; any number may share a date.
+- **Fixed_Course**: a course with an end date. Its **Course_Length** is the number of days from its start date to its end date, both counted; it is never stored.
+- **Doses_Per_Day**: a course's optional `dosesPerDay`, a whole number from 1 to 24 that the household enters. A course has a Repeat_Interval or Doses_Per_Day, never both.
+- **Course_Status**: what `courseStatus()` gives a `current` course that has an end date or Doses_Per_Day (Requirement 14).
+- **Last_Dose**: the latest date in a course's Dose_Log, or none.
+- **Next_Dose**: the date `nextDoseDue()` gives a Repeating_Medication (Requirement 12).
 - **Condition**: one conditions row with a Condition_Kind, title, date, optional resolved date and notes.
 - **Condition_Kind**: one of `diagnosis`, `allergy`, `surgery`, `dental`, `other`, labelled Diagnosis, Allergy, Surgery, Dental, Other.
 - **Vaccine_Key**: the name used to match doses of the same vaccine, from `vaccineKey()` in `src/shared/health.ts`.
 - **Latest_Dose**: for each Vaccine_Key, the dose with the latest date given; on the same date, the one with the higher id.
-- **Due_Status**: `overdue`, `due-soon` or none, computed for a Latest_Dose by `vaccineStatus()`.
+- **Due_Status**: `overdue`, `due-soon` or none, computed for a Latest_Dose by `vaccineStatus()` and for a Next_Dose by `doseDue()`, both through `dueStatus()`.
 - **Due_Soon_Window**: `DUE_SOON_DAYS` = 30 calendar days from today, inclusive.
 - **Medication_State**: `current`, `upcoming` or `past`, computed by `medicationState()`.
 - **Active_Condition**: a condition with no resolved date, or one resolved after today (`isActiveCondition()`).
@@ -53,6 +64,10 @@ This spec covers the three record types, their validation and API, the Health ta
 4. IF a condition's resolved date is before its date, THEN THE schema SHALL reject it on `resolvedOn` with "Must be on or after the date". (`src/shared/health.test.ts`)
 5. IF the kind is not a Condition_Kind, THEN THE API SHALL respond 400. (`src/server/routes/health.test.ts`)
 
+6. THE `medicationInput` schema SHALL accept a Repeat_Interval: `repeatEvery` as a whole number from 1 to 999 ("Use a whole number from 1 to 999") with `repeatUnit` as `day`, `week` or `month`, and SHALL treat a body that leaves both out, as every body did before intervals existed, as no interval. IF only one of the two is set, THEN THE schema SHALL reject it on `repeatEvery` with "Enter both a number and days, weeks or months". (`src/shared/health.test.ts`)
+7. THE `medicationDoseInput` schema SHALL require a date that is a real calendar date no later than tomorrow in UTC ("Can't be in the future") and accept optional notes (2000), trimmed, blank stored as null. (`src/shared/health.test.ts`)
+8. THE `medicationInput` schema SHALL accept `dosesPerDay` as a whole number from 1 to 24 ("Use a whole number from 1 to 24") and SHALL treat a body that leaves it out, as every body did before it existed, as none. IF a body sets both `dosesPerDay` and a Repeat_Interval, THEN THE schema SHALL reject it on `dosesPerDay` with "Leave empty for a medication that repeats on an interval": a Repeating_Medication counts one dose every interval, Doses_Per_Day counts so many a day, and one Dose_Log cannot be read both ways. (`src/shared/health.test.ts`; the API's answer in `src/server/routes/health.test.ts`)
+
 ### Requirement 3: Health records API
 
 **User Story:** As an owner, I want to add, edit and delete health records, so that the record stays correct over time.
@@ -64,9 +79,12 @@ This spec covers the three record types, their validation and API, the Health ta
 3. WHEN DELETE is sent to one of those record paths, THE System SHALL remove the record and respond 204. (`src/server/routes/health.test.ts`)
 4. IF the pet or record does not exist, or the id is not a positive integer, THEN THE System SHALL respond 404 with "Pet not found", "Vaccination not found", "Medication not found" or "Condition not found". (`src/server/routes/health.test.ts`)
 5. IF a body fails its schema, THEN THE System SHALL respond 400 with a `fields` object keyed by field name (`src/server/routes/health.test.ts`); IF the body is not JSON, THEN THE System SHALL respond 400 "Request body must be JSON" (`parseJson` in `src/server/http.ts`).
-6. WHEN `GET /api/pets/:id/health` is called, THE System SHALL return `vaccinations`, `medications` and `conditions`, each newest first by its own date (date given, start date, date) then by id descending, each row carrying its author's name. (`src/server/routes/health.test.ts`)
+6. WHEN `GET /api/pets/:id/health` is called, THE System SHALL return `vaccinations`, `medications` and `conditions`, each newest first by its own date (date given, start date, date) then by id descending, each row carrying its author's name, and each course carrying its Dose_Log as `doses`, newest first by date then by id descending, each with its author's name. (`src/server/routes/health.test.ts`)
 7. THE System SHALL wrap every health route in `authed()` and refuse unauthenticated calls with 401. (`src/server/app.test.ts`)
-8. WHEN a pet is deleted, THE database SHALL remove its vaccinations, medications and conditions through `ON DELETE CASCADE` foreign keys. (`src/server/routes/health.test.ts`)
+8. WHEN a pet is deleted, THE database SHALL remove its vaccinations, medications and conditions through `ON DELETE CASCADE` foreign keys; WHEN a course is deleted, on its own or with its pet, THE database SHALL remove its Dose_Log the same way. (`src/server/routes/health.test.ts`)
+
+9. WHEN `{ date, notes }` is posted to `/api/medications/:id/doses`, THE System SHALL store a Given_Dose on that course with the signed-in user as author and respond 201 with the stored row, whether or not the course has a Repeat_Interval and however many Given_Doses already share the date. (`src/server/routes/health.test.ts`)
+10. WHEN a valid body is sent with PUT to `/api/medication-doses/:id`, THE System SHALL replace the date and notes and keep the course and author; WHEN DELETE is sent there, THE System SHALL remove the Given_Dose and respond 204. IF the course or Given_Dose does not exist, THEN THE System SHALL respond 404 with "Medication not found" or "Dose not found". (`src/server/routes/health.test.ts`)
 
 ### Requirement 4: Vaccine name matching
 
@@ -111,9 +129,9 @@ This spec covers the three record types, their validation and API, the Health ta
 1. THE Health tab SHALL compute every status from Local_Today and the pet's `deceasedOn`. (manual)
 2. THE Vaccinations section SHALL list one row per Latest_Dose in vaccine-name order, showing the name, "Overdue since {date}" (danger badge) or "Due {date}" (warning badge) by Due_Status, otherwise "Next due {date}" as plain text when a due date exists — never for a Deceased_Pet, which shows no due dates at all — then "Given {date}", the vet (a link to the vet's page) and lot, notes as typed, and "Added by {author}". (manual)
 3. THE Vaccinations section SHALL list each earlier dose of the same Vaccine_Key, muted, beneath its Latest_Dose as "Earlier dose · {date}" with the vet, newest first; with no doses it SHALL show "No vaccinations recorded." (manual)
-4. THE Medications section SHALL list current and upcoming courses; an upcoming one SHALL carry a "Starts {date}" badge and read "From {date}", a current one "Since {date}", each with "until {end}" when an end date exists, plus dose, frequency, reason, notes and author; with none it SHALL show "None current." (manual)
+4. THE Medications section SHALL list current and upcoming courses, with what Requirement 13 adds for a Repeating_Medication and Requirement 14 for a Fixed_Course or a course with Doses_Per_Day; an upcoming one SHALL carry a "Starts {date}" badge and read "From {date}", a current one "Since {date}", each with "until {end}" when an end date exists, plus dose, frequency, reason, notes and author; with none it SHALL show "None current." (manual)
 5. THE Conditions section SHALL list Active_Conditions with their kind badge and "Since {date}"; with none it SHALL show "None recorded." (manual)
-6. WHEN past courses or resolved conditions exist, THE tab SHALL show a muted History section listing them as "Medication · {start} to {end}" and "{Kind} · {date} to {resolved}"; otherwise it SHALL hide that section. (manual)
+6. WHEN past courses or resolved conditions exist, THE tab SHALL show a muted History section listing them as "Medication · {start} to {end}" (with the doses given, Requirement 14.7) and "{Kind} · {date} to {resolved}"; otherwise it SHALL hide that section. (manual)
 7. THE tab SHALL give every row an edit button labelled "Edit {what}", 44 px square on phones and 36 px from the `md` breakpoint, that opens the record's edit form. (manual)
 8. THE tab SHALL lay out in one column, and in two columns when the main content area is wide (`@5xl/main`), working at desktop and phone widths. (manual)
 
@@ -140,10 +158,16 @@ This spec covers the three record types, their validation and API, the Health ta
 
 1. THE `petAlerts()` function SHALL return as `due` every Latest_Dose with a Due_Status, overdue ones first, each group in vaccine-name order. (`src/web/lib/alerts.test.ts`)
 2. THE `petAlerts()` function SHALL return the pet's latest lab report as `lab` only when it has at least one Flagged_Result, otherwise null. (`src/web/lib/alerts.test.ts`)
-3. WHILE the pet is a Deceased_Pet, THE `petAlerts()` function SHALL return no due vaccines and no lab alert. (`src/web/lib/alerts.test.ts`)
+3. WHILE the pet is a Deceased_Pet, THE `petAlerts()` function SHALL return no due vaccines, no due doses and no lab alert. (`src/web/lib/alerts.test.ts`)
 4. THE dashboard SHALL call `petAlerts()` with Local_Today and, when there is nothing to show, render no alert block. (manual)
 5. THE dashboard SHALL render due vaccines as a list labelled "Vaccines due", each badge reading "{vaccine} overdue" (danger) or "{vaccine} due {date}" (warning). (manual)
 6. THE dashboard SHALL render the lab alert as "Out of range on the labs of {date}" followed by one badge per Flagged_Result showing code, value as printed, and "High" (danger) or "Low" (warning), with the analyte name as its tooltip. (manual)
+
+7. THE `petAlerts()` function SHALL return as `doses` every Repeating_Medication whose Next_Dose has a Due_Status, with that date, overdue ones first, each group in drug-name order. (`src/web/lib/alerts.test.ts`)
+8. THE dashboard SHALL render them as a list labelled "Medications due", each a badge reading "{drug} overdue" (danger) or "{drug} due {date}" (warning) beside a **Mark as given** button (Requirement 13), placed in the pet's card but outside its link. (`src/web/routes/doses.test.tsx`)
+
+9. THE `petAlerts()` function SHALL return as `courses` every course with a Course_Status and no Repeat_Interval, each with that status, in drug-name order, and none of them in `doses`; a Repeating_Medication is listed by its Next_Dose only, even when it has an end date. (`src/web/lib/alerts.test.ts`)
+10. THE dashboard SHALL render them as a list labelled "Medications in progress", each with the drug and the Course_Status badges of Requirement 14.4, and **Mark as given** while today's doses are fewer than Doses_Per_Day, placed in the pet's card but outside its link. (`src/web/routes/doses.test.tsx`)
 
 ### Requirement 10: Pet summary fields for alerts
 
@@ -155,6 +179,8 @@ This spec covers the three record types, their validation and API, the Health ta
 2. THE health and pet-list APIs SHALL return vaccine doses without a Due_Status (pet list: `src/server/routes/health.test.ts`; health API: manual), and the server SHALL NOT use its own clock to compute one (manual); the browser computes it, and the PDF report computes it from the `today` the browser sends (`src/server/report/model.test.ts`).
 3. THE Pet_Summary SHALL carry `latestLab` as the pet's report with the latest sample date, ties broken by the higher id (the one added last), or null when the pet has no reports. (`src/server/routes/labs.test.ts`)
 4. THE `latestLab.flagged` list SHALL hold only results `flagResult()` marks `high` or `low`, each as code, name, value text, unit and flag, in analyte catalog order; in-range, unranged and undecidable results SHALL be left out. (`src/server/routes/labs.test.ts`)
+
+5. THE Pet_Summary SHALL carry `medications`: the `id`, `drug`, `startDate`, `endDate`, `repeatEvery`, `repeatUnit` and `dosesPerDay` of every course that has a Repeat_Interval, an end date or Doses_Per_Day, with its Last_Dose as `lastDose` and, as `doseDates`, the date of every Given_Dose of a course with Doses_Per_Day, oldest first (empty for any other course), in drug-name order, empty for a pet with none, and with no Next_Dose, Due_Status or Course_Status. (`src/server/routes/health.test.ts`)
 
 ### Requirement 11: Timeline rows
 
@@ -169,6 +195,48 @@ This spec covers the three record types, their validation and API, the Health ta
 5. THE timeline SHALL show a condition with a heart-pulse icon, title, kind badge and "{date}", adding ", resolved {date}" when resolved. (manual)
 6. THE dose, course and condition rows SHALL each have an edit button opening the same form as the Health tab. (manual)
 
+### Requirement 12: Next dose of a repeating medication
+
+**User Story:** As an owner, I want to know when the next flea or worming treatment is due from when I last gave it, so that I don't have to count the weeks myself.
+
+#### Acceptance Criteria
+
+1. THE `addInterval()` function in `src/shared/dates.ts` SHALL return the date a number of days, weeks or months after a date; a step in months SHALL keep the day of the month, clamped to the last day of a shorter month, so 31 Jan plus 1 month is 28 Feb, or 29 Feb in a leap year. (`src/shared/dates.test.ts`)
+2. THE `nextDoseDue()` function SHALL return the Last_Dose plus the Repeat_Interval, or the course's start date while its Dose_Log is empty. (`src/shared/health.test.ts`)
+3. THE function SHALL return nothing for a course with no Repeat_Interval, and nothing when the date would fall after the course's end date. (`src/shared/health.test.ts`)
+4. THE `doseDue()` function SHALL give the Next_Dose the Due_Status a vaccine's due date would have (Requirement 5.2 to 5.4): `overdue` before Local_Today, `due-soon` from Local_Today to Local_Today plus 30 days inclusive, otherwise none. (`src/shared/health.test.ts`)
+5. THE `doseDue()` function SHALL return nothing once the course is `past`: its end date is before Local_Today, or the pet is a Deceased_Pet. (`src/shared/health.test.ts`)
+6. THE server SHALL NOT compute a Next_Dose or its Due_Status; it returns the Repeat_Interval and the Dose_Log or Last_Dose, and the browser computes both. (`src/server/routes/health.test.ts` for the bodies; the clock is manual)
+
+### Requirement 13: Marking a dose as given and the dose log
+
+**User Story:** As an owner who has just given the treatment, I want to record it in one tap and fix it later if I got the day wrong.
+
+#### Acceptance Criteria
+
+1. THE medication form SHALL offer "Repeats every" as a number and a unit (days, weeks, months), the number empty unless typed, and SHALL send no Repeat_Interval while the number is empty. (`src/web/routes/doses.test.tsx`)
+2. THE Health tab SHALL show, for a current or upcoming Repeating_Medication, its Next_Dose as "Overdue since {date}" (danger badge), "Due {date}" (warning badge) or "Next due {date}" by Due_Status, and the interval as "Every {n} {unit}s" ("Every month" for one), with "last given {date}" once a dose is logged. (`src/web/routes/doses.test.tsx`)
+3. THE Health tab SHALL offer **Mark as given** on each such course that has a Next_Dose, and the dashboard on each course it lists as due. WHEN it is pressed, THE System SHALL log a Given_Dose dated Local_Today with no notes, in that one press, and both screens and the Calendar SHALL show the new Next_Dose without a reload. (`src/web/routes/doses.test.tsx`; the Calendar is manual)
+4. THE Health tab SHALL list a course's Dose_Log under "Doses given ({n})", closed until opened, newest first, each with its date, author and notes, for current, upcoming and past courses alike, and show nothing for a course with no Given_Dose. (`src/web/routes/doses.test.tsx` for a current course; the rest is manual)
+5. THE Dose_Log SHALL give each Given_Dose an edit button opening a dialog titled "Edit dose" with its date and notes, Save, and Delete with a second, confirming press; a date after Local_Today SHALL be refused with "Can't be in the future". (`src/web/routes/doses.test.tsx`)
+6. A course with neither a Repeat_Interval nor Doses_Per_Day SHALL show no Next_Dose and no **Mark as given**, and, without an end date, read as it did before intervals existed (Requirement 14.9 for one with an end date). (`src/web/routes/doses.test.tsx`)
+
+### Requirement 14: Short courses
+
+**User Story:** As an owner back from the vet with ten days of antibiotics, I want to see how far through the course we are and whether today's doses were given, so that the course is finished properly.
+
+#### Acceptance Criteria
+
+1. THE medication form SHALL offer "Course length" in days beside the stop date. WHEN a whole number from 1 to 9999 is typed there, THE form SHALL set the stop date to the start date plus that many days less one (`courseEndDate()`), so a 10-day course from 20 Nov stops on 29 Nov; WHEN it is emptied, THE form SHALL empty the stop date. IF anything else is typed there, THEN THE form SHALL leave the stop date as it is, say "Use a whole number of days from 1 to 9999" and refuse to save until it is corrected. WHEN the start and stop dates are both set, THE field SHALL read their Course_Length (`courseDays()`). The length is never sent or stored: a course entered either way is saved as a start and an end date. (`src/web/routes/doses.test.tsx`; the arithmetic in `src/shared/health.test.ts`)
+2. THE medication form SHALL offer "Doses per day" as a number, empty unless typed, and SHALL send none while it is empty. (`src/web/routes/doses.test.tsx`)
+3. THE `courseStatus()` function SHALL return, for a `current` course that has an end date or Doses_Per_Day: `progress` as the day the course is on and its Course_Length, the start date being day 1, or nothing without an end date; `doses` as the Given_Doses dated Local_Today and the Doses_Per_Day, or nothing without Doses_Per_Day; and `missed`, the doses missed from the start date to the day before Local_Today (criterion 6). It SHALL return nothing for a course that is `upcoming` or `past`, for one with neither an end date nor Doses_Per_Day, and for a Deceased_Pet. (`src/shared/health.test.ts`)
+4. THE Health tab SHALL show a course's Course_Status beside its name: "Day {n} of {length}" (info badge), "{given} of {perDay} given today" (success badge once all are given) and, when any were missed, "{n} doses missed" or "1 dose missed" (danger badge); and SHALL show a course's Doses_Per_Day as "{n} doses a day" ("1 dose a day"). (`src/web/routes/doses.test.tsx`)
+5. THE Health tab and the dashboard SHALL offer **Mark as given** (Requirement 13.3) on a course whose Course_Status has fewer doses given today than its Doses_Per_Day, and SHALL withdraw it once today's doses are all given; a dose logged by mistake is corrected or removed from the Dose_Log (Requirement 13.5). (`src/web/routes/doses.test.tsx`)
+6. THE `courseDoses()` function SHALL count, for a Fixed_Course with Doses_Per_Day, from its start date through a given day or its end date, whichever comes first: `given`, the Given_Doses dated on those days; `expected`, those days times the Doses_Per_Day; and `missed`, for each of those days the doses by which it fell short, so a day with more doses than expected never makes up for another day. It SHALL return nothing for a course with no end date or no Doses_Per_Day, and for a Deceased_Pet. (`src/shared/health.test.ts`)
+7. WHEN a Fixed_Course with Doses_Per_Day has ended, THE History section SHALL add "{given} of {expected} doses given" to its line, counted over the whole course; every other past course SHALL read as it did, and a Deceased_Pet's courses SHALL carry no such count. (`src/web/routes/doses.test.tsx` for the count; a Deceased_Pet in `src/shared/health.test.ts`)
+8. THE `nextDailyDose()` function SHALL return, for a course with Doses_Per_Day, the day its next dose is due: the Last_Dose while fewer than Doses_Per_Day are logged on it, the day after once they all are, and the start date while none is logged on or after it; and nothing when that day is after the course's end date, or without Doses_Per_Day. Days skipped before the Last_Dose are missed, not due. It is the Calendar's dose event for such a course (calendar spec, Requirement 4.9). (`src/shared/health.test.ts`)
+9. A course with an end date and no Doses_Per_Day SHALL show its day count and nothing to tick off; a course with neither SHALL read as it did before courses were counted. (`src/web/routes/doses.test.tsx`)
+
 ## Diagrams
 
 ### Component Diagram
@@ -178,7 +246,7 @@ graph TD
     shared["src/shared/health.ts<br/>schemas and status rules"]
     api["src/server/routes/health.ts"]
     pets["src/server/routes/pets.ts<br/>PetSummary"]
-    db[("SQLite: vaccinations,<br/>medications, conditions")]
+    db[("SQLite: vaccinations,<br/>medications, medication_doses,<br/>conditions")]
     tab["health-tab.tsx"]
     forms["health-forms.tsx"]
     alerts["lib/alerts.ts petAlerts"]
@@ -223,6 +291,8 @@ stateDiagram-v2
     Past --> [*]
 ```
 
+A Course_Status exists only in `Current`; in `Past`, a Fixed_Course with Doses_Per_Day carries its doses given out of those expected.
+
 ### State Machine: Due_Status of a dose
 
 ```mermaid
@@ -239,10 +309,16 @@ stateDiagram-v2
 
 ## Constraints
 
-- The app never invents medical facts: no vaccine schedules, booster intervals, doses or drug data. Due dates, doses and frequencies are only what the user typed.
+- The app never invents medical facts: no vaccine schedules, booster intervals, doses or drug data. Due dates, doses, frequencies and repeat intervals are only what the user typed. A Next_Dose is arithmetic on two of those facts, the interval entered and the last dose logged.
 - Every status is computed from the user's date by the shared functions in `src/shared/health.ts`. The server runs in UTC, so the API returns raw rows and never reads its own clock to decide what is due; the PDF report uses the `today` the browser sends with the request.
 - Validation lives in the shared Zod schemas and runs in both the form and the API.
 - Records live in the `vaccinations`, `medications` and `conditions` tables (`src/server/db/schema.ts`), each with a `pet_id` foreign key that cascades on delete and a `created_by` reference to `users`. Rows carry `createdAt` only; there is no edit history.
+- The Dose_Log lives in `medication_doses` (`medication_id` cascading on delete, `date`, `notes`, `created_by`, `created_at`). It has no uniqueness rule and does not depend on the Repeat_Interval: any course can have Given_Doses, several on one day, so features that count doses (a short course, a prescription's supply) can use the same log.
+- Doses_Per_Day lives in `medications.doses_per_day`, on its own: it needs no end date, so a medication with no stop date can have its daily doses ticked off too, and a feature that estimates when a supply runs out can read the same column. Missed doses are counted only for a Fixed_Course, so an open-ended medication never gathers a growing count.
+- A course's length is not a column. The form turns a length into a stop date; changing the start date afterwards leaves the stop date as it is.
+- Missed doses are counted from the course's start date. Entering Doses_Per_Day part-way through a course counts the earlier days with no dose logged as missed, because nothing else was recorded for them.
+- A Next_Dose always counts from the Last_Dose, not from a fixed schedule: a dose given late moves every later one, and a month step from the 31st that lands on the 28th continues from the 28th.
+- Because the due-soon window is the vaccines' 30 days, a medication that repeats every month or more often reads "Due {date}" from the day a dose is given until the next.
 - Every `/api/*` handler is wrapped in `authed()` and listed in the 401 checks in `src/server/app.test.ts`. Any signed-in user can read and change any pet's records.
 - "Can't be in the future" is checked twice: the shared schemas refuse a date later than tomorrow in UTC (`isFutureDate`, `src/shared/dates.ts` — the server doesn't know the browser's time zone, and tomorrow in UTC covers every zone's today), and the forms refuse anything after the user's own local today first.
 - Every screen works at desktop and phone widths; layout follows the main content width (`@container` queries), not the viewport.
@@ -297,12 +373,45 @@ stateDiagram-v2
 
 **Validates: Requirements 10.3, 10.4, 9.2**
 
+### Property 9: The next dose is the interval after the last dose
+
+*For any* Repeating_Medication with interval I and Last_Dose L, `nextDoseDue()` is `addInterval(L, I)` unless that is after the end date; with an empty Dose_Log it is the start date. *For any* date D and count n, `addInterval(D, n, "month")` falls in the month n after D's, on D's day of the month or that month's last day, whichever is earlier.
+
+**Validates: Requirements 12.1, 12.2, 12.3**
+
+### Property 10: Nothing is due for an ended course or a pet that has passed away
+
+*For any* Repeating_Medication, `doseDue()` returns nothing when the course's end date is before today or `deceasedOn` is set, and `petAlerts()` returns no `doses` for a Deceased_Pet.
+
+**Validates: Requirements 12.5, 9.3**
+
+### Property 11: A course's length and its dates agree
+
+*For any* start date S and whole number of days n ≥ 1, `courseDays(S, courseEndDate(S, n))` is n; *for any* `current` Fixed_Course, the day `courseStatus()` reports is between 1 and its Course_Length.
+
+**Validates: Requirements 14.1, 14.3**
+
+### Property 12: Missed doses are the shortfall of each day
+
+*For any* Fixed_Course with Doses_Per_Day p over d counted days, `courseDoses()` returns `expected` = d × p and `missed` between 0 and `expected`; logging one more dose on a counted day lowers `missed` by one while that day is short, and leaves it unchanged otherwise.
+
+**Validates: Requirements 14.6**
+
+### Property 13: Nothing about a course shows for a pet that has passed away
+
+*For any* course and any non-null `deceasedOn`, `courseStatus()` and `courseDoses()` return nothing, and `petAlerts()` returns no `courses`.
+
+**Validates: Requirements 14.3, 14.6, 14.7, 9.3**
+
 ## Out of Scope
 
-- Vaccine schedules, booster intervals, suggested due dates, or any computed date beyond the 30-day due-soon window.
+- Vaccine schedules, booster intervals, suggested due dates or built-in repeat intervals; the only computed dates are the 30-day due-soon window, a Next_Dose from an entered interval, a stop date from an entered length, and the next daily dose from the Doses_Per_Day and the Dose_Log.
+- A prescription's quantity, amount per dose, refills and remaining supply; that feature is to build on the Dose_Log and Doses_Per_Day.
+- Times of day for a day's doses, a dose that is due on some days only, and a course length in weeks; Doses_Per_Day is one number for every day of the course.
+- Logging a dose for a day other than today in one step (mark it as given, then correct the date), and doses on the timeline or in the PDF report.
 - Dose calculation, drug catalogs, drug interactions or structured dose units; dose and frequency are free text.
-- Reminders or notifications outside the app (email, push, calendar).
-- Dashboard alerts for medications or conditions; the dashboard warns only about vaccines and the latest lab report.
+- Reminders or notifications outside the app (email, push); a Next_Dose is a Calendar event (calendar spec), which is what a reminder feature reads.
+- Dashboard alerts for conditions or for medications with no Repeat_Interval, end date or Doses_Per_Day; the dashboard shows only vaccines due, the next dose of a Repeating_Medication, courses in progress and the latest lab report.
 - Matching vaccine names beyond `vaccineKey()`: no synonyms, abbreviation expansion or accent folding.
 - Per-pet or per-user permissions, edit history, undo after delete, and moving a record to another pet.
 - Lab result entry, flagging rules and report pages (lab-results spec), the PDF report's health sections (pdf-health-reports spec), and visits, weights and files on the timeline (visits-and-files spec).

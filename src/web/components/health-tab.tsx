@@ -1,23 +1,30 @@
 import { Pencil } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Condition, Medication, Vaccination } from "../../server/db/schema";
+import type { Condition, Medication, MedicationDose, Vaccination } from "../../server/db/schema";
 import type { PetHealth } from "../../server/routes/health";
 import { formatDate, localToday } from "../../shared/dates";
 import {
   CONDITION_KIND_LABEL,
+  courseDoses,
+  courseStatus,
+  doseDue,
   isActiveCondition,
   medicationState,
+  repeatLabel,
   vaccineKey,
   vaccineStatus,
   type DueStatus,
 } from "../../shared/health";
 import { Badge } from "./ui/badge";
 import { Card } from "./ui/card";
+import { CourseBadges } from "./course-badges";
+import { MarkGiven } from "./mark-given";
 import { VetLink } from "./vets";
 
 export type HealthEditing =
   | { type: "vaccination"; record: Vaccination }
   | { type: "medication"; record: Medication }
+  | { type: "dose"; record: MedicationDose }
   | { type: "condition"; record: Condition };
 
 function DueBadge({ status, dueDate }: { status: DueStatus | null; dueDate: string | null }) {
@@ -78,12 +85,48 @@ function Footnote({ notes, author }: { notes: string | null; author: string }) {
   );
 }
 
+type Course = PetHealth["medications"][number];
+
+/** Every dose logged for a medication, newest first, each open to correction; closed until asked for. */
+function DoseLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthEditing) => void }) {
+  if (course.doses.length === 0) return null;
+  return (
+    <details className="mt-1">
+      <summary className="flex min-h-11 cursor-pointer items-center text-xs text-muted-foreground hover:text-foreground md:min-h-9">
+        Doses given ({course.doses.length})
+      </summary>
+      <ul>
+        {course.doses.map((dose) => (
+          <li key={dose.id} className="flex items-center gap-3">
+            <div className="min-w-0 flex-1 text-xs">
+              <p>
+                {formatDate(dose.date)} <span className="text-muted-foreground">· {dose.author}</span>
+              </p>
+              {dose.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{dose.notes}</p>}
+            </div>
+            <button
+              type="button"
+              onClick={() => onEdit({ type: "dose", record: dose })}
+              aria-label={`Edit ${course.drug} dose of ${formatDate(dose.date)}`}
+              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
+            >
+              <Pencil className="size-3.5" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /** A pet's vaccinations (latest dose of each first), medications and conditions. */
 export function HealthTab({
+  petId,
   health,
   deceasedOn,
   onEdit,
 }: {
+  petId: number;
   health: PetHealth;
   deceasedOn: string | null;
   onEdit: (editing: HealthEditing) => void;
@@ -140,26 +183,50 @@ export function HealthTab({
 
       <div className="space-y-4">
         <Section title="Medications" empty="None current.">
-          {current.map((m) => (
-            <Row key={m.id} label={m.drug} onEdit={() => onEdit({ type: "medication", record: m })}>
-              <p className="flex flex-wrap items-center gap-x-2">
-                <span className="font-medium">{m.drug}</span>
-                {stateOf(m) === "upcoming" && <Badge tone="info">Starts {formatDate(m.startDate)}</Badge>}
-                {(m.dose || m.frequency) && (
-                  <span className="text-foreground-secondary">
-                    {" "}
-                    · {[m.dose, m.frequency].filter(Boolean).join(", ")}
-                  </span>
+          {current.map((m) => {
+            const lastDose = m.doses[0]?.date ?? null;
+            const next = doseDue(m, lastDose, today, deceasedOn);
+            const status = courseStatus(
+              m,
+              m.doses.map((d) => d.date),
+              today,
+              deceasedOn,
+            );
+            const doseWanted = next || (status?.doses && status.doses.given < status.doses.perDay);
+            return (
+              <Row key={m.id} label={m.drug} onEdit={() => onEdit({ type: "medication", record: m })}>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-medium">{m.drug}</span>
+                  {stateOf(m) === "upcoming" && <Badge tone="info">Starts {formatDate(m.startDate)}</Badge>}
+                  {next && <DueBadge status={next.status} dueDate={next.dueDate} />}
+                  {status && <CourseBadges {...status} />}
+                  {(m.dose || m.frequency) && (
+                    <span className="text-foreground-secondary">
+                      {" "}
+                      · {[m.dose, m.frequency].filter(Boolean).join(", ")}
+                    </span>
+                  )}
+                </p>
+                <p className={sub}>
+                  {stateOf(m) === "upcoming" ? "From" : "Since"} {formatDate(m.startDate)}
+                  {m.endDate && ` until ${formatDate(m.endDate)}`}
+                  {m.reason && ` · ${m.reason}`}
+                </p>
+                {m.repeatEvery && m.repeatUnit && (
+                  <p className={sub}>
+                    {repeatLabel(m.repeatEvery, m.repeatUnit)}
+                    {lastDose && ` · last given ${formatDate(lastDose)}`}
+                  </p>
                 )}
-              </p>
-              <p className={sub}>
-                {stateOf(m) === "upcoming" ? "From" : "Since"} {formatDate(m.startDate)}
-                {m.endDate && ` until ${formatDate(m.endDate)}`}
-                {m.reason && ` · ${m.reason}`}
-              </p>
-              <Footnote notes={m.notes} author={m.author} />
-            </Row>
-          ))}
+                {m.dosesPerDay && (
+                  <p className={sub}>{m.dosesPerDay === 1 ? "1 dose" : `${m.dosesPerDay} doses`} a day</p>
+                )}
+                <Footnote notes={m.notes} author={m.author} />
+                {doseWanted && <MarkGiven petId={petId} medicationId={m.id} drug={m.drug} className="mt-2" />}
+                <DoseLog course={m} onEdit={onEdit} />
+              </Row>
+            );
+          })}
         </Section>
 
         <Section title="Conditions" empty="None recorded.">
@@ -178,18 +245,31 @@ export function HealthTab({
         {(past.length > 0 || resolved.length > 0) && (
           <Section title="History" empty="">
             {[
-              ...past.map((m) => (
-                <Row key={`m${m.id}`} muted label={m.drug} onEdit={() => onEdit({ type: "medication", record: m })}>
-                  <p className="text-sm">
-                    {m.drug}
-                    {m.dose && ` · ${m.dose}`}
-                  </p>
-                  <p className="text-xs">
-                    Medication · {formatDate(m.startDate)}
-                    {m.endDate && ` to ${formatDate(m.endDate)}`}
-                  </p>
-                </Row>
-              )),
+              ...past.map((m) => {
+                // What a finished course came to; nothing is counted for a pet that has passed away.
+                const tally =
+                  m.endDate &&
+                  courseDoses(
+                    m,
+                    m.doses.map((d) => d.date),
+                    m.endDate,
+                    deceasedOn,
+                  );
+                return (
+                  <Row key={`m${m.id}`} muted label={m.drug} onEdit={() => onEdit({ type: "medication", record: m })}>
+                    <p className="text-sm">
+                      {m.drug}
+                      {m.dose && ` · ${m.dose}`}
+                    </p>
+                    <p className="text-xs">
+                      Medication · {formatDate(m.startDate)}
+                      {m.endDate && ` to ${formatDate(m.endDate)}`}
+                      {tally && ` · ${tally.given} of ${tally.expected} doses given`}
+                    </p>
+                    <DoseLog course={m} onEdit={onEdit} />
+                  </Row>
+                );
+              }),
               ...resolved.map((c) => (
                 <Row key={`c${c.id}`} muted label={c.title} onEdit={() => onEdit({ type: "condition", record: c })}>
                   <p className="text-sm">{c.title}</p>

@@ -57,6 +57,26 @@ const booked = (id: number, petId: number, date: string, time: string | null = n
   reason,
   notes: null,
 });
+/** A course as the calendar gets it; `repeat` makes it one given every so many months. */
+const course = (id: number, petId: number, drug: string, endDate: string | null, repeat: object = {}) => ({
+  id,
+  petId,
+  drug,
+  startDate: "2026-01-31",
+  endDate,
+  repeatEvery: null,
+  repeatUnit: null,
+  lastDose: null,
+  dosesPerDay: null,
+  doseDates: [] as string[],
+  ...repeat,
+});
+const monthly = (lastDose: string | null, fields: object = {}) => ({
+  repeatEvery: 1,
+  repeatUnit: "month" as const,
+  lastDose,
+  ...fields,
+});
 const data = (fields: Partial<CalendarData>): CalendarData => ({
   pets: [MISO, BISCUIT],
   vaccinations: [],
@@ -94,9 +114,9 @@ test("a course is on the calendar on its last day, and an appointment on its own
   const events = calendarEvents(
     data({
       medications: [
-        { id: 1, petId: 1, drug: "Amoxicillin", endDate: "2026-12-03" },
+        course(1, 1, "Amoxicillin", "2026-12-03"),
         // Ongoing: no last day.
-        { id: 2, petId: 1, drug: "Methimazole", endDate: null },
+        course(2, 1, "Methimazole", null),
       ],
       appointments: [visit, booked(8, 1, "2026-12-08")],
     }),
@@ -135,13 +155,83 @@ test("a course is on the calendar on its last day, and an appointment on its own
   ]);
 });
 
+test("a repeating medication is on the calendar on its next dose, an interval after the last one given", () => {
+  const events = calendarEvents(
+    data({
+      medications: [
+        // 31 Jan + 1 month.
+        course(1, 1, "Bravecto", null, monthly("2026-01-31", { startDate: "2025-06-01" })),
+        // No dose logged yet: the first is due on the start date.
+        course(2, 2, "Milbemax", null, monthly(null, { repeatEvery: 3, startDate: "2026-12-01" })),
+        // The next dose would fall after the course's last day: only the last day shows.
+        course(3, 2, "Apoquel", "2026-12-05", monthly("2026-11-20", { repeatEvery: 3, repeatUnit: "week" })),
+        // A dose missed on a course that has since ended is history.
+        course(4, 2, "Drontal", "2026-11-01", monthly("2026-08-01", { repeatEvery: 2 })),
+      ],
+    }),
+    TODAY,
+  );
+  expect(events.map(({ key, kind, date, time, title, status }) => ({ key, kind, date, time, title, status }))).toEqual([
+    { key: "dose-1", kind: "dose", date: "2026-02-28", time: null, title: "Bravecto due", status: "overdue" },
+    { key: "dose-4", kind: "dose", date: "2026-10-01", time: null, title: "Drontal due", status: "past" },
+    {
+      key: "medication-4",
+      kind: "medication",
+      date: "2026-11-01",
+      time: null,
+      title: "Drontal: last day",
+      status: "past",
+    },
+    { key: "dose-2", kind: "dose", date: "2026-12-01", time: null, title: "Milbemax due", status: "upcoming" },
+    {
+      key: "medication-3",
+      kind: "medication",
+      date: "2026-12-05",
+      time: null,
+      title: "Apoquel: last day",
+      status: "upcoming",
+    },
+  ]);
+});
+
+test("a course with doses per day is on the calendar on the next day that still wants a dose", () => {
+  const daily = (id: number, drug: string, doseDates: string[], fields: object = {}) =>
+    course(id, 1, drug, "2026-11-29", { startDate: "2026-11-20", dosesPerDay: 2, doseDates, ...fields });
+  const events = calendarEvents(
+    data({
+      medications: [
+        // One of today's two given: the other is due today.
+        daily(1, "Amoxicillin", ["2026-11-25", "2026-11-25", "2026-11-26"]),
+        // Both of today's given: tomorrow's are next.
+        daily(2, "Clavaseptin", ["2026-11-26", "2026-11-26"]),
+        // Nothing logged since the 23rd: late since the 24th.
+        daily(3, "Doxycycline", ["2026-11-23", "2026-11-23"]),
+        // Every dose of the course's last day given: only the last day shows.
+        daily(4, "Metronidazole", ["2026-11-29", "2026-11-29"]),
+        // A dose missed on a course that has since ended is history.
+        daily(5, "Cefalexin", [], { endDate: "2026-11-24" }),
+      ],
+    }),
+    TODAY,
+  );
+  expect(
+    events.filter((e) => e.kind === "dose").map(({ key, date, title, status }) => [key, date, title, status]),
+  ).toEqual([
+    ["dose-5", "2026-11-20", "Cefalexin due", "past"],
+    ["dose-3", "2026-11-24", "Doxycycline due", "overdue"],
+    ["dose-1", "2026-11-26", "Amoxicillin due", "today"],
+    ["dose-2", "2026-11-27", "Clavaseptin due", "upcoming"],
+  ]);
+  expect(events.filter((e) => e.kind === "medication")).toHaveLength(5);
+});
+
 test("a pet that has passed away has no events, whatever the date of passing", () => {
   const records = {
     vaccinations: [{ id: 1, petId: 1, vaccine: "Rabies", dateGiven: "2026-01-10", dueDate: "2027-01-10" }],
-    medications: [{ id: 1, petId: 1, drug: "Amoxicillin", endDate: "2026-12-03" }],
+    medications: [course(1, 1, "Amoxicillin", "2026-12-03"), course(2, 1, "Bravecto", null, monthly("2026-11-10"))],
     appointments: [booked(1, 1, "2026-12-08")],
   };
-  expect(calendarEvents(data(records), TODAY)).toHaveLength(3);
+  expect(calendarEvents(data(records), TODAY)).toHaveLength(4);
   for (const deceasedOn of ["2026-11-01", "2027-06-01"]) {
     expect(calendarEvents(data({ ...records, pets: [{ ...MISO, deceasedOn }, BISCUIT] }), TODAY)).toEqual([]);
   }
@@ -150,23 +240,26 @@ test("a pet that has passed away has no events, whatever the date of passing", (
 test("statuses follow the given date alone", () => {
   const d = data({
     vaccinations: [{ id: 1, petId: 1, vaccine: "Rabies", dateGiven: "2025-11-26", dueDate: "2026-11-26" }],
-    medications: [{ id: 1, petId: 1, drug: "Amoxicillin", endDate: "2026-11-26" }],
+    medications: [course(1, 1, "Amoxicillin", "2026-11-26"), course(2, 1, "Bravecto", null, monthly("2026-10-26"))],
     appointments: [booked(1, 1, "2026-11-26", null, "Recheck")],
   });
   // The same rows the day before, on the day and the day after: only the status moves.
   expect(summary(d, "2026-11-25")).toEqual([
     "2026-11-26 Miso Amoxicillin: last day upcoming",
+    "2026-11-26 Miso Bravecto due upcoming",
     "2026-11-26 Miso Rabies due upcoming",
     "2026-11-26 Miso Recheck upcoming",
   ]);
   expect(summary(d, "2026-11-26")).toEqual([
     "2026-11-26 Miso Amoxicillin: last day today",
+    "2026-11-26 Miso Bravecto due today",
     "2026-11-26 Miso Rabies due today",
     "2026-11-26 Miso Recheck today",
   ]);
-  // A vaccine and a visit left behind want something done; a finished course does not.
+  // A vaccine, a dose and a visit left behind want something done; a finished course does not.
   expect(summary(d, "2026-11-27")).toEqual([
     "2026-11-26 Miso Amoxicillin: last day past",
+    "2026-11-26 Miso Bravecto due overdue",
     "2026-11-26 Miso Rabies due overdue",
     "2026-11-26 Miso Recheck overdue",
   ]);

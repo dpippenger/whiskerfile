@@ -1,5 +1,5 @@
 import { index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import { CONDITION_KINDS } from "../../shared/health";
+import { CONDITION_KINDS, REPEAT_UNITS } from "../../shared/health";
 import { ANALYTE_CATEGORIES, COMPARATORS, LAB_SOURCES } from "../../shared/labs";
 import { CHART_COLORS, REPRODUCTIVE, SEXES, SPECIES } from "../../shared/pets";
 import { ENTRY_KINDS, TEMPERATURE_UNITS, VITALS, WEIGHT_UNITS } from "../../shared/records";
@@ -263,7 +263,11 @@ export const vaccinations = sqliteTable(
   (t) => [index("vaccinations_pet").on(t.petId)],
 );
 
-/** A medication course, current until its end date (if any). */
+/**
+ * A medication course, current until its end date (if any). One given on a
+ * repeating interval (a monthly flea treatment) carries that interval as the
+ * household entered it: every `repeatEvery` days, weeks or months.
+ */
 export const medications = sqliteTable(
   "medications",
   {
@@ -278,12 +282,37 @@ export const medications = sqliteTable(
     endDate: text(),
     reason: text(),
     notes: text(),
+    repeatEvery: integer(),
+    repeatUnit: text({ enum: REPEAT_UNITS }),
+    // Doses a day as entered from the vet's instructions or the label; null when a day's doses are not counted.
+    dosesPerDay: integer(),
     createdBy: integer()
       .notNull()
       .references(() => users.id),
     createdAt: integer().notNull(),
   },
   (t) => [index("medications_pet").on(t.petId)],
+);
+
+/**
+ * One dose of a medication that was given, logged by the household member who
+ * gave it (`createdBy`). A medication can have any number of doses on a day.
+ */
+export const medicationDoses = sqliteTable(
+  "medication_doses",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    medicationId: integer()
+      .notNull()
+      .references(() => medications.id, { onDelete: "cascade" }),
+    date: text().notNull(),
+    notes: text(),
+    createdBy: integer()
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer().notNull(),
+  },
+  (t) => [index("medication_doses_medication_date").on(t.medicationId, t.date)],
 );
 
 /** A diagnosis, allergy, surgery or dental procedure, active until resolved. */
@@ -346,5 +375,6 @@ export type LabReport = typeof labReports.$inferSelect;
 export type LabResult = typeof labResults.$inferSelect;
 export type Vaccination = typeof vaccinations.$inferSelect;
 export type Medication = typeof medications.$inferSelect;
+export type MedicationDose = typeof medicationDoses.$inferSelect;
 export type Condition = typeof conditions.$inferSelect;
 export type BackupRun = typeof backupRuns.$inferSelect;

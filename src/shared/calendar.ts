@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { isIsoDate } from "./dates";
-import { vaccineStatus } from "./health";
+import { nextDailyDose, nextDoseDue, vaccineStatus, type Repeating } from "./health";
 import { vetIdInput } from "./vets";
 
 // The calendar lists dates the household typed: a vaccine's due date, a
-// course's last day, an appointment. Nothing here derives a schedule, and
+// course's last day, an appointment. The one date worked out is a
+// medication's next dose, from the interval or the doses per day the household
+// entered and the doses they logged. Nothing here invents a schedule, and
 // every status comes from the `today` the caller passes (the browser's own).
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -46,8 +48,19 @@ export type CalendarAppointment = {
 export type CalendarData = {
   pets: CalendarPet[];
   vaccinations: { id: number; petId: number; vaccine: string; dateGiven: string; dueDate: string | null }[];
-  /** Courses that have an end date. */
-  medications: { id: number; petId: number; drug: string; endDate: string | null }[];
+  /**
+   * Courses that have an end date, a repeat interval or doses per day.
+   * `lastDose` is the latest date in the dose log; `doseDates` is every date
+   * in it, for a course with doses per day only.
+   */
+  medications: ({
+    id: number;
+    petId: number;
+    drug: string;
+    lastDose: string | null;
+    dosesPerDay: number | null;
+    doseDates: string[];
+  } & Repeating)[];
   appointments: CalendarAppointment[];
 };
 
@@ -62,13 +75,19 @@ export type CalendarEvent = {
   pet: CalendarPet;
   title: string;
   status: EventStatus;
-} & ({ kind: "vaccine" } | { kind: "medication" } | { kind: "appointment"; appointment: CalendarAppointment });
+} & (
+  | { kind: "vaccine" }
+  | { kind: "medication" }
+  /** The next dose of a medication that repeats on an interval or has doses per day. */
+  | { kind: "dose" }
+  | { kind: "appointment"; appointment: CalendarAppointment }
+);
 
 /**
  * Every dated thing coming up or just gone for the living pets, in date order:
  * the due date of each vaccine's latest dose (the dashboard's rule), the last
- * day of each course, and each appointment. A pet with a date of passing has
- * no events.
+ * day of each course, the next dose of each medication that repeats or has
+ * doses per day, and each appointment. A pet with a date of passing has no events.
  */
 export function calendarEvents(data: CalendarData, today: string): CalendarEvent[] {
   const status = (date: string, late: EventStatus): EventStatus =>
@@ -90,16 +109,33 @@ export function calendarEvents(data: CalendarData, today: string): CalendarEvent
       });
     }
     for (const course of data.medications) {
-      if (course.petId !== pet.id || !course.endDate) continue;
-      events.push({
-        kind: "medication",
-        key: `medication-${course.id}`,
-        date: course.endDate,
-        time: null,
-        pet,
-        title: `${course.drug}: last day`,
-        status: status(course.endDate, "past"),
-      });
+      if (course.petId !== pet.id) continue;
+      if (course.endDate) {
+        events.push({
+          kind: "medication",
+          key: `medication-${course.id}`,
+          date: course.endDate,
+          time: null,
+          pet,
+          title: `${course.drug}: last day`,
+          status: status(course.endDate, "past"),
+        });
+      }
+      // A medication has an interval or doses per day, never both.
+      const due = nextDoseDue(course, course.lastDose) ?? nextDailyDose(course, course.doseDates);
+      if (due) {
+        // A dose missed on a course that has since ended wants nothing done.
+        const ended = course.endDate != null && course.endDate < today;
+        events.push({
+          kind: "dose",
+          key: `dose-${course.id}`,
+          date: due,
+          time: null,
+          pet,
+          title: `${course.drug} due`,
+          status: status(due, ended ? "past" : "overdue"),
+        });
+      }
     }
     for (const appointment of data.appointments) {
       if (appointment.petId !== pet.id) continue;
