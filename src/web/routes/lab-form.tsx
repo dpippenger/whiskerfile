@@ -247,20 +247,18 @@ function LabForm({
       // before anything is uploaded or attached.
       const payload = await readPayload(file);
       const stored = await uploadOriginal(file);
-      let added = false;
-      setFiles((list) => {
-        if (list.some((f) => f.fileId === stored.id)) return list;
-        added = true;
-        return [...list, storedRef(stored)];
-      });
+      const attached = storedRef(stored);
+      setFiles((list) => (list.some((f) => f.fileId === stored.id) ? list : [...list, attached]));
       try {
         return await readDocument(payload);
       } catch (err) {
         // 501 means the server has no API key and refused before reading
         // started; don't keep a document attached that was never read. A busy
         // API (503) is a reading that started, so the document stays.
-        if (added && err instanceof ApiError && err.status === 501) {
-          setFiles((list) => list.filter((f) => f.fileId !== stored.id));
+        // Removed by identity: `attached` is in the list only if this reading
+        // put it there, whether or not React has run the update above yet.
+        if (err instanceof ApiError && err.status === 501) {
+          setFiles((list) => list.filter((f) => f !== attached));
         }
         throw err;
       }
