@@ -15,9 +15,19 @@ const repeating = (id: number, drug: string, lastDose: string | null, fields: ob
   endDate: null,
   repeatEvery: 3,
   repeatUnit: "month" as const,
+  dosesPerDay: null,
   lastDose,
+  doseDates: [] as string[],
   ...fields,
 });
+const course = (id: number, drug: string, fields: object = {}) =>
+  repeating(id, drug, null, {
+    startDate: "2026-11-15",
+    endDate: "2026-11-24",
+    repeatEvery: null,
+    repeatUnit: null,
+    ...fields,
+  });
 const latestLab = {
   id: 7,
   date: "2026-11-06",
@@ -67,12 +77,44 @@ test("repeating medications whose next dose is overdue or near are listed, overd
   ]);
 });
 
+test("medications being given today show how far their course is, today's doses and the doses missed", () => {
+  const { courses, doses } = petAlerts(
+    {
+      deceasedOn: null,
+      vaccinations: [],
+      medications: [
+        // Day 4 of 10: one given today, one missed on the 16th.
+        course(1, "Amoxicillin", {
+          dosesPerDay: 2,
+          doseDates: ["2026-11-15", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-17", "2026-11-18"],
+        }),
+        course(2, "Gabapentin"), // an end date only: just the day count
+        course(3, "Prednisolone", { endDate: null, dosesPerDay: 1 }), // no end date: just today's dose
+        course(4, "Metacam", { startDate: "2026-11-19", endDate: "2026-11-23" }), // not started
+        course(5, "Cefalexin", { startDate: "2026-11-01", endDate: "2026-11-17", dosesPerDay: 2 }), // ended
+        repeating(6, "Milbemax", "2026-10-01"), // neither an end date nor doses per day
+        repeating(7, "Bravecto", "2026-08-01", { endDate: "2027-01-01" }), // repeats: due, not a course
+      ],
+      latestLab: null,
+    },
+    TODAY,
+  );
+  expect(courses.map(({ medication, progress, doses, missed }) => [medication.drug, progress, doses, missed])).toEqual([
+    ["Amoxicillin", { day: 4, days: 10 }, { given: 1, perDay: 2 }, 1],
+    ["Gabapentin", { day: 4, days: 10 }, null, 0],
+    ["Prednisolone", null, { given: 0, perDay: 1 }, 0],
+  ]);
+  // A course is not a repeating medication: nothing about it is "due", and what repeats is not a course.
+  expect(doses.map((d) => d.medication.drug)).toEqual(["Bravecto"]);
+});
+
 test("a latest report with nothing out of range raises no lab alert", () => {
   expect(
     petAlerts({ deceasedOn: null, vaccinations: [], medications: [], latestLab: { ...latestLab, flagged: [] } }, TODAY),
   ).toEqual({
     due: [],
     doses: [],
+    courses: [],
     lab: null,
   });
   expect(petAlerts({ deceasedOn: null, vaccinations: [], medications: [], latestLab: null }, TODAY).lab).toBeNull();
@@ -84,10 +126,10 @@ test("a pet that has passed away raises no alerts", () => {
       {
         deceasedOn: "2026-01-12",
         vaccinations: [dose(1, "FVRCP", "2020-06-01", "2021-06-01")],
-        medications: [repeating(1, "Bravecto", "2025-01-01")],
+        medications: [repeating(1, "Bravecto", "2025-01-01"), course(2, "Amoxicillin", { dosesPerDay: 2 })],
         latestLab,
       },
       TODAY,
     ),
-  ).toEqual({ due: [], doses: [], lab: null });
+  ).toEqual({ due: [], doses: [], courses: [], lab: null });
 });

@@ -2,11 +2,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import type { ZodType } from "zod";
 import type { Condition, Medication, MedicationDose, Vaccination } from "../../server/db/schema";
-import { localToday } from "../../shared/dates";
+import { isIsoDate, localToday } from "../../shared/dates";
 import {
   CONDITION_KIND_LABEL,
   CONDITION_KINDS,
   conditionInput,
+  courseDays,
+  courseEndDate,
   medicationDoseInput,
   medicationInput,
   REPEAT_UNITS,
@@ -157,7 +159,7 @@ export function VaccinationForm({
 }
 
 export function MedicationForm({ petId, record, onDone }: { petId: number; record?: Medication; onDone: () => void }) {
-  const { id, errors, field, submit, actions } = useHealthForm(
+  const { id, form, setForm, errors, field, submit, actions } = useHealthForm(
     petId,
     "medications",
     medicationInput,
@@ -171,19 +173,43 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
       notes: record?.notes ?? "",
       repeatEvery: record?.repeatEvery ? String(record.repeatEvery) : "",
       repeatUnit: record?.repeatUnit ?? "month",
+      dosesPerDay: record?.dosesPerDay ? String(record.dosesPerDay) : "",
     },
     record?.id,
     onDone,
     [],
     // No number means the medication doesn't repeat, whatever the unit reads.
-    ({ repeatEvery, repeatUnit, ...f }) => ({
+    ({ repeatEvery, repeatUnit, dosesPerDay, ...f }) => ({
       ...f,
       repeatEvery: repeatEvery.trim() ? Number(repeatEvery) : null,
       repeatUnit: repeatEvery.trim() ? repeatUnit : null,
+      dosesPerDay: dosesPerDay.trim() ? Number(dosesPerDay) : null,
     }),
   );
+  // The length is only another way to type the stop date: it is read from the two dates and never saved.
+  // A length that isn't a number of days is kept as typed and refused, leaving the stop date alone.
+  const [badLength, setBadLength] = useState<string | null>(null);
+  const length =
+    badLength ??
+    (isIsoDate(form.startDate) && isIsoDate(form.endDate) && form.endDate >= form.startDate
+      ? String(courseDays(form.startDate, form.endDate))
+      : "");
+  const setLength = (value: string) => {
+    const days = Number(value);
+    const valid = isIsoDate(form.startDate) && Number.isInteger(days) && days >= 1 && days <= MAX_COURSE_DAYS;
+    setBadLength(value.trim() === "" || valid ? null : value);
+    if (value.trim() === "" || valid)
+      setForm((f) => ({ ...f, endDate: valid ? courseEndDate(f.startDate, days) : "" }));
+  };
   return (
-    <form onSubmit={submit} noValidate className="space-y-5">
+    <form
+      onSubmit={(e) => {
+        if (badLength === null) submit(e);
+        else e.preventDefault();
+      }}
+      noValidate
+      className="space-y-5"
+    >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Medication" htmlFor={`${id}-drug`} error={errors.drug} className="sm:col-span-2">
           <Input {...field("drug")} autoComplete="off" />
@@ -199,6 +225,31 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
         </Field>
         <Field label="Stopped" htmlFor={`${id}-endDate`} error={errors.endDate} hint="Leave empty while ongoing.">
           <Input {...field("endDate")} type="date" />
+        </Field>
+        <Field
+          label="Course length"
+          htmlFor={`${id}-length`}
+          error={badLength === null ? undefined : `Use a whole number of days from 1 to ${MAX_COURSE_DAYS}`}
+          hint="In days, counting the first. Sets the stop date."
+        >
+          <Input
+            id={`${id}-length`}
+            value={length}
+            invalid={badLength !== null}
+            onChange={(e) => setLength(e.target.value)}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_COURSE_DAYS}
+          />
+        </Field>
+        <Field
+          label="Doses per day"
+          htmlFor={`${id}-dosesPerDay`}
+          error={errors.dosesPerDay}
+          hint="From the vet or the label, to tick off each day's doses. Leave empty otherwise."
+        >
+          <Input {...field("dosesPerDay")} type="number" inputMode="numeric" min={1} max={24} />
         </Field>
         <Field label="Reason" htmlFor={`${id}-reason`} error={errors.reason} className="sm:col-span-2">
           <Input {...field("reason")} autoComplete="off" />
@@ -231,6 +282,8 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
 }
 
 const UNIT_LABEL = { day: "days", week: "weeks", month: "months" } as const;
+/** The longest course the length field counts out; a longer one is typed as a stop date. */
+const MAX_COURSE_DAYS = 9999;
 
 /** Corrects or removes one logged dose of a medication. */
 export function DoseForm({ petId, record, onDone }: { petId: number; record: MedicationDose; onDone: () => void }) {

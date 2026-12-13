@@ -1,11 +1,13 @@
 import { z } from "zod";
-import { addDays, addInterval, isFutureDate, isIsoDate } from "./dates";
+import { addDays, addInterval, daysBetween, isFutureDate, isIsoDate } from "./dates";
 import { vetIdInput } from "./vets";
 
 // Vaccinations, medications and conditions. Due dates are typed from the
 // certificate or the vet's reminder; nothing here derives a schedule or dose.
 // A repeating medication's next dose follows from the interval the household
 // entered and the last dose they logged, never from a built-in schedule.
+// A course's progress and its missed doses are counted from its own start and
+// stop dates and the doses per day the household entered.
 
 const date = z.string().refine(isIsoDate, "Use a valid date");
 const optionalDate = z
@@ -51,6 +53,7 @@ export const REPEAT_UNITS = ["day", "week", "month"] as const;
 export type RepeatUnit = (typeof REPEAT_UNITS)[number];
 
 const REPEAT_COUNT = "Use a whole number from 1 to 999";
+const DOSES_PER_DAY = "Use a whole number from 1 to 24";
 
 export const medicationInput = z
   .object({
@@ -70,6 +73,14 @@ export const medicationInput = z
       .nullable()
       .default(null),
     repeatUnit: z.enum(REPEAT_UNITS).nullable().default(null),
+    // How many doses a day the vet or the label says; empty when each day's doses are not ticked off.
+    dosesPerDay: z
+      .number(DOSES_PER_DAY)
+      .int(DOSES_PER_DAY)
+      .min(1, DOSES_PER_DAY)
+      .max(24, DOSES_PER_DAY)
+      .nullable()
+      .default(null),
   })
   .refine((m) => !m.endDate || m.endDate >= m.startDate, {
     path: ["endDate"],
@@ -78,6 +89,11 @@ export const medicationInput = z
   .refine((m) => (m.repeatEvery == null) === (m.repeatUnit == null), {
     path: ["repeatEvery"],
     message: "Enter both a number and days, weeks or months",
+  })
+  // One dose every interval, or so many a day: the two count doses differently.
+  .refine((m) => m.repeatEvery == null || m.dosesPerDay == null, {
+    path: ["dosesPerDay"],
+    message: "Leave empty for a medication that repeats on an interval",
   });
 
 /** One dose that was given: the day, and anything worth noting about it. */
@@ -219,6 +235,85 @@ export function doseDue(
 ): { dueDate: string; status: DueStatus | null } | null {
   const dueDate = medicationState(m, today, deceasedOn) === "past" ? null : nextDoseDue(m, lastDose);
   return dueDate ? { dueDate, status: dueStatus(dueDate, today) } : null;
+}
+
+/** How many days a course runs, its first and last day both counted. */
+export const courseDays = (startDate: string, endDate: string) => daysBetween(startDate, endDate) + 1;
+
+/** The last day of a course of `days` days, the start date being day 1. */
+export const courseEndDate = (startDate: string, days: number) => addDays(startDate, days - 1);
+
+/** The dates and the doses per day that a medication's doses are counted against. */
+export type Daily = { startDate: string; endDate: string | null; dosesPerDay: number | null };
+
+const dosesOn = (doseDates: string[], day: string) => doseDates.filter((date) => date === day).length;
+
+/**
+ * Doses given against doses expected over a course, from its first day through
+ * `through` or its last day, whichever comes first. A day's doses beyond the
+ * number expected never make up for another day's missed ones. Null without
+ * both an end date and doses per day, and for a pet that has died.
+ */
+export function courseDoses(
+  m: Daily,
+  doseDates: string[],
+  through: string,
+  deceasedOn: string | null = null,
+): { given: number; expected: number; missed: number } | null {
+  if (!m.dosesPerDay || !m.endDate || deceasedOn) return null;
+  const perDay = m.dosesPerDay;
+  const last = through < m.endDate ? through : m.endDate;
+  const perDate = new Map<string, number>();
+  for (const date of doseDates) {
+    if (date >= m.startDate && date <= last) perDate.set(date, (perDate.get(date) ?? 0) + 1);
+  }
+  const counts = [...perDate.values()];
+  const expected = Math.max(0, courseDays(m.startDate, last)) * perDay;
+  return {
+    given: counts.reduce((sum, n) => sum + n, 0),
+    expected,
+    missed: expected - counts.reduce((sum, n) => sum + Math.min(n, perDay), 0),
+  };
+}
+
+/**
+ * Where a medication being given today stands: `progress` through a course
+ * that has an end date ("day 4 of 10"), today's `doses` against the doses per
+ * day, and the doses `missed` on the course's earlier days. Null when it has
+ * neither an end date nor doses per day, before it starts, after it ends, and
+ * for a pet that has died.
+ */
+export function courseStatus(
+  m: Daily,
+  doseDates: string[],
+  today: string,
+  deceasedOn: string | null = null,
+): {
+  progress: { day: number; days: number } | null;
+  doses: { given: number; perDay: number } | null;
+  missed: number;
+} | null {
+  if (medicationState(m, today, deceasedOn) !== "current" || (!m.endDate && !m.dosesPerDay)) return null;
+  return {
+    progress: m.endDate ? { day: courseDays(m.startDate, today), days: courseDays(m.startDate, m.endDate) } : null,
+    doses: m.dosesPerDay ? { given: dosesOn(doseDates, today), perDay: m.dosesPerDay } : null,
+    missed: courseDoses(m, doseDates, addDays(today, -1))?.missed ?? 0,
+  };
+}
+
+/**
+ * The day the next dose of a medication with doses per day is due: the last
+ * day a dose was logged while that day is short of its doses, the day after
+ * once it has them all, or the start date while none is logged. Days skipped
+ * before the last dose are missed, not due. Null without doses per day, and
+ * when that day falls after the end date.
+ */
+export function nextDailyDose(m: Daily, doseDates: string[]): string | null {
+  if (!m.dosesPerDay) return null;
+  const last = doseDates.reduce<string | null>((latest, date) => (latest && latest >= date ? latest : date), null);
+  const due =
+    last && last >= m.startDate ? (dosesOn(doseDates, last) < m.dosesPerDay ? last : addDays(last, 1)) : m.startDate;
+  return m.endDate && due > m.endDate ? null : due;
 }
 
 /** Whether a condition is still active: not yet resolved as of today. */

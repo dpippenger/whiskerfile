@@ -31,7 +31,9 @@ const DATA: CalendarData = {
       endDate: "2026-12-09",
       repeatEvery: null,
       repeatUnit: null,
+      dosesPerDay: null,
       lastDose: null,
+      doseDates: [],
     },
   ],
   appointments: [booked(9, TODAY, "14:30", "Thyroid recheck"), booked(3, "2026-12-01", null, "Missed check", 2)],
@@ -65,7 +67,9 @@ test("the next dose of a repeating medication is reminded like any other event",
     endDate: null,
     repeatEvery: 1,
     repeatUnit: "month" as const,
+    dosesPerDay: null,
     lastDose: "2026-11-12",
+    doseDates: [],
   };
   const data = { ...DATA, vaccinations: [], appointments: [], medications: [flea] };
   const on = (today: string, mutedKinds: string[] = []) => {

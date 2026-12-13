@@ -67,6 +67,8 @@ const course = (id: number, petId: number, drug: string, endDate: string | null,
   repeatEvery: null,
   repeatUnit: null,
   lastDose: null,
+  dosesPerDay: null,
+  doseDates: [] as string[],
   ...repeat,
 });
 const monthly = (lastDose: string | null, fields: object = {}) => ({
@@ -190,6 +192,37 @@ test("a repeating medication is on the calendar on its next dose, an interval af
       status: "upcoming",
     },
   ]);
+});
+
+test("a course with doses per day is on the calendar on the next day that still wants a dose", () => {
+  const daily = (id: number, drug: string, doseDates: string[], fields: object = {}) =>
+    course(id, 1, drug, "2026-11-29", { startDate: "2026-11-20", dosesPerDay: 2, doseDates, ...fields });
+  const events = calendarEvents(
+    data({
+      medications: [
+        // One of today's two given: the other is due today.
+        daily(1, "Amoxicillin", ["2026-11-25", "2026-11-25", "2026-11-26"]),
+        // Both of today's given: tomorrow's are next.
+        daily(2, "Clavaseptin", ["2026-11-26", "2026-11-26"]),
+        // Nothing logged since the 23rd: late since the 24th.
+        daily(3, "Doxycycline", ["2026-11-23", "2026-11-23"]),
+        // Every dose of the course's last day given: only the last day shows.
+        daily(4, "Metronidazole", ["2026-11-29", "2026-11-29"]),
+        // A dose missed on a course that has since ended is history.
+        daily(5, "Cefalexin", [], { endDate: "2026-11-24" }),
+      ],
+    }),
+    TODAY,
+  );
+  expect(
+    events.filter((e) => e.kind === "dose").map(({ key, date, title, status }) => [key, date, title, status]),
+  ).toEqual([
+    ["dose-5", "2026-11-20", "Cefalexin due", "past"],
+    ["dose-3", "2026-11-24", "Doxycycline due", "overdue"],
+    ["dose-1", "2026-11-26", "Amoxicillin due", "today"],
+    ["dose-2", "2026-11-27", "Clavaseptin due", "upcoming"],
+  ]);
+  expect(events.filter((e) => e.kind === "medication")).toHaveLength(5);
 });
 
 test("a pet that has passed away has no events, whatever the date of passing", () => {

@@ -8,7 +8,7 @@ The Calendar holds one new record type, the appointment: a day, an optional time
 
 Three decisions shape the feature:
 
-- The Calendar shows only dates the household typed. A vaccine's due date comes from the certificate, a course's last day from its stop date, an appointment from its own form. The one date worked out is the next dose of a repeating medication: the interval the household entered after the last dose they logged (health-records spec, Requirement 12). The app never invents medical facts, so nothing here invents a schedule.
+- The Calendar shows only dates the household typed. A vaccine's due date comes from the certificate, a course's last day from its stop date, an appointment from its own form. The one date worked out is a medication's next dose: for a repeating medication, the interval the household entered after the last dose they logged (health-records spec, Requirement 12); for a course with doses per day, the next day that still wants a dose (health-records spec, Requirement 14). The app never invents medical facts, so nothing here invents a schedule.
 - Statuses depend on today's date, and the server runs in UTC. As with health statuses, the API returns raw rows and the browser computes every Calendar event and status from `localToday()`. The server never reads its clock to decide what is late. (The daily reminders are the one place the server calls `calendarEvents()` itself, with the date in its configured time zone; see the reminders spec.)
 - An iCalendar (`.ics`) feed is not built. A calendar app cannot sign in through Cloudflare Access, so a feed would need a route outside Access protected only by a token in its address, which is a second way into the household's records. Reminders come from the app itself (`docs/specs/reminders/spec.md`).
 
@@ -19,10 +19,10 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 ## Glossary
 
 - **Appointment**: a row in `appointments`: a pet, a date, and optionally a time, a vet (a link to a saved vet, see `docs/specs/vets/spec.md`), a reason and notes.
-- **Calendar_Data**: the body of `GET /api/calendar`: every pet, vaccine dose, medication course with a stop date or a repeat interval, and Appointment, as stored.
+- **Calendar_Data**: the body of `GET /api/calendar`: every pet, vaccine dose, medication course with a stop date, a repeat interval or doses per day, and Appointment, as stored.
 - **Calendar_Event**: one dated item computed in the browser by `calendarEvents()` in `src/shared/calendar.ts`. Its kind is `vaccine`, `medication`, `dose` or `appointment`.
 - **Event_Status**: `overdue`, `past`, `today` or `upcoming`, computed for a Calendar_Event from Local_Today.
-- **Latest_Dose**, **Deceased_Pet**, **Local_Today**, **Repeat_Interval**, **Last_Dose**, **Next_Dose**: as in `docs/specs/health-records/spec.md`.
+- **Latest_Dose**, **Deceased_Pet**, **Local_Today**, **Repeat_Interval**, **Doses_Per_Day**, **Last_Dose**, **Next_Dose**: as in `docs/specs/health-records/spec.md`.
 - **Month**: a calendar month written `YYYY-MM`.
 - **Calendar screen**: `/calendar`. **Month grid**: its week-by-week table of the chosen Month. **Agenda**: its list of the chosen Month's days that have events.
 
@@ -58,8 +58,8 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 
 #### Acceptance Criteria
 
-1. WHEN `GET /api/calendar` is called, THE System SHALL return Calendar_Data: `pets` (id, name, chart colour and `deceasedOn`) in case-insensitive name order; `vaccinations` (id, pet id, vaccine, date given and due date) for every dose; `medications` (id, pet id, drug, start date, end date, `repeatEvery`, `repeatUnit` and the Last_Dose as `lastDose`) for every course that has an end date or a Repeat_Interval; and `appointments` (id, pet id, date, time, vet id, reason and notes) for every Appointment. (`src/server/routes/calendar.test.ts`)
-2. THE response SHALL carry no status and no computed date (a Last_Dose is a stored date; the Next_Dose is not sent), and the server SHALL NOT read its own clock to build it. (`src/server/routes/calendar.test.ts` for the body; the clock is manual)
+1. WHEN `GET /api/calendar` is called, THE System SHALL return Calendar_Data: `pets` (id, name, chart colour and `deceasedOn`) in case-insensitive name order; `vaccinations` (id, pet id, vaccine, date given and due date) for every dose; `medications` (id, pet id, drug, start date, end date, `repeatEvery`, `repeatUnit`, `dosesPerDay`, the Last_Dose as `lastDose` and, as `doseDates`, the date of every dose logged for a course with Doses_Per_Day, oldest first, empty for any other) for every course that has an end date, a Repeat_Interval or Doses_Per_Day; and `appointments` (id, pet id, date, time, vet id, reason and notes) for every Appointment. (`src/server/routes/calendar.test.ts`)
+2. THE response SHALL carry no status and no computed date (a Last_Dose and the dates of the doses logged are stored dates; the Next_Dose is not sent), and the server SHALL NOT read its own clock to build it. (`src/server/routes/calendar.test.ts` for the body; the clock is manual)
 
 ### Requirement 4: Calendar events
 
@@ -75,6 +75,8 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 6. THE function SHALL order events by date, then with untimed events before timed ones and earlier times first, then by pet name, then by title. (`src/shared/calendar.test.ts`)
 7. THE `monthWeeks()` function in `src/shared/dates.ts` SHALL return the whole weeks that cover a Month, each of seven consecutive dates starting on the given weekday, so the first and last weeks may hold days of the neighbouring months. (`src/shared/dates.test.ts`)
 8. THE function SHALL return one `dose` event for each course that has a Next_Dose (`nextDoseDue()`: the Last_Dose plus the Repeat_Interval, the start date while no dose is logged, and none when that falls after the course's end date), dated on it and titled "{drug} due". (`src/shared/calendar.test.ts`)
+
+9. THE function SHALL return one `dose` event, with the same key and title, for each course with Doses_Per_Day that has a next daily dose (`nextDailyDose()`, health-records spec Requirement 14.8: the last day a dose was logged while that day is short of its doses, the day after once it has them all, the start date while none is logged, and none after the course's end date). Its Event_Status follows criterion 5, so a course in progress with nothing logged since an earlier day is `overdue`, and one that has ended is `past`. A course has a Repeat_Interval or Doses_Per_Day, never both, so it has at most one `dose` event. (`src/shared/calendar.test.ts`)
 
 ### Requirement 5: Calendar screen
 
@@ -187,7 +189,8 @@ stateDiagram-v2
 
 - The app never invents medical facts: every Calendar date is one the household typed, or the next dose that follows from an interval they entered and the last dose they logged. No schedule or interval is built in.
 - Events and statuses are computed by `calendarEvents()` in `src/shared/calendar.ts` from the `today` it is given; the Calendar screen passes `localToday()`. The server runs in UTC and returns raw rows.
-- Dose events use the same `nextDoseDue()` as the Health tab and the dashboard, so the three agree on the date.
+- Dose events use the same `nextDoseDue()` as the Health tab and the dashboard, so the three agree on the date. A course's last day is its `medication` event, whether it was typed as a stop date or as a length (the length is stored as the stop date).
+- A reminder feature reads `calendarEvents()`: a course's last day and its next daily dose are ordinary `medication` and `dose` events, so nothing about a course needs its own reminder.
 - Vaccine events follow the dashboard's rules because they come from the same `vaccineStatus()`: the latest dose of each vaccine only, and none for a pet that has passed away.
 - Appointments live in the `appointments` table (`src/server/db/schema.ts`): `pet_id` cascades on delete, `vet_id` is set null on delete. An Appointment turned into a visit is deleted; the visit is its record.
 - An Appointment's time is the clock time at the clinic, stored as typed with no time zone, and shown in the browser's locale format.
@@ -231,7 +234,8 @@ stateDiagram-v2
 
 - An iCalendar (`.ics`) feed or any export to another calendar (see the Introduction).
 - Notifications and reminders for Calendar events; they are the reminders feature (`docs/specs/reminders/spec.md`), which reads the same events.
-- A prescription's estimated run-out date and progress through a short course. Each is added as a Calendar_Event kind by the feature that adds its records.
+- A prescription's estimated run-out date. It is added as a Calendar_Event kind by the feature that adds its records.
+- An event for each dose of each day of a course, or for each day of it; the Calendar shows the next day that wants a dose and the last day, and the Health tab and the dashboard show the day count and the doses missed.
 - Events for the start of a medication, conditions, lab reports, birthdays, or past visits and weigh-ins; the pet's timeline is the history.
 - Repeating appointments, appointments for several pets at once, an appointment's duration, and moving an Appointment to another pet.
 - Appointments on the dashboard, the vet's page and the PDF health report, and other Calendar events on the pet's page (its Health tab already shows them).

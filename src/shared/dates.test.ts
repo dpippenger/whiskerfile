@@ -129,15 +129,6 @@ test("a month's weeks hold each of its days once, with no gap, whatever the firs
   }
 });
 
-test("daysBetween counts whole days either way, across months and leap days", () => {
-  expect(daysBetween("2026-12-08", "2026-12-08")).toBe(0);
-  expect(daysBetween("2026-12-08", "2026-12-09")).toBe(1);
-  expect(daysBetween("2026-12-25", "2027-01-01")).toBe(7);
-  expect(daysBetween("2028-02-28", "2028-03-01")).toBe(2);
-  expect(daysBetween("2026-12-08", "2026-12-01")).toBe(-7);
-  for (const days of [0, 1, 30, 365]) expect(daysBetween("2026-03-01", addDays("2026-03-01", days))).toBe(days);
-});
-
 test("an interval steps by days, weeks or months, and a month step stops at a shorter month's end", () => {
   expect(addInterval("2026-11-18", 10, "day")).toBe("2026-11-28");
   expect(addInterval("2026-12-25", 2, "week")).toBe("2027-01-08");
@@ -153,4 +144,12 @@ test("an interval steps by days, weeks or months, and a month step stops at a sh
   expect(addInterval("2024-02-29", 12, "month")).toBe("2025-02-28");
   expect(addInterval("2024-02-29", 48, "month")).toBe("2028-02-29");
   expect(addInterval("2026-05-31", 999, "month")).toBe("2109-08-31");
+});
+
+test("days between two dates are counted across months, leap days and clock changes", () => {
+  expect(daysBetween("2026-11-20", "2026-11-20")).toBe(0);
+  expect(daysBetween("2026-11-20", "2026-11-29")).toBe(9);
+  expect(daysBetween("2024-02-28", "2024-03-01")).toBe(2);
+  expect(daysBetween("2026-03-01", "2026-11-01")).toBe(245);
+  expect(daysBetween("2026-11-29", "2026-11-20")).toBe(-9);
 });
