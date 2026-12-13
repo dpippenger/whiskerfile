@@ -54,6 +54,9 @@ async function hkdf(salt: Bytes, secret: Bytes, info: Bytes, length: number): Pr
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, length * 8));
 }
 
+/** How long a push service is given to answer. */
+export const PUSH_TIMEOUT_SECONDS = 10;
+
 // One record holds the whole message: larger than any message a push service takes.
 const RECORD_SIZE = 4096;
 
@@ -117,7 +120,7 @@ export function webPush(keys: VapidKeys, subject: string, request: typeof fetch 
       },
       body: await encryptPush(device, utf8(JSON.stringify(message))),
       redirect: "error",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(PUSH_TIMEOUT_SECONDS * 1000),
     });
     await res.body?.cancel();
     return res.status;

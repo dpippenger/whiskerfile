@@ -293,7 +293,7 @@ test("what to be reminded of is saved as it is changed", async () => {
   expect(me()).toMatchObject({ reminderLeadDays: 0, reminderMutedKinds: [] });
 });
 
-test("a person's other devices are listed and can be removed; nobody else's are shown", async () => {
+test("a person's other devices and the household's are listed, and any can be removed", async () => {
   const state = browser();
   const screen = await open();
   await screen.elsewhere("laptop");
@@ -301,18 +301,30 @@ test("a person's other devices are listed and can be removed; nobody else's are 
   screen.press("Turn on");
   await page.findByText("Reminders are on for this device.");
 
-  const listed = () =>
+  const listed = (name: string) =>
     rtl
-      .within(page.getByRole("list", { name: "Your devices" }))
+      .within(page.getByRole("list", { name }))
       .getAllByRole("listitem")
-      .map((item) => item.textContent!.replace(/Added.*?(This device|Remove)$/, " ($1)"));
-  expect(listed()).toEqual(["Firefox on Linux (Remove)", "Chrome on Android (This device)"]);
+      .map((item) => item.textContent!.replace(/Added.*?(This device|Remove)$/, "($1)"));
+  expect(listed("Your devices")).toEqual(["Firefox on Linux(Remove)", "Chrome on Android(This device)"]);
+  expect(listed("Other people's devices")).toEqual(["Firefox on Linuxsam@example.com · (Remove)"]);
 
   screen.press("Remove Firefox on Linux");
-  await rtl.waitFor(() => expect(listed()).toEqual(["Chrome on Android (This device)"]));
+  await rtl.waitFor(() => expect(listed("Your devices")).toEqual(["Chrome on Android(This device)"]));
   expect(screen.devices().map((device) => device.endpoint)).toEqual([
     "https://updates.push.services.mozilla.com/wpush/v2/sam",
     state.subscription!.endpoint,
   ]);
+
+  // Sam has left the household; their phone would go on getting reminders.
+  const theirs = "Remove sam@example.com's Firefox on Linux";
+  // (The buttons are disabled until the first removal has settled.)
+  await rtl.waitFor(() =>
+    expect((page.getByRole("button", { name: theirs }) as HTMLButtonElement).disabled).toBe(false),
+  );
+  screen.press(theirs);
+  // (Compared as a boolean: printing a DOM node for each failed try outlasts the wait.)
+  await rtl.waitFor(() => expect(page.queryByRole("list", { name: "Other people's devices" }) === null).toBe(true));
+  expect(screen.devices().map((device) => device.endpoint)).toEqual([state.subscription!.endpoint]);
   expect(page.getByText("Reminders are on for this device.")).toBeTruthy();
 });

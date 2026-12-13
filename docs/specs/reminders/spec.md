@@ -14,6 +14,7 @@ These decisions shape the feature:
 - Each event is reminded at most twice: once ahead, the first day it comes within the person's Lead_Days, and once on its day. Every reminder is written to a log before it is sent, so a restart or a second run never repeats one.
 - There is no email fallback.
 - A lost device is handled in two ways: a person sees their Devices in Settings and can remove any of them, and a Device whose Push_Service answers 404 or 410 is removed by the server.
+- A push needs no sign-in, so taking a person off the Cloudflare Access policy does not stop the reminders to their Devices, and the server cannot see the policy. Settings therefore also lists the rest of the household's Devices, by owner, and any signed-in member can remove one; removing someone from the policy includes removing their Devices there. A Device does not expire by itself: reminders matter most to the person who seldom opens the app, and an expiry would silently stop theirs.
 - No dependency is added. VAPID signing uses `jose`, already used for sign-in, and the message encryption (RFC 8291) uses the Web Crypto API built into Bun; the encryption is proven against the RFC's own example.
 
 The Calendar, health records and pet profiles have their own specs and appear here only where reminders meet them. Where a criterion is proven by a test, the test file is named. Criteria checked only by hand are marked "(manual)".
@@ -92,13 +93,13 @@ The Calendar, health records and pet profiles have their own specs and appear he
 
 #### Acceptance Criteria
 
-1. WHEN `GET /api/reminders` is called, THE System SHALL return the VAPID public key, the signed-in user's `leadDays` and `mutedKinds`, and that user's Devices (id, label, endpoint and creation time), oldest first, and no other user's. (`src/server/routes/reminders.test.ts`)
+1. WHEN `GET /api/reminders` is called, THE System SHALL return the VAPID public key, the signed-in user's `leadDays` and `mutedKinds`, that user's Devices (id, label, endpoint and creation time), oldest first, as `devices`, and every other user's Devices (id, label, creation time and the owner's email, never the endpoint or keys), by owner, as `others`. (`src/server/routes/reminders.test.ts`)
 2. WHEN a valid body is sent with PUT to `/api/reminders/preferences`, THE System SHALL store `leadDays` and `mutedKinds` on the signed-in user and respond 200 with them; IF the body fails the schema, THEN it SHALL respond 400 with a `fields` object and write nothing. (`src/server/routes/reminders.test.ts`)
 3. WHEN a push subscription (`endpoint`, `keys.p256dh`, `keys.auth`) is posted to `/api/reminders/devices`, THE System SHALL store it as a Device of the signed-in user, labelled from the request's `User-Agent` by `deviceLabel()`, and respond 201 with the Device; WHEN the endpoint is already stored, THE System SHALL replace that Device's keys, label and user instead of adding a second. (`src/server/routes/reminders.test.ts`)
 4. IF the endpoint is not an `https` address on a known Push_Service (`fcm.googleapis.com`, `push.services.mozilla.com`, `push.apple.com`, `notify.windows.com` or a subdomain of one), or a key is not the base64url text of a 65-byte point or a 16-byte secret, THEN THE System SHALL respond 400 with a `fields` object and store nothing, so that the server cannot be made to post to an address of the caller's choosing. (`src/server/routes/reminders.test.ts`)
-5. WHEN DELETE is sent to `/api/reminders/devices/:id`, THE System SHALL remove the Device and respond 204. (`src/server/routes/reminders.test.ts`)
-6. WHEN POST is sent to `/api/reminders/devices/:id/test`, THE System SHALL send that Device a test notification that opens Settings and respond 204; IF the Push_Service answers 404 or 410, THEN it SHALL respond 410 with "This device is no longer subscribed. Turn reminders on again."; IF the Push_Service refuses or cannot be reached, THEN it SHALL respond 502 with a message naming the status. (`src/server/routes/reminders.test.ts`)
-7. IF a Device id is not a positive integer, names no Device, or names another user's Device, THEN THE System SHALL respond 404 with "Device not found". (`src/server/routes/reminders.test.ts`)
+5. WHEN DELETE is sent to `/api/reminders/devices/:id`, THE System SHALL remove the Device, whoever its owner is, and respond 204, so that any member can stop the reminders to a Device whose owner has left the household. (`src/server/routes/reminders.test.ts`)
+6. WHEN POST is sent to `/api/reminders/devices/:id/test` for one of the signed-in user's own Devices, THE System SHALL send that Device a test notification that opens Settings and respond 204, letting the request wait for as long as the Push_Service is given to answer; IF the Push_Service answers 404 or 410, THEN it SHALL respond 410 with "This device is no longer subscribed. Turn reminders on again."; IF the Push_Service refuses or cannot be reached, THEN it SHALL respond 502 with a message naming the status. (`src/server/routes/reminders.test.ts`)
+7. IF a Device id is not a positive integer or names no Device, or a test names another user's Device, THEN THE System SHALL respond 404 with "Device not found". (`src/server/routes/reminders.test.ts`)
 8. THE System SHALL wrap every route in this requirement in `authed()` and refuse unauthenticated calls with 401. (`src/server/app.test.ts`)
 9. THE `deviceLabel()` function in `src/shared/reminders.ts` SHALL name the browser and system from a `User-Agent`, such as "Chrome on Android" or "Safari on iPhone", and "Browser" when it recognises neither. (`src/shared/reminders.test.ts`)
 
@@ -124,7 +125,7 @@ The Calendar, health records and pet profiles have their own specs and appear he
 4. WHILE reminders are on for this device, THE card SHALL offer **Send a test**, which calls the test route and confirms it was sent or shows the server's message, and **Turn off**, which unsubscribes the browser and deletes the Device. (`src/web/components/reminders-settings.test.tsx`)
 5. THE card SHALL judge "on for this device" by whether the browser's own subscription endpoint is among the user's Devices, so a Device removed elsewhere or by the server reads as off. (`src/web/components/reminders-settings.test.tsx`)
 6. THE card SHALL offer a checkbox for each Reminder_Kind, checked unless muted, and a **First reminder** choice of Lead_Days ("On the day only", "1 day before", and so on), each saved as it is changed, and SHALL say that they apply to all of the person's devices. (`src/web/components/reminders-settings.test.tsx`)
-7. WHEN the user has Devices, THE card SHALL list them with their label and the date they were added, mark this device, and offer **Remove** on each other one. (`src/web/components/reminders-settings.test.tsx`)
+7. WHEN the user has Devices, THE card SHALL list them with their label and the date they were added, mark this device, and offer **Remove** on each other one. WHEN other people have Devices, THE card SHALL list those under "Other people's devices" with their owner's email and **Remove**, and say that a Device keeps getting reminders after its owner can no longer sign in. (`src/web/components/reminders-settings.test.tsx`)
 8. THE card SHALL work at 360 px and 1440 px wide. (manual)
 
 ### Requirement 8: Configuration
@@ -234,7 +235,7 @@ stateDiagram-v2
 - The push sender is injected (`push.send` in the route context), so no test opens a listener or calls a Push_Service; the real sender (`webPush()`) takes its `fetch` as an argument for the same reason.
 - No new dependency: `jose` signs the VAPID token and Web Crypto does ECDH, HKDF and AES-GCM.
 - A message's content is encrypted for the Device (RFC 8291); the Push_Service sees only the endpoint, the size and the VAPID token, whose subject is the contact address above.
-- Every `/api/*` handler is wrapped in `authed()` and listed in the 401 checks in `src/server/app.test.ts`. A person reads and changes only their own preferences and Devices.
+- Every `/api/*` handler is wrapped in `authed()` and listed in the 401 checks in `src/server/app.test.ts`. A person reads and changes only their own preferences, and subscribes and tests only their own Devices; like every other record in the app, a Device can be removed by any signed-in member.
 - Every screen works at desktop and phone widths; the UI is dark only.
 
 ## Correctness Properties
@@ -269,11 +270,11 @@ stateDiagram-v2
 
 **Validates: Requirements 4.2**
 
-### Property 6: Devices are private to their user
+### Property 6: Nobody can push to another person's device
 
-*For any* two users, neither can list, remove or test the other's Devices.
+*For any* two users, neither is given the endpoint or keys of the other's Devices, and neither can send a test to one; either can remove one.
 
-**Validates: Requirements 5.1, 5.7**
+**Validates: Requirements 5.1, 5.5, 5.7**
 
 ## Out of Scope
 
@@ -284,5 +285,5 @@ stateDiagram-v2
 - A time of day or Lead_Days per person, per pet or per kind, and a household time zone other than the server's `TZ`.
 - Snoozing, or acting on a reminder from the notification itself.
 - Re-subscribing a browser whose push subscription its Push_Service replaced (`pushsubscriptionchange`): the old Device is removed when its endpoint answers 404 or 410, and the person turns reminders on again in Settings.
-- Removing another person's Devices, for example after they leave the household's Access policy.
+- Removing a person's Devices automatically when they are taken off the Access policy, or after a period without signing in (see the Introduction); a member removes them in Settings.
 - Rotating the VAPID_Keys.

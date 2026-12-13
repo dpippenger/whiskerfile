@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { addDays } from "../shared/dates";
 import { pushDevices, reminderLog } from "./db/schema";
 import { sendReminders } from "./reminders";
@@ -37,17 +37,26 @@ const subscription = (name: string) => ({
   keys: { p256dh: `B${"A".repeat(86)}`, auth: "A".repeat(22) },
 });
 
+// Failed pushes are logged; the tests that cause one read the lines here.
+// Restored afterwards, since every test file shares one console.
 const logged = spyOn(console, "error").mockImplementation(() => {});
 afterEach(() => logged.mockClear());
+afterAll(() => logged.mockRestore());
 
 /**
  * A household with Miso (a vaccine due Dec 15, a visit today at 14:30) and
  * Pepper, who has passed away but still has a vaccine due today. Riley
  * (a@example.com) has reminders on for a phone; Sam has signed in but has no
- * device yet. `status` is each push service's answer, by device name.
+ * device yet. `status` is each push service's answer, by device name;
+ * `sending` runs as each push leaves, before the push service answers.
  */
-async function household(status: Record<string, number> = {}) {
-  const api = await startApi({ pushStatus: (device) => status[device.endpoint.split("/").at(-1)!] ?? 201 });
+async function household(status: Record<string, number> = {}, sending: () => void = () => {}) {
+  const api = await startApi({
+    pushStatus: (device) => {
+      sending();
+      return status[device.endpoint.split("/").at(-1)!] ?? 201;
+    },
+  });
   const { call, token, db, ctx, pushed } = api;
   const sam = await token({ email: "sam@example.com" });
   const post = async (path: string, body: object, jwt?: string) => {
@@ -137,6 +146,25 @@ test("running the job again the same day sends nothing, even for something new",
   // The walk-in was today only; tomorrow it is past, and nothing else is new.
   await home.run(addDays(TODAY, 1));
   expect(home.sent()).toEqual([]);
+});
+
+test("a reminder is in the log before its digest leaves", async () => {
+  // What the log held at the moment each push went out.
+  const seen: string[][] = [];
+  const home = await household({}, () => seen.push(home.log()));
+  await home.run();
+  expect(seen).toEqual([
+    [`1 appointment-${home.visit} ${TODAY} day ${TODAY}`, `1 vaccine-1 2026-12-15 ahead ${TODAY}`],
+  ]);
+});
+
+test("two runs started together send one digest between them", async () => {
+  const home = await household();
+  await home.post("/api/reminders/devices", subscription("sam-phone"), home.sam);
+  await Promise.all([home.run(), home.run(), home.run()]);
+  const devices = home.sent().map((push) => push.slice(0, push.indexOf(":")));
+  expect(devices.sort()).toEqual(["riley-phone", "sam-phone"]);
+  expect(home.log()).toHaveLength(4);
 });
 
 test("across days and repeated runs each event is reminded once ahead and once on its day", async () => {

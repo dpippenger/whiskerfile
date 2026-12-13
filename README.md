@@ -42,6 +42,7 @@ Each person turns reminders on per device in Settings, under **Reminders**, and 
 - On an iPhone or iPad, open Whiskerfile in Safari, choose Share, then Add to Home Screen, and turn reminders on in the app opened from the Home Screen (iOS 16.4 or later). Android and desktop browsers need nothing extra.
 - Notifications travel through the browser maker's push service (Google, Mozilla, Apple or Microsoft), encrypted so that only the device can read them. The server only makes outbound requests, so nothing new is reachable from outside. Each push service is given a contact address with every message: `VAPID_SUBJECT` if you set it (a `mailto:` or `https:` address), otherwise the sign-in email of the device's owner.
 - The signing keys are created at first start and kept in the database, so they are part of every backup. A device that is lost or replaced can be removed from the list in Settings; one whose subscription has expired is removed automatically.
+- Reminders reach a device without a sign-in, so removing someone from the Access policy does not stop theirs. Settings lists other people's devices too: when someone leaves the household, remove their devices there.
 
 ## Reading lab reports with Claude
 

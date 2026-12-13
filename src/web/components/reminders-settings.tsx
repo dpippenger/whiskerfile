@@ -10,6 +10,7 @@ import { Card } from "./ui/card";
 import { Field, Select } from "./ui/field";
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const ROW = "flex min-h-12 items-center gap-3 px-3 py-1 md:px-4";
 const leadLabel = (days: number) =>
   days === 0 ? "On the day only" : days === 1 ? "1 day before" : `${days} days before`;
 
@@ -69,7 +70,7 @@ export function RemindersSettings() {
       </Card>
     ) : null;
   }
-  const { leadDays, mutedKinds, devices } = settings.data;
+  const { leadDays, mutedKinds, devices, others } = settings.data;
   const here = devices.find((device) => device.endpoint === endpoint.data);
   const blocked = supported && Notification.permission === "denied";
   const busy = turnOn.isPending || turnOff.isPending;
@@ -161,7 +162,7 @@ export function RemindersSettings() {
       {devices.length > 0 && (
         <ul aria-label="Your devices" className="divide-y divide-border rounded-lg border border-border">
           {devices.map((device) => (
-            <li key={device.id} className="flex min-h-12 items-center gap-3 px-3 py-1 md:px-4">
+            <li key={device.id} className={ROW}>
               <div className="min-w-0 flex-1">
                 <p className="truncate">{device.label}</p>
                 <p className="text-xs text-muted-foreground">Added {date.format(device.createdAt)}</p>
@@ -181,6 +182,36 @@ export function RemindersSettings() {
             </li>
           ))}
         </ul>
+      )}
+
+      {others.length > 0 && (
+        <div className="space-y-1.5">
+          <h3 className="text-xs font-medium text-foreground-secondary">Other people's devices</h3>
+          <ul aria-label="Other people's devices" className="divide-y divide-border rounded-lg border border-border">
+            {others.map((device) => (
+              <li key={device.id} className={ROW}>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate">{device.label}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {device.owner} · Added {date.format(device.createdAt)}
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  aria-label={`Remove ${device.owner}'s ${device.label}`}
+                  onClick={() => remove.mutate(device.id)}
+                  disabled={remove.isPending}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            A device keeps getting reminders after its owner can no longer sign in. Remove it here when someone leaves
+            the household.
+          </p>
+        </div>
       )}
     </Card>
   );

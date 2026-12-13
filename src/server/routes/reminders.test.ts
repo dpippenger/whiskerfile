@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { pushDevices, reminderLog, users } from "../db/schema";
 import type { ReminderDevice, ReminderSettings } from "./reminders";
 import { PUSH_PUBLIC_KEY, startApi } from "../test-support";
@@ -12,8 +12,11 @@ const subscription = (endpoint = "https://fcm.googleapis.com/fcm/send/phone", ke
   keys,
 });
 
+// Failed pushes are logged; the tests that cause one read the lines here.
+// Restored afterwards, since every test file shares one console.
 const logged = spyOn(console, "error").mockImplementation(() => {});
 afterEach(() => logged.mockClear());
+afterAll(() => logged.mockRestore());
 
 async function setup(status: Record<string, number> = {}) {
   const api = await startApi({ pushStatus: (device) => status[device.endpoint] ?? 201 });
@@ -31,7 +34,13 @@ async function setup(status: Record<string, number> = {}) {
 
 test("a person starts with a week's notice of every kind and no devices", async () => {
   const { settings } = await setup();
-  expect(await settings()).toEqual({ publicKey: PUSH_PUBLIC_KEY, leadDays: 7, mutedKinds: [], devices: [] });
+  expect(await settings()).toEqual({
+    publicKey: PUSH_PUBLIC_KEY,
+    leadDays: 7,
+    mutedKinds: [],
+    devices: [],
+    others: [],
+  });
 });
 
 test("preferences are saved for the signed-in person only", async () => {
@@ -135,13 +144,30 @@ test("a subscription needs both of its keys, well formed", async () => {
   expect(db.select().from(pushDevices).all()).toHaveLength(1);
 });
 
-test("a person removes their own devices and nobody else's", async () => {
+test("a person sees their own devices, and the rest of the household's by owner only", async () => {
+  const { device, settings, sam } = await setup();
+  const mine = await device(subscription());
+  const theirs = await device(subscription("https://fcm.googleapis.com/fcm/send/sam"), FIREFOX, sam);
+
+  const riley = await settings();
+  expect(riley.devices).toEqual([mine]);
+  // No endpoint: nothing here would let one person push to another's device.
+  expect(riley.others).toEqual([
+    { id: theirs.id, label: "Firefox on Linux", createdAt: theirs.createdAt, owner: "sam@example.com" },
+  ]);
+  expect(await settings(sam)).toMatchObject({
+    devices: [theirs],
+    others: [{ id: mine.id, label: "Chrome on Android", createdAt: mine.createdAt, owner: "a@example.com" }],
+  });
+});
+
+test("anyone in the household can remove a device, their own or someone else's", async () => {
   const { call, device, settings, sam, message } = await setup();
   const mine = await device(subscription());
   const theirs = await device(subscription("https://fcm.googleapis.com/fcm/send/sam"), ANDROID, sam);
   const remove = (id: number | string, jwt?: string) => call(`/api/reminders/devices/${id}`, { method: "DELETE", jwt });
 
-  for (const id of [theirs.id, 999, "abc", "1.5", 0]) {
+  for (const id of [999, "abc", "1.5", 0]) {
     const res = await remove(id);
     expect(res.status).toBe(404);
     expect(await message(res)).toBe("Device not found");
@@ -151,16 +177,22 @@ test("a person removes their own devices and nobody else's", async () => {
   expect((await remove(mine.id)).status).toBe(204);
   expect((await settings()).devices).toEqual([]);
   expect((await remove(mine.id)).status).toBe(404);
+
+  // Sam has left the household: Riley stops the reminders to Sam's phone.
+  expect((await remove(theirs.id)).status).toBe(204);
+  expect(await settings()).toMatchObject({ devices: [], others: [] });
 });
 
-test("a test notification goes to the chosen device and opens Settings", async () => {
-  const { call, device, pushed, sam, message } = await setup();
+test("a test notification goes to the chosen device, the person's own, and opens Settings", async () => {
+  const { call, device, pushed, sam, message, timeouts } = await setup();
   const phone = await device(subscription());
   await device(subscription("https://fcm.googleapis.com/fcm/send/laptop"));
   const theirs = await device(subscription("https://fcm.googleapis.com/fcm/send/sam"), ANDROID, sam);
   const send = (id: number | string) => call(`/api/reminders/devices/${id}/test`, { method: "POST" });
 
   expect((await send(phone.id)).status).toBe(204);
+  // The request may wait as long as the push service is given to answer, and a little more.
+  expect(timeouts).toEqual([15]);
   expect(pushed).toEqual([
     {
       endpoint: phone.endpoint,
