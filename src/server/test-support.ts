@@ -68,7 +68,11 @@ export async function dispatch(routes: object, req: Request, server: FakeServer 
  * reply for that device (201, as a push service accepts one, unless set).
  */
 export async function startApi(
-  opts: { renderPdf?: RenderPdf; readLab?: ReadLab; pushStatus?: (device: PushTarget) => number } = {},
+  opts: {
+    renderPdf?: RenderPdf;
+    readLab?: ReadLab;
+    pushStatus?: (device: PushTarget) => number | Promise<number>;
+  } = {},
 ) {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const other = await generateKeyPair("RS256");
@@ -83,7 +87,7 @@ export async function startApi(
   const dataDir = join(root, "data");
   const pushed: { endpoint: string; message: PushMessage; ownerEmail: string }[] = [];
   const send: SendPush = async (device, message, ownerEmail) => {
-    const status = opts.pushStatus?.(device) ?? 201;
+    const status = (await opts.pushStatus?.(device)) ?? 201;
     // 0 stands for a push service that cannot be reached.
     if (status === 0) throw new Error("Unable to connect");
     if (status < 300) pushed.push({ endpoint: device.endpoint, message, ownerEmail });

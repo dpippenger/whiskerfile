@@ -48,13 +48,15 @@ afterAll(() => logged.mockRestore());
  * Pepper, who has passed away but still has a vaccine due today. Riley
  * (a@example.com) has reminders on for a phone; Sam has signed in but has no
  * device yet. `status` is each push service's answer, by device name;
- * `sending` runs as each push leaves, before the push service answers.
+ * `sending` runs as each push leaves, before the push service answers, and
+ * the answer waits for a promise it returns.
  */
-async function household(status: Record<string, number> = {}, sending: () => void = () => {}) {
+async function household(status: Record<string, number> = {}, sending: (device: string) => unknown = () => {}) {
   const api = await startApi({
-    pushStatus: (device) => {
-      sending();
-      return status[device.endpoint.split("/").at(-1)!] ?? 201;
+    pushStatus: async (device) => {
+      const name = device.endpoint.split("/").at(-1)!;
+      await sending(name);
+      return status[name] ?? 201;
     },
   });
   const { call, token, db, ctx, pushed } = api;
@@ -165,6 +167,46 @@ test("two runs started together send one digest between them", async () => {
   const devices = home.sent().map((push) => push.slice(0, push.indexOf(":")));
   expect(devices.sort()).toEqual(["riley-phone", "sam-phone"]);
   expect(home.log()).toHaveLength(4);
+});
+
+test("a device removed while an earlier digest is being sent gets nothing", async () => {
+  // Riley's push service does not answer until told to.
+  const answer = Promise.withResolvers<void>();
+  const home = await household({}, (device) => (device === "riley-phone" ? answer.promise : undefined));
+  const samPhone = await home.post("/api/reminders/devices", subscription("sam-phone"), home.sam);
+
+  const running = home.run();
+  const removed = await home.call(`/api/reminders/devices/${samPhone}`, { method: "DELETE" });
+  expect(removed.status).toBe(204);
+  answer.resolve();
+  await running;
+
+  const both = "2 reminders | Miso: Thyroid recheck (today at 14:30)\nMiso: Rabies due (in 7 days)";
+  expect(home.sent()).toEqual([`riley-phone: ${both}`]);
+  const rileys = home.log();
+  expect(rileys.map((row) => row[0])).toEqual(["1", "1"]);
+
+  // Nothing was logged for Sam, so a device Sam turns on later today still gets today's digest.
+  await home.post("/api/reminders/devices", subscription("sam-tablet"), home.sam);
+  await home.run();
+  expect(home.sent()).toEqual([`sam-tablet: ${both}`]);
+  expect(home.log()).toHaveLength(4);
+});
+
+test("a preference changed while an earlier digest is being sent is followed", async () => {
+  const answer = Promise.withResolvers<void>();
+  const home = await household({}, (device) => (device === "riley-phone" ? answer.promise : undefined));
+  await home.post("/api/reminders/devices", subscription("sam-phone"), home.sam);
+
+  const running = home.run();
+  expect((await home.preferences(7, ["appointment"], home.sam)).status).toBe(200);
+  answer.resolve();
+  await running;
+
+  expect(home.sent().sort()).toEqual([
+    "riley-phone: 2 reminders | Miso: Thyroid recheck (today at 14:30)\nMiso: Rabies due (in 7 days)",
+    "sam-phone: Miso: Rabies due | In 7 days",
+  ]);
 });
 
 test("across days and repeated runs each event is reminded once ahead and once on its day", async () => {
