@@ -51,3 +51,32 @@ export const vetIdInput = z.number().int().positive().nullable();
 /** How a vet is named in lists and on records: "Dr. Okafor · Northside Animal Hospital". */
 export const vetLabel = (vet: { name: string; clinic: string | null }) =>
   vet.clinic ? `${vet.name} · ${vet.clinic}` : vet.name;
+
+/** A name for comparing: case and punctuation ignored, runs of spaces as one. "" when nothing is left. */
+const comparable = (name: string | null) =>
+  (name ?? "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/**
+ * The saved vets that a vet and clinic printed on a document could be, compared
+ * as whole names with case and punctuation ignored. A printed vet matches by
+ * name, unless both name a clinic and the clinics differ. With only a clinic
+ * printed, it matches the vets at that clinic and a vet named after it. The
+ * caller acts only on exactly one match; nothing is guessed from part of a name.
+ */
+export function matchPrintedVet<V extends { name: string; clinic: string | null }>(
+  printed: { vet: string | null; clinic: string | null },
+  vets: V[],
+): V[] {
+  const vet = comparable(printed.vet);
+  const clinic = comparable(printed.clinic);
+  if (!vet && !clinic) return [];
+  return vets.filter((saved) => {
+    const name = comparable(saved.name);
+    const at = comparable(saved.clinic);
+    if (vet) return name === vet && (!clinic || !at || at === clinic);
+    return at === clinic || name === clinic;
+  });
+}

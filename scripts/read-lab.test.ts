@@ -17,21 +17,26 @@ const EXTRACTION = {
   lab: "IDEXX",
   accession: null,
   source: "reference_lab",
+  vet: "Dr. Okafor",
+  clinic: "Northside Animal Hospital",
   results: [
     { code: "crea", printedName: "Creatinine", value: "2.9", unit: "mg/dL", rangeLow: "0.6", rangeHigh: "2.4" },
     { code: null, printedName: "Cystatin B", value: "0.4", unit: null, rangeLow: null, rangeHigh: null },
   ],
 };
-const MESSAGE = {
+// A receipt-style printout that names no vet or clinic.
+const NO_VET = { ...EXTRACTION, lab: "Catalyst One", source: "in_house", vet: null, clinic: null };
+const message = (extraction: object) => ({
   id: "msg_1",
   type: "message",
   role: "assistant",
   model: "claude-opus-5-5",
-  content: [{ type: "text", text: JSON.stringify(EXTRACTION) }],
+  content: [{ type: "text", text: JSON.stringify(extraction) }],
   stop_reason: "end_turn",
   stop_sequence: null,
   usage: { input_tokens: 10, output_tokens: 10 },
-};
+});
+const MESSAGE = message(EXTRACTION);
 
 let dir: string;
 beforeAll(async () => {
@@ -75,7 +80,14 @@ test("a report is read against the seeded catalog and printed as a draft with ea
   const { stdout, stderr, exit } = await readLab(["report.pdf"]);
   expect(exit).toBe(0);
   const draft = JSON.parse(stdout) as { results: Record<string, unknown>[]; unmatched: unknown[] };
-  expect(draft).toMatchObject({ date: "2026-11-06", lab: "IDEXX", accession: null, source: "reference_lab" });
+  expect(draft).toMatchObject({
+    date: "2026-11-06",
+    lab: "IDEXX",
+    accession: null,
+    source: "reference_lab",
+    vet: "Dr. Okafor",
+    clinic: "Northside Animal Hospital",
+  });
   expect(draft.results).toHaveLength(1);
   expect(draft.results[0]).toMatchObject({
     code: "CREA",
@@ -89,6 +101,12 @@ test("a report is read against the seeded catalog and printed as a draft with ea
     { printedName: "Cystatin B", valueText: "0.4", unit: null, reason: "Not in your list of tests" },
   ]);
   expect(stderr).toMatch(/^Read in \d+\.\d s\.\n$/);
+});
+
+test("a report that prints no vet or clinic is read with both left null", async () => {
+  const { stdout, exit } = await readLab(["report.pdf"], { status: 200, body: message(NO_VET) });
+  expect(exit).toBe(0);
+  expect(JSON.parse(stdout)).toMatchObject({ lab: "Catalyst One", source: "in_house", vet: null, clinic: null });
 });
 
 test("without a file, or with one that isn't a PDF or image, it says so and exits 2", async () => {

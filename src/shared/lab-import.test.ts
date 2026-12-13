@@ -22,6 +22,8 @@ const extraction = (results: Extraction["results"], fields: Partial<Extraction> 
   lab: "IDEXX",
   accession: "A-123",
   source: "reference_lab",
+  vet: "Dr. Okafor",
+  clinic: "Northside Animal Hospital",
   results,
   ...fields,
 });
@@ -40,6 +42,8 @@ test("results are matched to the catalog by code, whatever the case, with cells 
     lab: "IDEXX",
     accession: "A-123",
     source: "reference_lab",
+    vet: "Dr. Okafor",
+    clinic: "Northside Animal Hospital",
     results: [
       { analyteId: 1, valueText: "2.9", unit: "mg/dL", refLow: "0.6", refHigh: "2.4" },
       { analyteId: 2, valueText: "<0.5", unit: "µg/dL", refLow: "", refHigh: "14" },
@@ -84,4 +88,15 @@ test("a date that isn't a real date, and text too long for the form, are left fo
   );
   expect(draft).toMatchObject({ date: null, lab: null, accession: null, source: null });
   expect(draftFromExtraction(extraction([], { date: "2026-02-30" }), catalog).date).toBeNull();
+});
+
+test("the printed vet and clinic are trimmed, and null when not printed or longer than a vet's name can be", () => {
+  const names = (vet: string | null, clinic: string | null) => {
+    const draft = draftFromExtraction(extraction([], { vet, clinic }), catalog);
+    return [draft.vet, draft.clinic];
+  };
+  expect(names(" Dr. Okafor ", " Northside Animal Hospital\n")).toEqual(["Dr. Okafor", "Northside Animal Hospital"]);
+  expect(names(null, null)).toEqual([null, null]);
+  expect(names("  ", "C".repeat(120))).toEqual([null, "C".repeat(120)]);
+  expect(names("V".repeat(121), "C".repeat(121))).toEqual([null, null]);
 });

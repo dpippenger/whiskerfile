@@ -12,6 +12,8 @@ export const extractionSchema = z.object({
   lab: z.string().nullable(),
   accession: z.string().nullable(),
   source: z.enum(LAB_SOURCES).nullable(),
+  vet: z.string().nullable(),
+  clinic: z.string().nullable(),
   results: z.array(
     z.object({
       code: z.string().nullable(),
@@ -35,6 +37,9 @@ export type LabDraft = {
   lab: string | null;
   accession: string | null;
   source: (typeof LAB_SOURCES)[number] | null;
+  /** The ordering vet's name and the clinic's name as printed, for matching to a saved vet; never saved as they are. */
+  vet: string | null;
+  clinic: string | null;
   results: DraftResult[];
   unmatched: Unmatched[];
 };
@@ -82,6 +87,8 @@ export function draftFromExtraction(extraction: Extraction, catalog: { id: numbe
     lab: text(extraction.lab, 80),
     accession: text(extraction.accession, 60),
     source: extraction.source,
+    vet: text(extraction.vet, 120),
+    clinic: text(extraction.clinic, 120),
     results,
     unmatched,
   };
