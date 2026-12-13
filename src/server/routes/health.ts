@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { conditionInput, medicationDoseInput, medicationInput, vaccinationInput } from "../../shared/health";
 import type { Db } from "../db";
 import {
@@ -28,6 +28,28 @@ export type PetHealth = {
 export const lastDose = sql<
   string | null
 >`(select max(date) from medication_doses where medication_id = medications.id)`.as("lastDose");
+
+/**
+ * The date of every dose logged for each medication that has doses per day,
+ * oldest first, by medication id: what the browser counts a day's doses and a
+ * course's missed doses from.
+ */
+export function dailyDoseDates(db: Db): Map<number, string[]> {
+  const dates = new Map<number, string[]>();
+  const rows = db
+    .select({ medicationId: medicationDoses.medicationId, date: medicationDoses.date })
+    .from(medicationDoses)
+    .innerJoin(medications, eq(medications.id, medicationDoses.medicationId))
+    .where(isNotNull(medications.dosesPerDay))
+    .orderBy(asc(medicationDoses.date), asc(medicationDoses.id))
+    .all();
+  for (const { medicationId, date } of rows) {
+    const list = dates.get(medicationId);
+    if (list) list.push(date);
+    else dates.set(medicationId, [date]);
+  }
+  return dates;
+}
 
 const petExists = (db: Db, id: number) => !!db.select({ id: pets.id }).from(pets).where(eq(pets.id, id)).get();
 

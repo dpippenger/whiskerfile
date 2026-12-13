@@ -94,6 +94,9 @@ export function addDays(date: string, days: number): string {
   return `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`;
 }
 
+/** Whole calendar days from `from` to `to`, negative when `to` is the earlier one. */
+export const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+
 /**
  * The calendar date `count` days, weeks or months after `date`. A step in
  * months keeps the day of the month, clamped to the end of a shorter month:

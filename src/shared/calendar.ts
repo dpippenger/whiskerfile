@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { isIsoDate } from "./dates";
-import { nextDoseDue, vaccineStatus, type Repeating } from "./health";
+import { nextDailyDose, nextDoseDue, vaccineStatus, type Repeating } from "./health";
 import { vetIdInput } from "./vets";
 
 // The calendar lists dates the household typed: a vaccine's due date, a
-// course's last day, an appointment. The one date worked out is a repeating
-// medication's next dose, from the interval the household entered and the
-// last dose they logged. Nothing here invents a schedule, and every status
-// comes from the `today` the caller passes (the browser's own).
+// course's last day, an appointment. The one date worked out is a
+// medication's next dose, from the interval or the doses per day the household
+// entered and the doses they logged. Nothing here invents a schedule, and
+// every status comes from the `today` the caller passes (the browser's own).
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -48,8 +48,19 @@ export type CalendarAppointment = {
 export type CalendarData = {
   pets: CalendarPet[];
   vaccinations: { id: number; petId: number; vaccine: string; dateGiven: string; dueDate: string | null }[];
-  /** Courses that have an end date or a repeat interval; `lastDose` is the latest date in the dose log. */
-  medications: ({ id: number; petId: number; drug: string; lastDose: string | null } & Repeating)[];
+  /**
+   * Courses that have an end date, a repeat interval or doses per day.
+   * `lastDose` is the latest date in the dose log; `doseDates` is every date
+   * in it, for a course with doses per day only.
+   */
+  medications: ({
+    id: number;
+    petId: number;
+    drug: string;
+    lastDose: string | null;
+    dosesPerDay: number | null;
+    doseDates: string[];
+  } & Repeating)[];
   appointments: CalendarAppointment[];
 };
 
@@ -67,7 +78,7 @@ export type CalendarEvent = {
 } & (
   | { kind: "vaccine" }
   | { kind: "medication" }
-  /** The next dose of a repeating medication. */
+  /** The next dose of a medication that repeats on an interval or has doses per day. */
   | { kind: "dose" }
   | { kind: "appointment"; appointment: CalendarAppointment }
 );
@@ -75,8 +86,8 @@ export type CalendarEvent = {
 /**
  * Every dated thing coming up or just gone for the living pets, in date order:
  * the due date of each vaccine's latest dose (the dashboard's rule), the last
- * day of each course, the next dose of each repeating medication, and each
- * appointment. A pet with a date of passing has no events.
+ * day of each course, the next dose of each medication that repeats or has
+ * doses per day, and each appointment. A pet with a date of passing has no events.
  */
 export function calendarEvents(data: CalendarData, today: string): CalendarEvent[] {
   const status = (date: string, late: EventStatus): EventStatus =>
@@ -110,7 +121,8 @@ export function calendarEvents(data: CalendarData, today: string): CalendarEvent
           status: status(course.endDate, "past"),
         });
       }
-      const due = nextDoseDue(course, course.lastDose);
+      // A medication has an interval or doses per day, never both.
+      const due = nextDoseDue(course, course.lastDose) ?? nextDailyDose(course, course.doseDates);
       if (due) {
         // A dose missed on a course that has since ended wants nothing done.
         const ended = course.endDate != null && course.endDate < today;

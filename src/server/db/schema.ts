@@ -284,6 +284,8 @@ export const medications = sqliteTable(
     notes: text(),
     repeatEvery: integer(),
     repeatUnit: text({ enum: REPEAT_UNITS }),
+    // Doses a day as entered from the vet's instructions or the label; null when a day's doses are not counted.
+    dosesPerDay: integer(),
     createdBy: integer()
       .notNull()
       .references(() => users.id),

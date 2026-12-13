@@ -2,12 +2,17 @@ import { expect, test } from "bun:test";
 import { addDays } from "./dates";
 import {
   conditionInput,
+  courseDays,
+  courseDoses,
+  courseEndDate,
+  courseStatus,
   doseDue,
   isActiveCondition,
   isCurrentMedication,
   medicationDoseInput,
   medicationInput,
   medicationState,
+  nextDailyDose,
   nextDoseDue,
   repeatLabel,
   vaccinationInput,
@@ -295,4 +300,119 @@ test("a next dose is overdue or due soon by the rule vaccines follow", () => {
   expect(due("2026-08-01", { endDate: "2026-11-18" })).toEqual({ dueDate: "2026-11-01", status: "overdue" });
   expect(due("2026-08-17", {}, "2026-11-01")).toBeNull();
   expect(due("2026-08-17", {}, "2027-06-01")).toBeNull();
+});
+
+test("doses per day is a whole number the household enters, and never goes with a repeat interval", () => {
+  const input = (fields: object) => ({
+    drug: "Amoxicillin",
+    dose: "",
+    frequency: "",
+    startDate: "2026-11-20",
+    endDate: "2026-11-29",
+    reason: "",
+    notes: "",
+    ...fields,
+  });
+  // A body from before doses per day existed has none.
+  expect(medicationInput.parse(input({}))).toMatchObject({ dosesPerDay: null });
+  for (const dosesPerDay of [1, 2, 24]) {
+    expect(medicationInput.parse(input({ dosesPerDay }))).toMatchObject({ dosesPerDay });
+  }
+  const issues = (fields: object) =>
+    medicationInput.safeParse(input(fields)).error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  for (const dosesPerDay of [0, -1, 1.5, 25, "2", Number.NaN]) {
+    expect(issues({ dosesPerDay })).toEqual(["dosesPerDay: Use a whole number from 1 to 24"]);
+  }
+  expect(issues({ dosesPerDay: 2, repeatEvery: 1, repeatUnit: "month" })).toEqual([
+    "dosesPerDay: Leave empty for a medication that repeats on an interval",
+  ]);
+});
+
+test("a course's length counts its first and last day, and a length gives the last day", () => {
+  expect(courseDays("2026-11-20", "2026-11-29")).toBe(10);
+  expect(courseDays("2026-11-20", "2026-11-20")).toBe(1);
+  expect(courseEndDate("2026-11-20", 10)).toBe("2026-11-29");
+  expect(courseEndDate("2026-11-20", 1)).toBe("2026-11-20");
+  expect(courseEndDate("2026-12-25", 14)).toBe("2027-01-07");
+  for (const days of [1, 7, 28, 365]) expect(courseDays("2024-02-20", courseEndDate("2024-02-20", days))).toBe(days);
+});
+
+// Ten days, twice a day, from the 20th to the 29th.
+const antibiotic = { startDate: "2026-11-20", endDate: "2026-11-29", dosesPerDay: 2 };
+const twice = (...days: string[]) => days.flatMap((day) => [day, day]);
+
+test("a running course says which day it is on, today's doses and the doses missed before today", () => {
+  const given = [...twice("2026-11-20", "2026-11-21"), "2026-11-22", "2026-11-23"];
+  // Day 4: one of two given today; one missed on the 22nd.
+  expect(courseStatus(antibiotic, given, "2026-11-23")).toEqual({
+    progress: { day: 4, days: 10 },
+    doses: { given: 1, perDay: 2 },
+    missed: 1,
+  });
+  // The first day has nothing behind it to miss; the last day is still the course.
+  expect(courseStatus(antibiotic, [], "2026-11-20")).toEqual({
+    progress: { day: 1, days: 10 },
+    doses: { given: 0, perDay: 2 },
+    missed: 0,
+  });
+  expect(courseStatus(antibiotic, given, "2026-11-29")).toMatchObject({ progress: { day: 10, days: 10 }, missed: 12 });
+  // A third dose on one day doesn't make up for a day with none.
+  expect(courseStatus(antibiotic, ["2026-11-20", "2026-11-20", "2026-11-20"], "2026-11-22")?.missed).toBe(2);
+  // Without doses per day there is only the day count; without an end date only today's doses.
+  expect(courseStatus({ ...antibiotic, dosesPerDay: null }, given, "2026-11-23")).toEqual({
+    progress: { day: 4, days: 10 },
+    doses: null,
+    missed: 0,
+  });
+  expect(courseStatus({ ...antibiotic, endDate: null }, given, "2026-11-23")).toEqual({
+    progress: null,
+    doses: { given: 1, perDay: 2 },
+    missed: 0,
+  });
+});
+
+test("nothing shows before a course starts, after it ends, for a plain medication or a pet that has passed away", () => {
+  expect(courseStatus(antibiotic, [], "2026-11-19")).toBeNull();
+  expect(courseStatus(antibiotic, [], "2026-11-30")).toBeNull();
+  expect(courseStatus({ startDate: "2026-11-20", endDate: null, dosesPerDay: null }, [], "2026-11-23")).toBeNull();
+  for (const deceasedOn of ["2026-11-22", "2027-06-01"]) {
+    expect(courseStatus(antibiotic, [], "2026-11-23", deceasedOn)).toBeNull();
+    expect(courseDoses(antibiotic, [], "2026-11-29", deceasedOn)).toBeNull();
+  }
+});
+
+test("a course's summary counts the doses given on its days against the doses expected", () => {
+  const given = [...twice("2026-11-20", "2026-11-21", "2026-11-23"), "2026-11-22", "2026-11-29"];
+  // Doses logged outside the course's days are not part of it.
+  const log = ["2026-11-19", ...given, "2026-11-30"];
+  expect(courseDoses(antibiotic, log, "2026-11-29")).toEqual({ given: 8, expected: 20, missed: 12 });
+  // Counted through a day inside the course, or its last day when that comes first.
+  expect(courseDoses(antibiotic, log, "2026-11-22")).toEqual({ given: 5, expected: 6, missed: 1 });
+  expect(courseDoses(antibiotic, log, "2027-01-01")).toEqual({ given: 8, expected: 20, missed: 12 });
+  expect(courseDoses(antibiotic, log, "2026-11-19")).toEqual({ given: 0, expected: 0, missed: 0 });
+  // Extra doses are counted as given but leave the other days' misses standing.
+  expect(courseDoses(antibiotic, ["2026-11-20", "2026-11-20", "2026-11-20"], "2026-11-21")).toEqual({
+    given: 3,
+    expected: 4,
+    missed: 2,
+  });
+  // Nothing to count against without doses per day or an end date.
+  expect(courseDoses({ ...antibiotic, dosesPerDay: null }, log, "2026-11-29")).toBeNull();
+  expect(courseDoses({ ...antibiotic, endDate: null }, log, "2026-11-29")).toBeNull();
+});
+
+test("the next daily dose is on the last day logged until that day has its doses, then the day after", () => {
+  // Until a dose is logged, the first is due on the start date.
+  expect(nextDailyDose(antibiotic, [])).toBe("2026-11-20");
+  expect(nextDailyDose(antibiotic, ["2026-11-20"])).toBe("2026-11-20");
+  expect(nextDailyDose(antibiotic, twice("2026-11-20"))).toBe("2026-11-21");
+  // Days skipped before the last dose are missed, not due; the order logged doesn't matter.
+  expect(nextDailyDose(antibiotic, ["2026-11-24", "2026-11-20"])).toBe("2026-11-24");
+  // A dose logged before the course started doesn't count towards it.
+  expect(nextDailyDose(antibiotic, twice("2026-11-18"))).toBe("2026-11-20");
+  // The last day still counts; nothing is due after it, or without doses per day.
+  expect(nextDailyDose(antibiotic, ["2026-11-29"])).toBe("2026-11-29");
+  expect(nextDailyDose(antibiotic, twice("2026-11-29"))).toBeNull();
+  expect(nextDailyDose({ ...antibiotic, endDate: null }, twice("2026-11-29"))).toBe("2026-11-30");
+  expect(nextDailyDose({ ...antibiotic, dosesPerDay: null }, [])).toBeNull();
 });

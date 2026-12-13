@@ -3,6 +3,7 @@ import {
   addDays,
   addInterval,
   addMonths,
+  daysBetween,
   elapsed,
   formatAge,
   formatDate,
@@ -143,4 +144,12 @@ test("an interval steps by days, weeks or months, and a month step stops at a sh
   expect(addInterval("2024-02-29", 12, "month")).toBe("2025-02-28");
   expect(addInterval("2024-02-29", 48, "month")).toBe("2028-02-29");
   expect(addInterval("2026-05-31", 999, "month")).toBe("2109-08-31");
+});
+
+test("days between two dates are counted across months, leap days and clock changes", () => {
+  expect(daysBetween("2026-11-20", "2026-11-20")).toBe(0);
+  expect(daysBetween("2026-11-20", "2026-11-29")).toBe(9);
+  expect(daysBetween("2024-02-28", "2024-03-01")).toBe(2);
+  expect(daysBetween("2026-03-01", "2026-11-01")).toBe(245);
+  expect(daysBetween("2026-11-29", "2026-11-20")).toBe(-9);
 });

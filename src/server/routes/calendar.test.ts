@@ -163,6 +163,10 @@ test("the calendar returns every pet's dated records as stored, with no status",
   });
   const short = await post(`/api/pets/${zeus}/medications`, course({ endDate: "2026-11-30" }));
   await post(`/api/pets/${zeus}/medications`, course({ drug: "Methimazole" }));
+  const daily = await post(`/api/pets/${zeus}/medications`, course({ drug: "Prednisolone", dosesPerDay: 2 }));
+  for (const date of ["2026-11-21", "2026-11-20", "2026-11-21"]) {
+    await post(`/api/medications/${daily.id}/doses`, { date, notes: "" });
+  }
   const flea = await post(
     `/api/pets/${petId}/medications`,
     course({ drug: "Bravecto", startDate: "2026-01-31", repeatEvery: 3, repeatUnit: "month" }),
@@ -184,7 +188,8 @@ test("the calendar returns every pet's dated records as stored, with no status",
       { id: old.id, petId, vaccine: "Rabies", dateGiven: "2023-12-01", dueDate: "2024-12-01" },
       { id: latest.id, petId, vaccine: "Rabies", dateGiven: "2025-12-01", dueDate: null },
     ],
-    // Only courses with a last day or a repeat interval, as entered, with the day each was last given.
+    // Only courses with a last day, a repeat interval or doses per day, as entered, with the day each was last
+    // given and, for one with doses per day, the date of every dose.
     medications: [
       {
         id: short.id,
@@ -194,7 +199,21 @@ test("the calendar returns every pet's dated records as stored, with no status",
         endDate: "2026-11-30",
         repeatEvery: null,
         repeatUnit: null,
+        dosesPerDay: null,
         lastDose: null,
+        doseDates: [],
+      },
+      {
+        id: daily.id,
+        petId: zeus,
+        drug: "Prednisolone",
+        startDate: "2026-11-20",
+        endDate: null,
+        repeatEvery: null,
+        repeatUnit: null,
+        dosesPerDay: 2,
+        lastDose: "2026-11-21",
+        doseDates: ["2026-11-20", "2026-11-21", "2026-11-21"],
       },
       {
         id: flea.id,
@@ -204,7 +223,10 @@ test("the calendar returns every pet's dated records as stored, with no status",
         endDate: null,
         repeatEvery: 3,
         repeatUnit: "month",
+        dosesPerDay: null,
         lastDose: "2026-08-01",
+        // Sent only for a course with doses per day.
+        doseDates: [],
       },
     ],
     appointments: [

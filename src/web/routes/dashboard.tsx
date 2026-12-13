@@ -7,6 +7,7 @@ import { fromGrams, type Units } from "../../shared/records";
 import { Page } from "../components/page";
 import { PetPhoto } from "../components/pet-photo";
 import { Sparkline } from "../components/sparkline";
+import { CourseBadges } from "../components/course-badges";
 import { MarkGiven } from "../components/mark-given";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
@@ -102,6 +103,31 @@ function DosesDue({ pet, today }: { pet: PetSummary; today: string }) {
   );
 }
 
+/**
+ * Medications being given today that have an end date or doses per day: how
+ * far the course is, today's doses with "Mark as given" until they are all
+ * given, and doses missed. Outside the card's link, as the doses due are.
+ */
+function Courses({ pet, today }: { pet: PetSummary; today: string }) {
+  const { courses } = petAlerts(pet, today);
+  if (courses.length === 0) return null;
+  return (
+    <ul aria-label="Medications in progress" className="space-y-2 border-t border-border px-4 py-3">
+      {courses.map(({ medication, ...status }) => (
+        <li key={medication.id} className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="font-medium">{medication.drug}</span>
+            <CourseBadges {...status} />
+          </span>
+          {status.doses && status.doses.given < status.doses.perDay && (
+            <MarkGiven petId={pet.id} medicationId={medication.id} drug={medication.drug} />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function PetCard({ pet, today, units }: { pet: PetSummary; today: string; units: Units }) {
   const age = pet.dob ? formatAge(pet.dob, pet.deceasedOn ?? today, pet.dobEstimated) : null;
   const kind = [SPECIES_LABEL[pet.species], pet.breed].filter(Boolean).join(" · ");
@@ -131,6 +157,7 @@ function PetCard({ pet, today, units }: { pet: PetSummary; today: string; units:
         <WeightLine pet={pet} units={units} />
       </Link>
       <DosesDue pet={pet} today={today} />
+      <Courses pet={pet} today={today} />
     </div>
   );
 }
