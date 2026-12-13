@@ -6,10 +6,15 @@ import { apiRoutes } from "./app";
 import { createAuthenticator } from "./auth";
 import { openDb } from "./db";
 import type { ReadLab } from "./import/claude";
+import type { PushTarget, SendPush } from "./push";
 import type { RenderPdf } from "./report/pdf";
+import type { PushMessage } from "../shared/reminders";
 
 export const ISSUER = "https://team.cloudflareaccess.com";
 export const AUDIENCE = "aud-tag";
+/** Stands in for the VAPID public key; the fake sender signs nothing. */
+export const PUSH_PUBLIC_KEY =
+  "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
 
 type Handler = (req: Request, server: unknown) => Response | Promise<Response>;
 type Route = Response | Handler | Partial<Record<string, Handler>>;
@@ -58,9 +63,13 @@ export async function dispatch(routes: object, req: Request, server: FakeServer 
 
 /**
  * The API with an in-memory database and a local Access signing key, called
- * in process through its route table (see dispatch).
+ * in process through its route table (see dispatch). No push service is ever
+ * called: each notification lands in `pushed`, answered with `pushStatus`'s
+ * reply for that device (201, as a push service accepts one, unless set).
  */
-export async function startApi(opts: { renderPdf?: RenderPdf; readLab?: ReadLab } = {}) {
+export async function startApi(
+  opts: { renderPdf?: RenderPdf; readLab?: ReadLab; pushStatus?: (device: PushTarget) => number } = {},
+) {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const other = await generateKeyPair("RS256");
   const { sqlite, db } = openDb(":memory:");
@@ -72,10 +81,24 @@ export async function startApi(opts: { renderPdf?: RenderPdf; readLab?: ReadLab 
   });
   const root = await mkdtemp(join(tmpdir(), "whiskerfile-api-"));
   const dataDir = join(root, "data");
-  const routes = apiRoutes(
-    { sqlite, db, dataDir, backupDir: join(root, "backups"), renderPdf: opts.renderPdf, readLab: opts.readLab },
-    authenticate,
-  );
+  const pushed: { endpoint: string; message: PushMessage; ownerEmail: string }[] = [];
+  const send: SendPush = async (device, message, ownerEmail) => {
+    const status = opts.pushStatus?.(device) ?? 201;
+    // 0 stands for a push service that cannot be reached.
+    if (status === 0) throw new Error("Unable to connect");
+    if (status < 300) pushed.push({ endpoint: device.endpoint, message, ownerEmail });
+    return status;
+  };
+  const ctx = {
+    sqlite,
+    db,
+    dataDir,
+    backupDir: join(root, "backups"),
+    renderPdf: opts.renderPdf,
+    readLab: opts.readLab,
+    push: { publicKey: PUSH_PUBLIC_KEY, send },
+  };
+  const routes = apiRoutes(ctx, authenticate);
 
   const token = (
     claims: Record<string, unknown>,
@@ -92,10 +115,14 @@ export async function startApi(opts: { renderPdf?: RenderPdf; readLab?: ReadLab 
 
   /**
    * Calls the API as a@example.com. A FormData body is sent as is, `raw` is
-   * sent unchanged as JSON, and any other body is serialised to JSON.
+   * sent unchanged as JSON, and any other body is serialised to JSON;
+   * `headers` are added to the request.
    */
-  const call = (path: string, init: { method?: string; body?: unknown; raw?: string; jwt?: string | null } = {}) => {
-    const headers: Record<string, string> = {};
+  const call = (
+    path: string,
+    init: { method?: string; body?: unknown; raw?: string; jwt?: string | null; headers?: Record<string, string> } = {},
+  ) => {
+    const headers: Record<string, string> = { ...init.headers };
     const jwt = init.jwt === undefined ? signedIn : init.jwt;
     if (jwt) headers["Cf-Access-Jwt-Assertion"] = jwt;
     let body: BodyInit | undefined;
@@ -118,5 +145,5 @@ export async function startApi(opts: { renderPdf?: RenderPdf; readLab?: ReadLab 
   const timeouts: number[] = [];
   const server: FakeServer = { timeout: (_req, seconds) => timeouts.push(seconds) };
 
-  return { db, dataDir, token, call, timeouts, otherKey: other.privateKey };
+  return { db, ctx, dataDir, token, call, timeouts, pushed, otherKey: other.privateKey };
 }

@@ -1,9 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { medicationDoses, medications, medicationSupplies } from "../../server/db/schema";
 import { startApi } from "../../server/test-support";
+import { settled, testQueryClient } from "../test-support";
 
 // Repeating medications, short courses and medication supplies on the dashboard and a pet's Health
 // tab, rendered in a DOM and wired to the real API in process. Both screens read the clock, so
@@ -51,8 +52,9 @@ beforeAll(async () => {
   ({ memoryLocation } = await import("wouter/memory-location"));
 });
 
-afterEach(() => {
-  rtl.cleanup();
+afterEach(async () => {
+  // Before the stand-ins go, and before the DOM does after the last test.
+  await settled(rtl.cleanup);
   globalThis.fetch = realFetch;
   setSystemTime();
 });
@@ -115,7 +117,7 @@ function show(view: View, miso: number) {
   const route = memoryLocation({ path: view === "dashboard" ? "/" : `/pets/${miso}/health` });
   page = rtl.within(document.body);
   rtl.render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={testQueryClient()}>
       <wouter.Router hook={route.hook} searchHook={route.searchHook}>
         {view === "dashboard" ? <Dashboard /> : <PetProfile id={miso} tab="health" />}
       </wouter.Router>

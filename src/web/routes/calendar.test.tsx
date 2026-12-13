@@ -1,10 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { appointments, entries } from "../../server/db/schema";
 import { startApi } from "../../server/test-support";
+import { settled, testQueryClient } from "../test-support";
 
 // The Calendar screen rendered in a DOM and wired to the real API in process.
 // The screen takes its `today` as a prop, so each test names the day it is.
@@ -53,8 +54,9 @@ beforeAll(async () => {
   ({ memoryLocation } = await import("wouter/memory-location"));
 });
 
-afterEach(() => {
-  rtl.cleanup();
+afterEach(async () => {
+  // Before the stand-ins go, and before the DOM does after the last test.
+  await settled(rtl.cleanup);
   globalThis.fetch = realFetch;
   setSystemTime();
 });
@@ -135,7 +137,7 @@ async function open(
   const route = memoryLocation({ path: address, record: true });
   page = rtl.within(document.body);
   rtl.render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={testQueryClient()}>
       <wouter.Router hook={route.hook} searchHook={route.searchHook}>
         {view === "calendar" ? <Calendar today={today ?? undefined} /> : <PetProfile id={miso} />}
       </wouter.Router>
@@ -144,7 +146,8 @@ async function open(
   /** Every address visited, oldest first. */
   const visited = route.history!;
   // The pet filter fills in once the calendar has loaded; a pet's page lists its appointments.
-  if (view === "calendar") await page.findByRole("option", { name: "Miso" });
+  // (An appointment's form opened by the address lists the pets too.)
+  if (view === "calendar") await page.findAllByRole("option", { name: "Miso" });
   else await page.findByRole("list", { name: "Appointments" });
 
   const texts = (list: HTMLElement) => rtl.within(list).queryAllByRole("listitem");
@@ -276,6 +279,31 @@ test("a supply is on the day it runs out, and late once that day has passed", as
   const upcoming = screen.inAgenda().getByRole("link", { name: /Benazepril runs out/ });
   expect(upcoming.getAttribute("href")).toBe(`/pets/${screen.miso}/health`);
   expect(screen.agenda().find((day) => day.includes("Benazepril"))).toMatch(/Nov(ember)? 29/);
+});
+
+test("an address that names an appointment opens its form, as a reminder's does", async () => {
+  // The recheck is the first appointment stored; a reminder about it opens this address.
+  const screen = await open(TODAY, "/calendar?month=2026-12&appointment=1");
+  expect(screen.recheck).toBe(1);
+  const form = screen.dialog("Edit appointment");
+  expect((form.getByLabelText("Reason") as HTMLInputElement).value).toBe("Blood pressure recheck");
+  // Its day has come, so the visit can be recorded straight from the reminder.
+  expect(form.getByRole("button", { name: "Record the visit" })).toBeTruthy();
+
+  // Closing drops the appointment from the address without a new history entry, and keeps the month.
+  rtl.fireEvent.click(form.getByRole("button", { name: "Cancel" }));
+  expect(page.queryByRole("dialog")).toBeNull();
+  expect(screen.visited).toEqual(["/calendar?month=2026-12"]);
+  expect(page.getByRole("heading", { level: 2, name: /December 2026/ })).toBeTruthy();
+});
+
+test("an address that names no appointment of a living pet opens nothing", async () => {
+  // 3 is Pepper's, who has passed away; 99 does not exist.
+  await open(TODAY, "/calendar?appointment=3");
+  expect(page.queryByRole("dialog")).toBeNull();
+  rtl.cleanup();
+  await open(TODAY, "/calendar?appointment=99");
+  expect(page.queryByRole("dialog")).toBeNull();
 });
 
 test("an appointment can be added and deleted from the calendar", async () => {
@@ -449,7 +477,7 @@ test("a pet's page says so when its appointments can't be read, and reads them o
   const route = memoryLocation({ path: `/pets/${petId}` });
   page = rtl.within(document.body);
   rtl.render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={testQueryClient()}>
       <wouter.Router hook={route.hook} searchHook={route.searchHook}>
         <PetProfile id={petId} />
       </wouter.Router>

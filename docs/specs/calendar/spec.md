@@ -9,8 +9,8 @@ The Calendar holds one new record type, the appointment: a day, an optional time
 Three decisions shape the feature:
 
 - The Calendar shows only dates the household typed. A vaccine's due date comes from the certificate, a course's last day from its stop date, an appointment from its own form. Two dates are worked out. One is a medication's next dose: for a repeating medication, the interval the household entered after the last dose they logged (health-records spec, Requirement 12); for a course with doses per day, the next day that still wants a dose (health-records spec, Requirement 14). The other is the day a medication's supply runs out, from the quantity the household counted, the amount per dose and the doses per day they entered (health-records spec, Requirement 15). The app never invents medical facts, so nothing here invents a schedule.
-- Statuses depend on today's date, and the server runs in UTC. As with health statuses, the API returns raw rows and the browser computes every Calendar event and status from `localToday()`. The server never reads its clock to decide what is late.
-- An iCalendar (`.ics`) feed is not built. A calendar app cannot sign in through Cloudflare Access, so a feed would need a route outside Access protected only by a token in its address, which is a second way into the household's records. Reminders are to come from the app itself (the notifications feature).
+- Statuses depend on today's date, and the server runs in UTC. As with health statuses, the API returns raw rows and the browser computes every Calendar event and status from `localToday()`. The server never reads its clock to decide what is late. (The daily reminders are the one place the server calls `calendarEvents()` itself, with the date in its configured time zone; see the reminders spec.)
+- An iCalendar (`.ics`) feed is not built. A calendar app cannot sign in through Cloudflare Access, so a feed would need a route outside Access protected only by a token in its address, which is a second way into the household's records. Reminders come from the app itself (`docs/specs/reminders/spec.md`).
 
 Health records, visits, vets and pet profiles have their own specs and appear here only where the Calendar meets them. Where a criterion is proven by a test, the test file is named. Criteria checked only by hand are marked "(manual)".
 
@@ -92,7 +92,7 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 6. WHEN the main content area is wide (`@3xl/main`), THE screen SHALL show the Month grid: one column per weekday, starting on the first day of the week in the browser's locale (Monday when the browser does not say), with each day's events in the cell, Local_Today's day number highlighted and the days of neighbouring months dimmed and empty. (manual)
 7. WHEN the main content area is narrower, THE screen SHALL show the Agenda instead: each day of the Month that has events, in date order, as a heading with the weekday and date followed by its events; with no events in the Month it SHALL say "Nothing this month." (`src/web/routes/calendar.test.tsx` for the list and the empty message; the breakpoint is manual)
 8. THE Agenda and the "Needs attention" list SHALL show each event with its pet's name and chart colour, its title, its time when it has one, and its Event_Status: a danger badge when `overdue`, a "Today" badge when `today`, and a muted title when `past`. THE Month grid SHALL show each event as one line with its pet's chart colour, its time and its title, in the danger colour when `overdue` and muted when `past`, with the pet's name as its tooltip and in its accessible name. (manual)
-9. THE screen SHALL make each event open the record it came from: a `vaccine`, `medication`, `dose` or `supply` event leads to that pet's Health tab (where a dose is marked as given and a refill or count is recorded), and an `appointment` event opens the Appointment form. (`src/web/routes/calendar.test.tsx`)
+9. THE screen SHALL make each event open the record it came from: a `vaccine`, `medication`, `dose` or `supply` event leads to that pet's Health tab (where a dose is marked as given and a refill or count is recorded), and an `appointment` event opens the Appointment form. WHEN the address carries `appointment={id}` for a living pet's Appointment, as a reminder's does, THE screen SHALL open that Appointment's form, and SHALL drop the parameter, replacing the address, when the form closes. (`src/web/routes/calendar.test.tsx`)
 10. THE screen SHALL work at 360 px and 1440 px wide. (manual)
 
 ### Requirement 6: Appointment form
@@ -233,7 +233,7 @@ stateDiagram-v2
 ## Out of Scope
 
 - An iCalendar (`.ics`) feed or any export to another calendar (see the Introduction).
-- Notifications and reminders for Calendar events; they are a separate feature that reads the same events.
+- Notifications and reminders for Calendar events; they are the reminders feature (`docs/specs/reminders/spec.md`), which reads the same events.
 - A second event on the day a supply starts to count as low; the Calendar marks the day it runs out, and the Health tab and the dashboard carry the warning.
 - An event for each dose of each day of a course, or for each day of it; the Calendar shows the next day that wants a dose and the last day, and the Health tab and the dashboard show the day count and the doses missed.
 - Events for the start of a medication, conditions, lab reports, birthdays, or past visits and weigh-ins; the pet's timeline is the history.

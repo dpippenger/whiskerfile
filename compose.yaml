@@ -10,6 +10,9 @@ services:
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:?}
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:?}
       BACKUP_CRON: ${BACKUP_CRON:-0 3 * * *}
+      REMINDER_CRON: ${REMINDER_CRON:-0 8 * * *}
+      # Optional: the contact push services are given (mailto: or https:).
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       # Optional: lets the lab form read results from a PDF or photo.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       TZ: ${TZ:-UTC}

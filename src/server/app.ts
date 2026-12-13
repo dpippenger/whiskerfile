@@ -12,6 +12,7 @@ import { labRoutes } from "./routes/labs";
 import { petRoutes } from "./routes/pets";
 import { recordRoutes } from "./routes/records";
 import { registryRoutes } from "./routes/registries";
+import { reminderRoutes } from "./routes/reminders";
 import { reportRoutes } from "./routes/reports";
 import { seriesRoutes } from "./routes/series";
 import { vetRoutes } from "./routes/vets";
@@ -40,6 +41,7 @@ export function apiRoutes(ctx: AppContext, authenticate: Authenticate) {
     ...registryRoutes(ctx, authed),
     ...vetRoutes(ctx, authed),
     ...calendarRoutes(ctx, authed),
+    ...reminderRoutes(ctx, authed),
     ...reportRoutes(ctx, authed),
     "/api/*": authed(() => error(404, "Not found")),
   };
