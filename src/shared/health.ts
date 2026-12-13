@@ -54,6 +54,12 @@ export type RepeatUnit = (typeof REPEAT_UNITS)[number];
 
 const REPEAT_COUNT = "Use a whole number from 1 to 999";
 const DOSES_PER_DAY = "Use a whole number from 1 to 24";
+const AMOUNT = "Use a number above 0, with up to 3 decimals";
+const QUANTITY = "Use a number from 0, with up to 3 decimals";
+const REFILLS = "Use a whole number from 0 to 99";
+const WARN_DAYS = "Use a whole number of days from 1 to 365";
+// Amounts keep at most three decimals, so the run-out estimate counts in whole thousandths.
+const threeDecimals = (n: number) => Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-6;
 
 export const medicationInput = z
   .object({
@@ -81,6 +87,17 @@ export const medicationInput = z
       .max(24, DOSES_PER_DAY)
       .nullable()
       .default(null),
+    // Units used each dose (tablets, ml) as the label says, such as 0.5; empty when the supply is not tracked.
+    amountPerDose: z
+      .number(AMOUNT)
+      .gt(0, AMOUNT)
+      .max(10_000, AMOUNT)
+      .refine(threeDecimals, AMOUNT)
+      .nullable()
+      .default(null),
+    refillsRemaining: z.number(REFILLS).int(REFILLS).min(0, REFILLS).max(99, REFILLS).nullable().default(null),
+    // How many days before the supply runs out it counts as low; empty for no warning.
+    supplyWarnDays: z.number(WARN_DAYS).int(WARN_DAYS).min(1, WARN_DAYS).max(365, WARN_DAYS).nullable().default(null),
   })
   .refine((m) => !m.endDate || m.endDate >= m.startDate, {
     path: ["endDate"],
@@ -94,10 +111,25 @@ export const medicationInput = z
   .refine((m) => m.repeatEvery == null || m.dosesPerDay == null, {
     path: ["dosesPerDay"],
     message: "Leave empty for a medication that repeats on an interval",
+  })
+  // The supply is estimated from so much a dose, so many doses a day.
+  .refine((m) => m.amountPerDose == null || m.dosesPerDay != null, {
+    path: ["amountPerDose"],
+    message: "Enter the doses per day too",
   });
 
 /** One dose that was given: the day, and anything worth noting about it. */
 export const medicationDoseInput = z.object({ date: pastDate, notes: optionalText(2000) });
+
+/** How a supply entry came about: a refill that was dispensed, or a count of what is left. */
+export const SUPPLY_KINDS = ["refill", "count"] as const;
+
+/** What is on hand after a refill or a count, and the day that was true. */
+export const medicationSupplyInput = z.object({
+  kind: z.enum(SUPPLY_KINDS),
+  date: pastDate,
+  quantity: z.number(QUANTITY).min(0, QUANTITY).max(100_000, QUANTITY).refine(threeDecimals, QUANTITY),
+});
 
 export const CONDITION_KINDS = ["diagnosis", "allergy", "surgery", "dental", "other"] as const;
 export const CONDITION_KIND_LABEL = {

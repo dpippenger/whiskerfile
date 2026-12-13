@@ -69,6 +69,10 @@ const course = (id: number, petId: number, drug: string, endDate: string | null,
   lastDose: null,
   dosesPerDay: null,
   doseDates: [] as string[],
+  amountPerDose: null,
+  refillsRemaining: null,
+  supplyWarnDays: null,
+  supply: null,
   ...repeat,
 });
 const monthly = (lastDose: string | null, fields: object = {}) => ({
@@ -286,5 +290,34 @@ test("events are in date order, untimed first, then by time, pet and title", () 
     "Booster",
     "Bloods",
     "Zoomies consult",
+  ]);
+});
+
+test("a medication's supply is on the calendar the day it runs out, late until a refill or count is recorded", () => {
+  // Half a tablet twice a day.
+  const supplied = (id: number, drug: string, date: string, quantity: number, fields: object = {}) =>
+    course(id, 1, drug, null, { dosesPerDay: 2, amountPerDose: 0.5, supply: { date, quantity }, ...fields });
+  const events = calendarEvents(
+    data({
+      pets: [MISO, { ...BISCUIT, deceasedOn: "2026-01-12" }],
+      medications: [
+        supplied(1, "Methimazole", "2026-11-20", 20),
+        supplied(2, "Benazepril", "2026-11-20", 3),
+        supplied(3, "Prednisolone", "2026-11-20", 6),
+        // Ended, or covered to its last day: nothing runs out.
+        supplied(4, "Amoxicillin", "2026-11-01", 10, { endDate: "2026-11-10" }),
+        supplied(5, "Gabapentin", "2026-11-20", 20, { endDate: "2026-12-09" }),
+        // No count, or no amount per dose: no estimate.
+        course(6, 1, "Atenolol", null, { dosesPerDay: 2, amountPerDose: 0.5 }),
+        course(7, 1, "Amlodipine", null, { dosesPerDay: 2, supply: { date: "2026-11-20", quantity: 20 } }),
+        { ...supplied(8, "Insulin", "2026-11-20", 3), petId: 2 },
+      ],
+    }),
+    TODAY,
+  ).filter((e) => e.kind === "supply");
+  expect(events.map(({ key, date, title, status, time }) => ({ key, date, title, status, time }))).toEqual([
+    { key: "supply-2", date: "2026-11-23", title: "Benazepril runs out", status: "overdue", time: null },
+    { key: "supply-3", date: "2026-11-26", title: "Prednisolone runs out", status: "today", time: null },
+    { key: "supply-1", date: "2026-12-10", title: "Methimazole runs out", status: "upcoming", time: null },
   ]);
 });

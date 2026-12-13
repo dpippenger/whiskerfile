@@ -17,7 +17,7 @@ import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
 import { cn } from "../lib/utils";
 
-const ICON = { vaccine: Syringe, medication: Pill, dose: Pill, appointment: CalendarClock };
+const ICON = { vaccine: Syringe, medication: Pill, dose: Pill, supply: Pill, appointment: CalendarClock };
 
 /** The first day of the week where the reader lives (0 is Sunday); Monday when the browser doesn't say. */
 function weekStart(): number {
@@ -81,7 +81,7 @@ function EventRow({ event, showDate = false, onOpen }: { event: CalendarEvent; s
       </span>
       {event.status === "overdue" && (
         <Badge tone="danger" className="shrink-0">
-          {event.kind === "appointment" ? "Not recorded" : "Overdue"}
+          {event.kind === "appointment" ? "Not recorded" : event.kind === "supply" ? "Ran out" : "Overdue"}
         </Badge>
       )}
       {event.status === "today" && (
