@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { flagResult, type Flag } from "../../shared/labs";
 import { nextChartColor, petInput } from "../../shared/pets";
 import {
@@ -6,13 +6,16 @@ import {
   chipRegistries,
   files,
   labResults,
+  medications,
   pets,
   vaccinations,
+  type Medication,
   type Pet,
   type Vaccination,
 } from "../db/schema";
 import { IMAGE_TYPES } from "../files";
 import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
+import { lastDose } from "./health";
 import { unknownVet } from "./vets";
 import type { z } from "zod";
 
@@ -20,14 +23,17 @@ export type FlaggedResult = { code: string; name: string; valueText: string; uni
 
 /**
  * A pet with what the dashboard shows: its last 12 weights (oldest first),
- * last vet visit, every vaccine dose (the browser works out what is due from
- * its own date), and the results outside their printed range on its latest
- * lab report.
+ * last vet visit, every vaccine dose and every repeating medication with the
+ * day it was last given (the browser works out what is due from its own
+ * date), and the results outside their printed range on its latest lab report.
  */
 export type PetSummary = Pet & {
   weights: { date: string; value: number }[];
   lastVetVisit: string | null;
   vaccinations: Pick<Vaccination, "id" | "vaccine" | "dateGiven" | "dueDate">[];
+  medications: (Pick<Medication, "id" | "drug" | "startDate" | "endDate" | "repeatEvery" | "repeatUnit"> & {
+    lastDose: string | null;
+  })[];
   latestLab: { id: number; date: string; flagged: FlaggedResult[] } | null;
 };
 
@@ -53,6 +59,21 @@ export function petRoutes({ db }: AppContext, authed: Authed) {
       })
       .from(vaccinations)
       .orderBy(desc(vaccinations.dateGiven), desc(vaccinations.id))
+      .all();
+    const repeating = db
+      .select({
+        petId: medications.petId,
+        id: medications.id,
+        drug: medications.drug,
+        startDate: medications.startDate,
+        endDate: medications.endDate,
+        repeatEvery: medications.repeatEvery,
+        repeatUnit: medications.repeatUnit,
+        lastDose,
+      })
+      .from(medications)
+      .where(isNotNull(medications.repeatEvery))
+      .orderBy(asc(sql`${medications.drug} collate nocase`), asc(medications.id))
       .all();
     const latestLabs = db.all<{ petId: number; id: number; date: string }>(sql`
       select pet_id as petId, id, date from (
@@ -104,6 +125,7 @@ export function petRoutes({ db }: AppContext, authed: Authed) {
             weights: weights.filter((w) => w.petId === pet.id).map(({ date, value }) => ({ date, value })),
             lastVetVisit: visits.find((v) => v.petId === pet.id)?.date ?? null,
             vaccinations: doses.filter((d) => d.petId === pet.id).map(({ petId: _, ...dose }) => dose),
+            medications: repeating.filter((m) => m.petId === pet.id).map(({ petId: _, ...m }) => m),
             latestLab: lab ? { id: lab.id, date: lab.date, flagged: flagged(lab.id) } : null,
           };
         })
