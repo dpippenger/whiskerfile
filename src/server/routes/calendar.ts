@@ -2,7 +2,7 @@ import { asc, eq, isNotNull, or, sql } from "drizzle-orm";
 import { appointmentInput, type CalendarData } from "../../shared/calendar";
 import { appointments, medications, pets, vaccinations } from "../db/schema";
 import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
-import { lastDose } from "./health";
+import { dailyDoseDates, lastDose } from "./health";
 import { unknownVet } from "./vets";
 
 export function calendarRoutes({ db }: AppContext, authed: Authed) {
@@ -12,6 +12,7 @@ export function calendarRoutes({ db }: AppContext, authed: Authed) {
    * here reads the server's clock.
    */
   function calendar(): CalendarData {
+    const doseDates = dailyDoseDates(db);
     return {
       pets: db
         .select({ id: pets.id, name: pets.name, chartColor: pets.chartColor, deceasedOn: pets.deceasedOn })
@@ -38,12 +39,16 @@ export function calendarRoutes({ db }: AppContext, authed: Authed) {
           endDate: medications.endDate,
           repeatEvery: medications.repeatEvery,
           repeatUnit: medications.repeatUnit,
+          dosesPerDay: medications.dosesPerDay,
           lastDose,
         })
         .from(medications)
-        .where(or(isNotNull(medications.endDate), isNotNull(medications.repeatEvery)))
+        .where(
+          or(isNotNull(medications.endDate), isNotNull(medications.repeatEvery), isNotNull(medications.dosesPerDay)),
+        )
         .orderBy(asc(medications.id))
-        .all(),
+        .all()
+        .map((m) => ({ ...m, doseDates: doseDates.get(m.id) ?? [] })),
       appointments: db
         .select({
           id: appointments.id,

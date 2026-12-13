@@ -265,10 +265,47 @@ test("a medication that doesn't repeat can have doses logged too, and deleting i
   expect(db.select().from(medicationDoses).all()).toEqual([]);
 });
 
-test("the pet list carries each repeating medication with the day it was last given", async () => {
+test("a medication keeps the doses per day it is given, and never with a repeat interval", async () => {
+  const { call, json, petId, health } = await setup();
+  const created = await call(`/api/pets/${petId}/medications`, {
+    method: "POST",
+    body: medication({ endDate: "2026-11-15", dosesPerDay: 2 }),
+  });
+  expect(created.status).toBe(201);
+  const { id } = await json<{ id: number }>(created);
+  expect((await health()).medications[0]).toMatchObject({ id, endDate: "2026-11-15", dosesPerDay: 2 });
+  // A body without it, as every body was before, clears it.
+  expect(await json(call(`/api/medications/${id}`, { method: "PUT", body: medication() }))).toMatchObject({
+    dosesPerDay: null,
+  });
+  for (const [body, message] of [
+    [medication({ dosesPerDay: 25 }), "Use a whole number from 1 to 24"],
+    [
+      medication({ dosesPerDay: 2, repeatEvery: 1, repeatUnit: "month" }),
+      "Leave empty for a medication that repeats on an interval",
+    ],
+  ] as const) {
+    const bad = await call(`/api/medications/${id}`, { method: "PUT", body });
+    expect(bad.status).toBe(400);
+    expect((await json<{ fields: object }>(bad)).fields).toEqual({ dosesPerDay: message });
+  }
+});
+
+test("the pet list carries each repeating medication and each course, with the doses logged", async () => {
   const { call, json, petId } = await setup();
   const post = (path: string, body: object) => json<{ id: number }>(call(path, { method: "POST", body }));
   await post(`/api/pets/${petId}/medications`, medication());
+  const course = await post(
+    `/api/pets/${petId}/medications`,
+    medication({ drug: "Amoxicillin", endDate: "2026-11-15", dosesPerDay: 2 }),
+  );
+  for (const date of ["2026-11-07", "2026-11-06", "2026-11-07"]) {
+    await post(`/api/medications/${course.id}/doses`, { date, notes: "" });
+  }
+  const ending = await post(
+    `/api/pets/${petId}/medications`,
+    medication({ drug: "Gabapentin", endDate: "2026-12-06" }),
+  );
   const worming = await post(
     `/api/pets/${petId}/medications`,
     flea({ drug: "milbemax", repeatEvery: 3, repeatUnit: "month" }),
@@ -283,8 +320,19 @@ test("the pet list carries each repeating medication with the day it was last gi
   await call("/api/pets", { method: "POST", body: { ...PET, name: "Tofu" } });
 
   const [miso, tofu] = await json<PetSummary[]>(call("/api/pets"));
-  // By name; one that doesn't repeat is left out, and nothing here says what is due.
+  // By name; one with no interval, end date or doses per day is left out, and nothing here says what is due.
   expect(miso!.medications).toEqual([
+    {
+      id: course.id,
+      drug: "Amoxicillin",
+      startDate: "2026-11-06",
+      endDate: "2026-11-15",
+      repeatEvery: null,
+      repeatUnit: null,
+      dosesPerDay: 2,
+      lastDose: "2026-11-07",
+      doseDates: ["2026-11-06", "2026-11-07", "2026-11-07"],
+    },
     {
       id: fleas.id,
       drug: "Bravecto",
@@ -292,7 +340,21 @@ test("the pet list carries each repeating medication with the day it was last gi
       endDate: "2027-01-31",
       repeatEvery: 1,
       repeatUnit: "month",
+      dosesPerDay: null,
       lastDose: "2026-03-28",
+      // The dates are sent only for a medication with doses per day.
+      doseDates: [],
+    },
+    {
+      id: ending.id,
+      drug: "Gabapentin",
+      startDate: "2026-11-06",
+      endDate: "2026-12-06",
+      repeatEvery: null,
+      repeatUnit: null,
+      dosesPerDay: null,
+      lastDose: null,
+      doseDates: [],
     },
     {
       id: worming.id,
@@ -301,7 +363,9 @@ test("the pet list carries each repeating medication with the day it was last gi
       endDate: null,
       repeatEvery: 3,
       repeatUnit: "month",
+      dosesPerDay: null,
       lastDose: null,
+      doseDates: [],
     },
   ]);
   expect(tofu!.medications).toEqual([]);
