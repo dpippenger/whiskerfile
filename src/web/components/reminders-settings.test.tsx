@@ -1,9 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { pushDevices, users } from "../../server/db/schema";
 import { PUSH_PUBLIC_KEY, startApi } from "../../server/test-support";
+import { settled, testQueryClient } from "../test-support";
 
 // The Reminders card rendered in a DOM and wired to the real API in process,
 // with a stand-in for the browser's own half: the notification permission,
@@ -44,8 +45,9 @@ beforeAll(async () => {
   ({ RemindersSettings } = await import("./reminders-settings"));
 });
 
-afterEach(() => {
-  rtl.cleanup();
+afterEach(async () => {
+  // Before the stand-ins go, and before the DOM does after the last test.
+  await settled(rtl.cleanup);
   globalThis.fetch = realFetch;
   uninstall();
 });
@@ -134,14 +136,19 @@ async function open(status: Record<string, number> = {}) {
   page = rtl.within(document.body);
   const render = () =>
     rtl.render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={testQueryClient()}>
         <RemindersSettings />
       </QueryClientProvider>,
     );
   render();
   await page.findByRole("heading", { name: "Reminders" });
   const devices = () => api.db.select().from(pushDevices).all();
-  const press = (name: string | RegExp) => rtl.fireEvent.click(page.getByRole("button", { name }));
+  /** Presses a button once it can be pressed: the buttons are disabled while the last action settles. */
+  const press = async (name: string) => {
+    const button = () => page.getByRole("button", { name }) as HTMLButtonElement;
+    await rtl.waitFor(() => expect(button().disabled).toBe(false));
+    rtl.fireEvent.click(button());
+  };
   /** Another browser of the same person, or of `jwt`'s. */
   const elsewhere = (name: string, jwt?: string) =>
     api.call("/api/reminders/devices", {
@@ -177,7 +184,7 @@ test("reminders are turned on for this device, tested, and turned off", async ()
   expect(page.queryByRole("button", { name: "Send a test" })).toBeNull();
   expect(page.queryByRole("list", { name: "Your devices" })).toBeNull();
 
-  screen.press("Turn on");
+  await screen.press("Turn on");
   await page.findByText("Reminders are on for this device.");
   // Asked in the press, then the service worker and a subscription for the server's key.
   expect(state.asked).toBe(1);
@@ -190,7 +197,7 @@ test("reminders are turned on for this device, tested, and turned off", async ()
     expect.stringMatching(/^Chrome on AndroidAdded .*This device$/),
   ]);
 
-  screen.press("Send a test");
+  await screen.press("Send a test");
   await page.findByText("Sent. It should arrive in a moment.");
   expect(screen.pushed).toEqual([
     {
@@ -200,7 +207,7 @@ test("reminders are turned on for this device, tested, and turned off", async ()
     },
   ]);
 
-  screen.press("Turn off");
+  await screen.press("Turn off");
   await page.findByText("Reminders are off for this device.");
   expect(state.subscription).toBeNull();
   expect(screen.devices()).toEqual([]);
@@ -210,7 +217,7 @@ test("reminders are turned on for this device, tested, and turned off", async ()
 test("a refused permission is explained and nothing is stored", async () => {
   const state = browser("default", "denied");
   const screen = await open();
-  screen.press("Turn on");
+  await screen.press("Turn on");
   await page.findByText("Notifications are blocked for Whiskerfile in this browser's settings.");
   expect(state.registered).toEqual([]);
   expect(state.subscription).toBeNull();
@@ -223,11 +230,13 @@ test("a refused permission is explained and nothing is stored", async () => {
 test("a permission prompt closed without an answer leaves reminders off", async () => {
   const state = browser("default", "default");
   const screen = await open();
-  screen.press("Turn on");
+  await screen.press("Turn on");
   await page.findByText("Notifications were not allowed, so reminders are still off.");
   expect(screen.devices()).toEqual([]);
   // Asking again is possible.
-  expect((page.getByRole("button", { name: "Turn on" }) as HTMLButtonElement).disabled).toBe(false);
+  await rtl.waitFor(() =>
+    expect((page.getByRole("button", { name: "Turn on" }) as HTMLButtonElement).disabled).toBe(false),
+  );
   expect(state.asked).toBe(1);
 });
 
@@ -243,7 +252,7 @@ test("notifications already blocked for the site are said to be, with the switch
 test("a device removed elsewhere reads as off, and turning on again makes a fresh subscription", async () => {
   const state = browser();
   const screen = await open();
-  screen.press("Turn on");
+  await screen.press("Turn on");
   await page.findByText("Reminders are on for this device.");
   const first = state.subscription!.endpoint;
 
@@ -253,7 +262,7 @@ test("a device removed elsewhere reads as off, and turning on again makes a fres
   await page.findByText("Reminders are off for this device.");
   expect(state.subscription!.endpoint).toBe(first);
 
-  screen.press("Turn on");
+  await screen.press("Turn on");
   await page.findByText("Reminders are on for this device.");
   expect(state.subscription!.endpoint).not.toBe(first);
   expect(screen.devices().map((device) => device.endpoint)).toEqual([state.subscription!.endpoint]);
@@ -262,9 +271,9 @@ test("a device removed elsewhere reads as off, and turning on again makes a fres
 test("a test to a subscription the push service has dropped says so and reads as off", async () => {
   browser();
   const screen = await open({ "https://fcm.googleapis.com/fcm/send/this-1": 410 });
-  screen.press("Turn on");
+  await screen.press("Turn on");
   await page.findByText("Reminders are on for this device.");
-  screen.press("Send a test");
+  await screen.press("Send a test");
   await page.findByText("This device is no longer subscribed. Turn reminders on again.");
   await page.findByText("Reminders are off for this device.");
   expect(screen.devices()).toEqual([]);
@@ -298,7 +307,7 @@ test("a person's other devices and the household's are listed, and any can be re
   const screen = await open();
   await screen.elsewhere("laptop");
   await screen.elsewhere("sam", await screen.token({ email: "sam@example.com" }));
-  screen.press("Turn on");
+  await screen.press("Turn on");
   await page.findByText("Reminders are on for this device.");
 
   const listed = (name: string) =>
@@ -309,7 +318,7 @@ test("a person's other devices and the household's are listed, and any can be re
   expect(listed("Your devices")).toEqual(["Firefox on Linux(Remove)", "Chrome on Android(This device)"]);
   expect(listed("Other people's devices")).toEqual(["Firefox on Linuxsam@example.com · (Remove)"]);
 
-  screen.press("Remove Firefox on Linux");
+  await screen.press("Remove Firefox on Linux");
   await rtl.waitFor(() => expect(listed("Your devices")).toEqual(["Chrome on Android(This device)"]));
   expect(screen.devices().map((device) => device.endpoint)).toEqual([
     "https://updates.push.services.mozilla.com/wpush/v2/sam",
@@ -317,12 +326,7 @@ test("a person's other devices and the household's are listed, and any can be re
   ]);
 
   // Sam has left the household; their phone would go on getting reminders.
-  const theirs = "Remove sam@example.com's Firefox on Linux";
-  // (The buttons are disabled until the first removal has settled.)
-  await rtl.waitFor(() =>
-    expect((page.getByRole("button", { name: theirs }) as HTMLButtonElement).disabled).toBe(false),
-  );
-  screen.press(theirs);
+  await screen.press("Remove sam@example.com's Firefox on Linux");
   // (Compared as a boolean: printing a DOM node for each failed try outlasts the wait.)
   await rtl.waitFor(() => expect(page.queryByRole("list", { name: "Other people's devices" }) === null).toBe(true));
   expect(screen.devices().map((device) => device.endpoint)).toEqual([state.subscription!.endpoint]);
