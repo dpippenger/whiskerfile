@@ -57,7 +57,7 @@ The Calendar, health records and pet profiles have their own specs and appear he
 1. WHEN there is one Reminder, THE `digest()` function in `src/shared/reminders.ts` SHALL title the Digest "{pet}: {event title}", give "Today", "Tomorrow" or "In {n} days" as its body, followed by " at {HH:MM}" when the event has a time, and address it to the event's record: `/calendar?appointment={id}` for an `appointment` event and the pet's Health tab (`/pets/{id}/health`) for any other kind. (`src/shared/reminders.test.ts`)
 2. WHEN there are several Reminders, THE function SHALL title the Digest "{n} reminders", list them one per line as "{pet}: {event title} ({when})", and address it to `/calendar`. (`src/shared/reminders.test.ts`)
 3. THE function SHALL list at most five Reminders followed by "and {n} more", and cut each title and line to 100 characters, so that the encrypted message stays under the 4,096 bytes every Push_Service accepts. (`src/shared/reminders.test.ts`)
-4. WHEN the address of the Calendar screen carries `appointment={id}` for a stored appointment, THE screen SHALL open that appointment's form; WHEN the form closes, THE screen SHALL drop the parameter from the address. (`src/web/routes/calendar.test.tsx`)
+4. WHEN the address of the Calendar screen carries `appointment={id}` for a living pet's appointment, THE screen SHALL open that appointment's form; WHEN the form closes, THE screen SHALL drop the parameter from the address. (`src/web/routes/calendar.test.tsx`)
 
 ### Requirement 3: The daily job
 
@@ -66,7 +66,7 @@ The Calendar, health records and pet profiles have their own specs and appear he
 #### Acceptance Criteria
 
 1. WHEN `sendReminders()` in `src/server/reminders.ts` runs for a date, THE System SHALL compute the Calendar_Events for that date with `calendarEvents()` from the same rows `GET /api/calendar` returns, and for each user who has a Device send one Digest of their due Reminders that are not in the Sent_Log to each of that user's Devices. (`src/server/reminders.test.ts`)
-2. THE System SHALL write each Reminder to the Sent_Log before sending the Digest that carries it, in the same synchronous step that reads the log. (`src/server/reminders.test.ts`)
+2. THE System SHALL write each Reminder to the Sent_Log before sending the Digest that carries it, reading and writing the log with no asynchronous step between. (`src/server/reminders.test.ts`)
 3. WHEN the job runs again for the same date, after a restart or not, THE System SHALL send nothing to a user whose Sent_Log has a row for that date, even if new events have become due. (`src/server/reminders.test.ts`)
 4. WHEN the job runs for a later date, THE System SHALL NOT send a Reminder whose user, event key, event date and Stage are already in the Sent_Log; a unique index on those four columns backs this. (`src/server/reminders.test.ts`)
 5. THE System SHALL send nothing about a Deceased_Pet, and nothing to a user with no Device or with nothing due. (`src/server/reminders.test.ts`)
@@ -120,7 +120,7 @@ The Calendar, health records and pet profiles have their own specs and appear he
 
 1. THE Settings screen SHALL show a **Reminders** card. IF the browser has no service workers, no Push API or no notifications, THEN the card SHALL say so, and say that on an iPhone or iPad Whiskerfile must first be added to the Home Screen and opened from there, and offer no switch. (`src/web/components/reminders-settings.test.tsx`)
 2. WHEN **Turn on** is pressed, THE card SHALL ask for the notification permission in the same press, register the Service_Worker, subscribe with the VAPID public key and `userVisibleOnly`, replacing any subscription the browser already held, and post the subscription to the server; the card then reads "Reminders are on for this device". (`src/web/components/reminders-settings.test.tsx`)
-3. IF the permission is refused or already blocked, THEN THE card SHALL say that notifications are blocked for Whiskerfile in the browser's settings, and store nothing. (`src/web/components/reminders-settings.test.tsx`)
+3. IF the permission is refused or already blocked, THEN THE card SHALL say that notifications are blocked for Whiskerfile in the browser's settings, store nothing, and disable **Turn on**; IF the prompt is closed without an answer, THEN it SHALL say that notifications were not allowed and leave **Turn on** usable. (`src/web/components/reminders-settings.test.tsx`)
 4. WHILE reminders are on for this device, THE card SHALL offer **Send a test**, which calls the test route and confirms it was sent or shows the server's message, and **Turn off**, which unsubscribes the browser and deletes the Device. (`src/web/components/reminders-settings.test.tsx`)
 5. THE card SHALL judge "on for this device" by whether the browser's own subscription endpoint is among the user's Devices, so a Device removed elsewhere or by the server reads as off. (`src/web/components/reminders-settings.test.tsx`)
 6. THE card SHALL offer a checkbox for each Reminder_Kind, checked unless muted, and a **First reminder** choice of Lead_Days ("On the day only", "1 day before", and so on), each saved as it is changed, and SHALL say that they apply to all of the person's devices. (`src/web/components/reminders-settings.test.tsx`)
@@ -230,8 +230,8 @@ stateDiagram-v2
 - `calendarEvents()` returns nothing for a Deceased_Pet, so nothing is reminded for one.
 - A new Calendar_Event kind becomes remindable by adding its label to `REMINDER_KINDS`. Any kind other than `appointment` opens the pet's Health tab.
 - Preferences live on the `users` row (`reminder_lead_days`, `reminder_muted_kinds`), Devices in `push_devices`, the Sent_Log in `reminder_log`, and the VAPID_Keys in `push_keys`, so a restored backup keeps every subscription working. Rows of `reminder_log` are never pruned; it grows by a few rows a day.
-- The Sent_Log is read and written in one synchronous database transaction per user before any network call, so two overlapping runs cannot both send a Reminder.
-- The push sender is injected (`push.send` in the route context), so no test opens a listener or calls a Push_Service; the real sender takes its `fetch` as an argument for the same reason.
+- The Sent_Log is read and written for a user with no asynchronous step between and before any network call, and its rows go in with one statement, so two overlapping runs cannot both send a Reminder and a crash cannot leave half a Digest logged.
+- The push sender is injected (`push.send` in the route context), so no test opens a listener or calls a Push_Service; the real sender (`webPush()`) takes its `fetch` as an argument for the same reason.
 - No new dependency: `jose` signs the VAPID token and Web Crypto does ECDH, HKDF and AES-GCM.
 - A message's content is encrypted for the Device (RFC 8291); the Push_Service sees only the endpoint, the size and the VAPID token, whose subject is the contact address above.
 - Every `/api/*` handler is wrapped in `authed()` and listed in the 401 checks in `src/server/app.test.ts`. A person reads and changes only their own preferences and Devices.
