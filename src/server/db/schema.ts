@@ -1,5 +1,5 @@
 import { index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import { CONDITION_KINDS, REPEAT_UNITS } from "../../shared/health";
+import { CONDITION_KINDS, REPEAT_UNITS, SUPPLY_KINDS } from "../../shared/health";
 import { ANALYTE_CATEGORIES, COMPARATORS, LAB_SOURCES } from "../../shared/labs";
 import { CHART_COLORS, REPRODUCTIVE, SEXES, SPECIES } from "../../shared/pets";
 import { ENTRY_KINDS, TEMPERATURE_UNITS, VITALS, WEIGHT_UNITS } from "../../shared/records";
@@ -291,6 +291,11 @@ export const medications = sqliteTable(
     repeatUnit: text({ enum: REPEAT_UNITS }),
     // Doses a day as entered from the vet's instructions or the label; null when a day's doses are not counted.
     dosesPerDay: integer(),
+    // Supply, all as the household entered it: units used each dose (0.5 for half a tablet),
+    // refills left on the prescription, and how many days before running out to warn.
+    amountPerDose: real(),
+    refillsRemaining: integer(),
+    supplyWarnDays: integer(),
     createdBy: integer()
       .notNull()
       .references(() => users.id),
@@ -318,6 +323,29 @@ export const medicationDoses = sqliteTable(
     createdAt: integer().notNull(),
   },
   (t) => [index("medication_doses_medication_date").on(t.medicationId, t.date)],
+);
+
+/**
+ * What was on hand of a medication on a day, after a refill or by a count.
+ * The latest entry (by date, then id) is the quantity the run-out estimate
+ * starts from; the rest is the history of refills and counts.
+ */
+export const medicationSupplies = sqliteTable(
+  "medication_supplies",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    medicationId: integer()
+      .notNull()
+      .references(() => medications.id, { onDelete: "cascade" }),
+    kind: text({ enum: SUPPLY_KINDS }).notNull(),
+    date: text().notNull(),
+    quantity: real().notNull(),
+    createdBy: integer()
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer().notNull(),
+  },
+  (t) => [index("medication_supplies_medication_date").on(t.medicationId, t.date)],
 );
 
 /** A diagnosis, allergy, surgery or dental procedure, active until resolved. */
@@ -436,5 +464,6 @@ export type LabResult = typeof labResults.$inferSelect;
 export type Vaccination = typeof vaccinations.$inferSelect;
 export type Medication = typeof medications.$inferSelect;
 export type MedicationDose = typeof medicationDoses.$inferSelect;
+export type MedicationSupply = typeof medicationSupplies.$inferSelect;
 export type Condition = typeof conditions.$inferSelect;
 export type BackupRun = typeof backupRuns.$inferSelect;

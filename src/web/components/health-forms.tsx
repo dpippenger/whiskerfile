@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import type { ZodType } from "zod";
-import type { Condition, Medication, MedicationDose, Vaccination } from "../../server/db/schema";
+import type { Condition, Medication, MedicationDose, MedicationSupply, Vaccination } from "../../server/db/schema";
 import { isIsoDate, localToday } from "../../shared/dates";
 import {
   CONDITION_KIND_LABEL,
@@ -11,7 +11,9 @@ import {
   courseEndDate,
   medicationDoseInput,
   medicationInput,
+  medicationSupplyInput,
   REPEAT_UNITS,
+  SUPPLY_KINDS,
   vaccinationInput,
   VACCINE_SUGGESTIONS,
 } from "../../shared/health";
@@ -21,12 +23,12 @@ import { FormActions, issuesToErrors, type Errors } from "./record-forms";
 import { VetPicker } from "./vets";
 
 // A dose is only ever edited here; "Mark as given" adds one.
-type Kind = "vaccinations" | "medications" | "conditions" | "medication-doses";
+type Kind = "vaccinations" | "medications" | "conditions" | "medication-doses" | "medication-supplies";
 
 /**
  * State, validation and saving shared by the health forms. `path` is the
  * API collection; a record being edited is saved in place, otherwise added to
- * the pet.
+ * the pet, or to `addTo` for a record that belongs to something else.
  */
 function useHealthForm<F extends Record<string, string>>(
   petId: number,
@@ -39,6 +41,7 @@ function useHealthForm<F extends Record<string, string>>(
   pastOnly: (keyof F & string)[] = [],
   /** The request body for a form whose fields are not all sent as typed. */
   toBody: (form: F) => object = (form) => form,
+  addTo = `/pets/${petId}/${path}`,
 ) {
   const id = useId();
   const queryClient = useQueryClient();
@@ -53,7 +56,7 @@ function useHealthForm<F extends Record<string, string>>(
     mutationFn: () =>
       existingId
         ? api(`/${path}/${existingId}`, { method: "PUT", body: toBody(form) })
-        : api(`/pets/${petId}/${path}`, { method: "POST", body: toBody(form) }),
+        : api(addTo, { method: "POST", body: toBody(form) }),
     onSuccess: done,
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
@@ -174,16 +177,22 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
       repeatEvery: record?.repeatEvery ? String(record.repeatEvery) : "",
       repeatUnit: record?.repeatUnit ?? "month",
       dosesPerDay: record?.dosesPerDay ? String(record.dosesPerDay) : "",
+      amountPerDose: record?.amountPerDose != null ? String(record.amountPerDose) : "",
+      refillsRemaining: record?.refillsRemaining != null ? String(record.refillsRemaining) : "",
+      supplyWarnDays: record?.supplyWarnDays != null ? String(record.supplyWarnDays) : "",
     },
     record?.id,
     onDone,
     [],
     // No number means the medication doesn't repeat, whatever the unit reads.
-    ({ repeatEvery, repeatUnit, dosesPerDay, ...f }) => ({
+    ({ repeatEvery, repeatUnit, dosesPerDay, amountPerDose, refillsRemaining, supplyWarnDays, ...f }) => ({
       ...f,
-      repeatEvery: repeatEvery.trim() ? Number(repeatEvery) : null,
+      repeatEvery: optionalNumber(repeatEvery),
       repeatUnit: repeatEvery.trim() ? repeatUnit : null,
-      dosesPerDay: dosesPerDay.trim() ? Number(dosesPerDay) : null,
+      dosesPerDay: optionalNumber(dosesPerDay),
+      amountPerDose: optionalNumber(amountPerDose),
+      refillsRemaining: optionalNumber(refillsRemaining),
+      supplyWarnDays: optionalNumber(supplyWarnDays),
     }),
   );
   // The length is only another way to type the stop date: it is read from the two dates and never saved.
@@ -251,6 +260,31 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
         >
           <Input {...field("dosesPerDay")} type="number" inputMode="numeric" min={1} max={24} />
         </Field>
+        <Field
+          label="Amount per dose"
+          htmlFor={`${id}-amountPerDose`}
+          error={errors.amountPerDose}
+          hint="Tablets, ml or other units used each dose, e.g. 0.5. With doses per day, estimates when the supply runs out."
+        >
+          <Input {...field("amountPerDose")} type="number" inputMode="decimal" min={0} step="any" />
+        </Field>
+        <Field
+          label="Refills remaining"
+          htmlFor={`${id}-refillsRemaining`}
+          error={errors.refillsRemaining}
+          hint="As on the prescription. Leave empty if you don't keep count."
+        >
+          <Input {...field("refillsRemaining")} type="number" inputMode="numeric" min={0} max={99} />
+        </Field>
+        <Field
+          label="Warn when supply is under"
+          htmlFor={`${id}-supplyWarnDays`}
+          error={errors.supplyWarnDays}
+          hint="In days. Leave empty for no warning."
+          className="sm:col-span-2"
+        >
+          <Input {...field("supplyWarnDays")} type="number" inputMode="numeric" min={1} max={365} className="w-24" />
+        </Field>
         <Field label="Reason" htmlFor={`${id}-reason`} error={errors.reason} className="sm:col-span-2">
           <Input {...field("reason")} autoComplete="off" />
         </Field>
@@ -282,6 +316,8 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
 }
 
 const UNIT_LABEL = { day: "days", week: "weeks", month: "months" } as const;
+/** A number field as typed: empty is nothing entered. */
+const optionalNumber = (value: string) => (value.trim() ? Number(value) : null);
 /** The longest course the length field counts out; a longer one is typed as a stop date. */
 const MAX_COURSE_DAYS = 9999;
 
@@ -304,6 +340,70 @@ export function DoseForm({ petId, record, onDone }: { petId: number; record: Med
       <Field label="Notes" htmlFor={`${id}-notes`} error={errors.notes}>
         <Textarea {...field("notes")} rows={3} />
       </Field>
+      {actions}
+    </form>
+  );
+}
+
+const SUPPLY_KIND_LABEL = { refill: "Refill", count: "Count of what is left" } as const;
+
+/** Records a refill or a count of a medication's supply, or corrects or removes one. */
+export function SupplyForm({
+  petId,
+  medicationId,
+  record,
+  onDone,
+}: {
+  petId: number;
+  medicationId: number;
+  record?: MedicationSupply;
+  onDone: () => void;
+}) {
+  const { id, errors, field, submit, actions } = useHealthForm(
+    petId,
+    "medication-supplies",
+    medicationSupplyInput,
+    {
+      kind: record?.kind ?? "refill",
+      date: record?.date ?? localToday(),
+      quantity: record ? String(record.quantity) : "",
+    },
+    record?.id,
+    onDone,
+    ["date"],
+    ({ quantity, ...f }) => ({ ...f, quantity: optionalNumber(quantity) }),
+    `/medications/${medicationId}/supplies`,
+  );
+  return (
+    <form onSubmit={submit} noValidate className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label="Entry"
+          htmlFor={`${id}-kind`}
+          // Only a new refill is taken off; correcting an entry leaves the refills as they are.
+          hint={record ? undefined : "A refill takes one off the refills remaining."}
+          className="sm:col-span-2"
+        >
+          <Select {...field("kind")}>
+            {SUPPLY_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {SUPPLY_KIND_LABEL[kind]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="Quantity on hand"
+          htmlFor={`${id}-quantity`}
+          error={errors.quantity}
+          hint="Everything you have, in the units of the amount per dose."
+        >
+          <Input {...field("quantity")} type="number" inputMode="decimal" min={0} step="any" />
+        </Field>
+        <Field label="Date" htmlFor={`${id}-date`} error={errors.date}>
+          <Input {...field("date")} type="date" />
+        </Field>
+      </div>
       {actions}
     </form>
   );

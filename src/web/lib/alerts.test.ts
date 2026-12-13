@@ -16,6 +16,10 @@ const repeating = (id: number, drug: string, lastDose: string | null, fields: ob
   repeatEvery: 3,
   repeatUnit: "month" as const,
   dosesPerDay: null,
+  amountPerDose: null,
+  refillsRemaining: null,
+  supplyWarnDays: null,
+  supply: null,
   lastDose,
   doseDates: [] as string[],
   ...fields,
@@ -108,6 +112,41 @@ test("medications being given today show how far their course is, today's doses 
   expect(doses.map((d) => d.medication.drug)).toEqual(["Bravecto"]);
 });
 
+/** One tablet a day, counted on Nov 10 (today is the 18th), with a week's warning. */
+const supplied = (id: number, drug: string, quantity: number, fields: object = {}) =>
+  course(id, drug, {
+    startDate: "2026-01-01",
+    endDate: null,
+    dosesPerDay: 2,
+    amountPerDose: 0.5,
+    supplyWarnDays: 7,
+    supply: { date: "2026-11-10", quantity },
+    ...fields,
+  });
+
+test("medications whose supply is low or has run out are listed, those that have run out first", () => {
+  const { supplies } = petAlerts(
+    {
+      deceasedOn: null,
+      vaccinations: [],
+      medications: [
+        supplied(1, "Methimazole", 12, { refillsRemaining: 0 }), // runs out Nov 22
+        supplied(2, "Benazepril", 5), // ran out Nov 15
+        supplied(3, "Prednisolone", 16), // runs out Nov 26: more than a week away
+        supplied(4, "Atenolol", 12, { supplyWarnDays: null }), // no warning asked for
+        supplied(5, "Amoxicillin", 5, { endDate: "2026-11-12" }), // the course has ended
+        course(6, "Gabapentin", { dosesPerDay: 2 }), // no supply tracked
+      ],
+      latestLab: null,
+    },
+    TODAY,
+  );
+  expect(supplies.map(({ medication, ...status }) => [medication.drug, status])).toEqual([
+    ["Benazepril", { runsOutOn: "2026-11-15", low: true, out: true, renew: false }],
+    ["Methimazole", { runsOutOn: "2026-11-22", low: true, out: false, renew: true }],
+  ]);
+});
+
 test("a latest report with nothing out of range raises no lab alert", () => {
   expect(
     petAlerts({ deceasedOn: null, vaccinations: [], medications: [], latestLab: { ...latestLab, flagged: [] } }, TODAY),
@@ -115,6 +154,7 @@ test("a latest report with nothing out of range raises no lab alert", () => {
     due: [],
     doses: [],
     courses: [],
+    supplies: [],
     lab: null,
   });
   expect(petAlerts({ deceasedOn: null, vaccinations: [], medications: [], latestLab: null }, TODAY).lab).toBeNull();
@@ -126,10 +166,14 @@ test("a pet that has passed away raises no alerts", () => {
       {
         deceasedOn: "2026-01-12",
         vaccinations: [dose(1, "FVRCP", "2020-06-01", "2021-06-01")],
-        medications: [repeating(1, "Bravecto", "2025-01-01"), course(2, "Amoxicillin", { dosesPerDay: 2 })],
+        medications: [
+          repeating(1, "Bravecto", "2025-01-01"),
+          course(2, "Amoxicillin", { dosesPerDay: 2 }),
+          supplied(3, "Methimazole", 2),
+        ],
         latestLab,
       },
       TODAY,
     ),
-  ).toEqual({ due: [], doses: [], courses: [], lab: null });
+  ).toEqual({ due: [], doses: [], courses: [], supplies: [], lab: null });
 });

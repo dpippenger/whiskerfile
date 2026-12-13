@@ -15,6 +15,7 @@ export const REMINDER_KINDS: Record<CalendarEvent["kind"], string> = {
   vaccine: "Vaccines due",
   medication: "Medication courses ending",
   dose: "Medication doses due",
+  supply: "Medication supplies running out",
   appointment: "Appointments",
 };
 

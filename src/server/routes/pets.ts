@@ -15,7 +15,8 @@ import {
 } from "../db/schema";
 import { IMAGE_TYPES } from "../files";
 import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
-import { dailyDoseDates, lastDose } from "./health";
+import type { SupplyCount } from "../../shared/supply";
+import { dailyDoseDates, lastDose, latestSupplies } from "./health";
 import { unknownVet } from "./vets";
 import type { z } from "zod";
 
@@ -26,7 +27,8 @@ export type FlaggedResult = { code: string; name: string; valueText: string; uni
  * last vet visit, every vaccine dose, every medication that repeats, has an
  * end date or has doses per day, with the day it was last given and, for one
  * with doses per day, the date of each dose (the browser works out what is
- * due, how far a course is and what was missed from its own date), and the
+ * due, how far a course is, what was missed and when the supply runs out
+ * from its own date), and the
  * results outside their printed range on its latest lab report.
  */
 export type PetSummary = Pet & {
@@ -35,10 +37,21 @@ export type PetSummary = Pet & {
   vaccinations: Pick<Vaccination, "id" | "vaccine" | "dateGiven" | "dueDate">[];
   medications: (Pick<
     Medication,
-    "id" | "drug" | "startDate" | "endDate" | "repeatEvery" | "repeatUnit" | "dosesPerDay"
+    | "id"
+    | "drug"
+    | "startDate"
+    | "endDate"
+    | "repeatEvery"
+    | "repeatUnit"
+    | "dosesPerDay"
+    | "amountPerDose"
+    | "refillsRemaining"
+    | "supplyWarnDays"
   > & {
     lastDose: string | null;
     doseDates: string[];
+    /** The latest refill or count, null with none. */
+    supply: SupplyCount | null;
   })[];
   latestLab: { id: number; date: string; flagged: FlaggedResult[] } | null;
 };
@@ -67,6 +80,7 @@ export function petRoutes({ db }: AppContext, authed: Authed) {
       .orderBy(desc(vaccinations.dateGiven), desc(vaccinations.id))
       .all();
     const doseDates = dailyDoseDates(db);
+    const supplies = latestSupplies(db);
     const courses = db
       .select({
         petId: medications.petId,
@@ -77,6 +91,9 @@ export function petRoutes({ db }: AppContext, authed: Authed) {
         repeatEvery: medications.repeatEvery,
         repeatUnit: medications.repeatUnit,
         dosesPerDay: medications.dosesPerDay,
+        amountPerDose: medications.amountPerDose,
+        refillsRemaining: medications.refillsRemaining,
+        supplyWarnDays: medications.supplyWarnDays,
         lastDose,
       })
       .from(medications)
@@ -135,7 +152,11 @@ export function petRoutes({ db }: AppContext, authed: Authed) {
             vaccinations: doses.filter((d) => d.petId === pet.id).map(({ petId: _, ...dose }) => dose),
             medications: courses
               .filter((m) => m.petId === pet.id)
-              .map(({ petId: _, ...m }) => ({ ...m, doseDates: doseDates.get(m.id) ?? [] })),
+              .map(({ petId: _, ...m }) => ({
+                ...m,
+                doseDates: doseDates.get(m.id) ?? [],
+                supply: supplies.get(m.id) ?? null,
+              })),
             latestLab: lab ? { id: lab.id, date: lab.date, flagged: flagged(lab.id) } : null,
           };
         })

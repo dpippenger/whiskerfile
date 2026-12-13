@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { isIsoDate } from "./dates";
 import { nextDailyDose, nextDoseDue, vaccineStatus, type Repeating } from "./health";
+import { supplyStatus, type Supplied, type SupplyCount } from "./supply";
 import { vetIdInput } from "./vets";
 
 // The calendar lists dates the household typed: a vaccine's due date, a
-// course's last day, an appointment. The one date worked out is a
-// medication's next dose, from the interval or the doses per day the household
-// entered and the doses they logged. Nothing here invents a schedule, and
+// course's last day, an appointment. Two dates are worked out: a medication's
+// next dose, from the interval or the doses per day the household entered and
+// the doses they logged, and the day its supply runs out, from the quantity
+// they counted and the amount they use. Nothing here invents a schedule, and
 // every status comes from the `today` the caller passes (the browser's own).
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -51,7 +53,8 @@ export type CalendarData = {
   /**
    * Courses that have an end date, a repeat interval or doses per day.
    * `lastDose` is the latest date in the dose log; `doseDates` is every date
-   * in it, for a course with doses per day only.
+   * in it, for a course with doses per day only; `supply` is its latest
+   * refill or count.
    */
   medications: ({
     id: number;
@@ -60,7 +63,9 @@ export type CalendarData = {
     lastDose: string | null;
     dosesPerDay: number | null;
     doseDates: string[];
-  } & Repeating)[];
+    supply: SupplyCount | null;
+  } & Repeating &
+    Supplied)[];
   appointments: CalendarAppointment[];
 };
 
@@ -80,6 +85,8 @@ export type CalendarEvent = {
   | { kind: "medication" }
   /** The next dose of a medication that repeats on an interval or has doses per day. */
   | { kind: "dose" }
+  /** The day a medication's supply is estimated to run out. */
+  | { kind: "supply" }
   | { kind: "appointment"; appointment: CalendarAppointment }
 );
 
@@ -87,7 +94,7 @@ export type CalendarEvent = {
  * Every dated thing coming up or just gone for the living pets, in date order:
  * the due date of each vaccine's latest dose (the dashboard's rule), the last
  * day of each course, the next dose of each medication that repeats or has
- * doses per day, and each appointment. A pet with a date of passing has no events.
+ * doses per day, the day each medication's supply runs out, and each appointment. A pet with a date of passing has no events.
  */
 export function calendarEvents(data: CalendarData, today: string): CalendarEvent[] {
   const status = (date: string, late: EventStatus): EventStatus =>
@@ -134,6 +141,19 @@ export function calendarEvents(data: CalendarData, today: string): CalendarEvent
           pet,
           title: `${course.drug} due`,
           status: status(due, ended ? "past" : "overdue"),
+        });
+      }
+      // A supply that has run out wants a refill or a count until one is recorded.
+      const supply = supplyStatus(course, course.supply, today);
+      if (supply) {
+        events.push({
+          kind: "supply",
+          key: `supply-${course.id}`,
+          date: supply.runsOutOn,
+          time: null,
+          pet,
+          title: `${course.drug} runs out`,
+          status: status(supply.runsOutOn, "overdue"),
         });
       }
     }

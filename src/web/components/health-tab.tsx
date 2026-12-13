@@ -1,6 +1,6 @@
-import { Pencil } from "lucide-react";
+import { PackagePlus, Pencil } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Condition, Medication, MedicationDose, Vaccination } from "../../server/db/schema";
+import type { Condition, Medication, MedicationDose, MedicationSupply, Vaccination } from "../../server/db/schema";
 import type { PetHealth } from "../../server/routes/health";
 import { formatDate, localToday } from "../../shared/dates";
 import {
@@ -15,16 +15,21 @@ import {
   vaccineStatus,
   type DueStatus,
 } from "../../shared/health";
+import { supplyStatus } from "../../shared/supply";
 import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { CourseBadges } from "./course-badges";
 import { MarkGiven } from "./mark-given";
+import { SupplyBadge } from "./supply-badge";
 import { VetLink } from "./vets";
 
 export type HealthEditing =
   | { type: "vaccination"; record: Vaccination }
   | { type: "medication"; record: Medication }
   | { type: "dose"; record: MedicationDose }
+  /** A new refill or count for the medication, or one of its entries to correct. */
+  | { type: "supply"; medication: Medication; record?: MedicationSupply }
   | { type: "condition"; record: Condition };
 
 function DueBadge({ status, dueDate }: { status: DueStatus | null; dueDate: string | null }) {
@@ -119,6 +124,39 @@ function DoseLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthE
   );
 }
 
+/** Every refill and count of a medication's supply, newest first, each open to correction; closed until asked for. */
+function SupplyLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthEditing) => void }) {
+  if (course.supplies.length === 0) return null;
+  return (
+    <details className="mt-1">
+      <summary className="flex min-h-11 cursor-pointer items-center text-xs text-muted-foreground hover:text-foreground md:min-h-9">
+        Refills and counts ({course.supplies.length})
+      </summary>
+      <ul>
+        {course.supplies.map((supply) => (
+          <li key={supply.id} className="flex items-center gap-3">
+            <p className="min-w-0 flex-1 text-xs">
+              {supply.kind === "refill" ? "Refill" : "Count"} · {supply.quantity} on hand · {formatDate(supply.date)}{" "}
+              <span className="text-muted-foreground">· {supply.author}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => onEdit({ type: "supply", medication: course, record: supply })}
+              aria-label={`Edit ${course.drug} ${supply.kind} of ${formatDate(supply.date)}`}
+              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
+            >
+              <Pencil className="size-3.5" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+const refillsLabel = (refills: number) =>
+  refills === 0 ? "no refills left" : refills === 1 ? "1 refill left" : `${refills} refills left`;
+
 /** A pet's vaccinations (latest dose of each first), medications and conditions. */
 export function HealthTab({
   petId,
@@ -193,6 +231,10 @@ export function HealthTab({
               deceasedOn,
             );
             const doseWanted = next || (status?.doses && status.doses.given < status.doses.perDay);
+            // The latest refill or count is what is on hand; the estimate needs an amount per dose too.
+            const counted = m.supplies[0];
+            const supply = supplyStatus(m, counted ?? null, today, deceasedOn);
+            const supplyTracked = m.amountPerDose != null;
             return (
               <Row key={m.id} label={m.drug} onEdit={() => onEdit({ type: "medication", record: m })}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -200,6 +242,7 @@ export function HealthTab({
                   {stateOf(m) === "upcoming" && <Badge tone="info">Starts {formatDate(m.startDate)}</Badge>}
                   {next && <DueBadge status={next.status} dueDate={next.dueDate} />}
                   {status && <CourseBadges {...status} />}
+                  {supply && <SupplyBadge {...supply} />}
                   {(m.dose || m.frequency) && (
                     <span className="text-foreground-secondary">
                       {" "}
@@ -221,9 +264,30 @@ export function HealthTab({
                 {m.dosesPerDay && (
                   <p className={sub}>{m.dosesPerDay === 1 ? "1 dose" : `${m.dosesPerDay} doses`} a day</p>
                 )}
+                {supplyTracked && (
+                  <p className={sub}>
+                    {counted ? `${counted.quantity} on hand on ${formatDate(counted.date)}` : "Supply not counted yet"}
+                    {` · ${m.amountPerDose} a dose`}
+                    {m.refillsRemaining != null && ` · ${refillsLabel(m.refillsRemaining)}`}
+                  </p>
+                )}
                 <Footnote notes={m.notes} author={m.author} />
-                {doseWanted && <MarkGiven petId={petId} medicationId={m.id} drug={m.drug} className="mt-2" />}
+                {(doseWanted || supplyTracked) && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {doseWanted && <MarkGiven petId={petId} medicationId={m.id} drug={m.drug} />}
+                    {supplyTracked && (
+                      <Button
+                        aria-label={`Update ${m.drug} supply`}
+                        onClick={() => onEdit({ type: "supply", medication: m })}
+                      >
+                        <PackagePlus className="size-4" aria-hidden />
+                        Update supply
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <DoseLog course={m} onEdit={onEdit} />
+                <SupplyLog course={m} onEdit={onEdit} />
               </Row>
             );
           })}
@@ -267,6 +331,7 @@ export function HealthTab({
                       {tally && ` · ${tally.given} of ${tally.expected} doses given`}
                     </p>
                     <DoseLog course={m} onEdit={onEdit} />
+                    <SupplyLog course={m} onEdit={onEdit} />
                   </Row>
                 );
               }),
