@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   addDays,
   addMonths,
+  daysBetween,
   elapsed,
   formatAge,
   formatDate,
@@ -125,4 +126,13 @@ test("a month's weeks hold each of its days once, with no gap, whatever the firs
       expect(monthOf(weeks.at(-1)![0]!)).toBe(month);
     }
   }
+});
+
+test("daysBetween counts whole days either way, across months and leap days", () => {
+  expect(daysBetween("2026-12-08", "2026-12-08")).toBe(0);
+  expect(daysBetween("2026-12-08", "2026-12-09")).toBe(1);
+  expect(daysBetween("2026-12-25", "2027-01-01")).toBe(7);
+  expect(daysBetween("2028-02-28", "2028-03-01")).toBe(2);
+  expect(daysBetween("2026-12-08", "2026-12-01")).toBe(-7);
+  for (const days of [0, 1, 30, 365]) expect(daysBetween("2026-03-01", addDays("2026-03-01", days))).toBe(days);
 });
