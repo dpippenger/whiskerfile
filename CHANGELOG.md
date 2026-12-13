@@ -28,6 +28,7 @@
 
 - Pull requests are gated by CI: formatting, lint (`bun lint`), type check, tests, unused code (knip), migration drift, commit messages, a dependency audit, and a smoke test of the built image, which prints a real report. `make check` and `make ci` run the same checks locally, and git hooks format and lint staged files, check commit messages (commitlint) and run `make check` before a push. Dependabot proposes dependency updates weekly.
 - Tests: the lab form's document reading (attach, fill, notice, failures) runs in a DOM (happy-dom) against the in-process API; `scripts/read-lab.ts`, the image scaling, the API client and upload previews, the rest of the PDF report page and several refusal paths are now covered too.
+- Tests: the screens tested in a DOM wait, after each test, for the requests, TanStack Query notifications and React tasks the test left running (`settled` in `src/web/test-support.ts`). A run no longer ends now and then with an unhandled `window is not defined` error after every test passed.
 
 ## Phase 6: PDF health reports (2026-11-18)
 
