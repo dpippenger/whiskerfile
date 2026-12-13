@@ -11,7 +11,7 @@ Four decisions shape the feature:
 - A vet and their practice are one record. A Vet carries its clinic's name and contact details; two vets at one practice each repeat them. There is no separate clinics table.
 - The earlier free-text clinic and vet values were migrated into Vets and the text columns dropped, so there is one way to name a vet.
 - Vaccinations and a pet's usual vet are linked in the same way as visits and lab reports.
-- The lab document import does not read or match a vet; the vet is picked in the lab form.
+- The lab document import reads the vet and clinic printed on a report only to select a Vet that is already saved, and only when exactly one matches; it never creates a Vet or fills in contact details (`docs/specs/lab-document-import/spec.md`, Requirement 9).
 
 Visits, lab reports, health records, pet profiles and PDF reports have their own specs. This spec covers them only where they meet a Vet. Where a criterion is proven by a test, the test file is named. Criteria checked only by hand are marked "(manual)".
 
@@ -180,7 +180,7 @@ sequenceDiagram
 - Foreign keys are on. Each Vet_Link is `on delete set null`, so deleting a Vet never deletes a record; deleting a pet or a record never deletes a Vet.
 - A Vet belongs to the household, not to a pet or a person: every member sees and edits every Vet.
 - The browser names a record's vet from the Vet list (`GET /api/vets`), which it refetches after any Vet is added, changed or deleted; the record routes return only the `vetId`.
-- The app never invents medical or contact facts: nothing pre-fills a Vet's details or guesses a record's vet.
+- The app never invents medical or contact facts: nothing pre-fills a Vet's details or guesses a record's vet. The one automatic choice is the lab document import selecting the single saved Vet whose name is printed on the report, which the user sees named in the import notice before saving.
 - Each screen works at desktop and phone widths, and the UI is dark only.
 
 ## Correctness Properties
@@ -212,7 +212,7 @@ sequenceDiagram
 ## Out of Scope
 
 - A separate clinic record shared by several vets, and merging two Vets into one. Duplicates left by differently spelled text are tidied by relinking records and deleting the spare Vet.
-- Reading the vet named on an imported lab document and matching it to a saved Vet.
+- Creating a Vet, or filling in a Vet's contact details, from an imported lab document. Selecting an already saved Vet from the name printed on a report is covered by `docs/specs/lab-document-import/spec.md`, Requirement 9.
 - A vet on medications, conditions, standalone weigh-ins or files.
 - Pre-selecting a pet's Usual_Vet in new records.
 - Searching or filtering the Vets screen, and opening a visit or vaccination directly from the Vet page.
