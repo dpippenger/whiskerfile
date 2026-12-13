@@ -8,6 +8,8 @@ const EXTRACTION: Extraction = {
   lab: "IDEXX",
   accession: null,
   source: "reference_lab",
+  vet: "Dr. Okafor",
+  clinic: null,
   results: [
     { code: "CREA", printedName: "Creatinine", value: "2.9", unit: "mg/dL", rangeLow: "0.6", rangeHigh: "2.4" },
   ],
@@ -76,11 +78,15 @@ test("the request carries the document before the instruction, the catalog, the 
   const output = body.output_config as { effort: string; format: { type: string; schema: { required: string[] } } };
   expect(output.effort).toBe("high");
   expect(output.format.type).toBe("json_schema");
-  expect(output.format.schema.required).toEqual(["date", "lab", "accession", "source", "results"]);
+  expect(output.format.schema.required).toEqual(["date", "lab", "accession", "source", "vet", "clinic", "results"]);
   expect(Object.keys(output.format)).toEqual(["type", "schema"]);
 
   expect(body.system).toContain("CREA — Creatinine\nSDMA — SDMA");
   expect(body.system).toContain("Never supply a range from general knowledge");
+  // The vet and clinic are asked for by name only: no contact details are read from a document.
+  expect(body.system).toContain("- vet: the name of the veterinarian who ordered the tests, as printed");
+  expect(body.system).toContain("- clinic: the name of the veterinary clinic or hospital");
+  expect(body.system).toContain("The name only, without an address, phone number or account number");
   const [{ content }] = body.messages as [{ content: { type: string; source?: object }[] }];
   expect(content.map((b) => b.type)).toEqual(["document", "text"]);
   expect(content[0]!.source).toEqual({

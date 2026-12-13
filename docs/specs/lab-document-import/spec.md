@@ -4,7 +4,7 @@
 
 Whiskerfile stores lab reports as results typed into the lab form (see `docs/specs/lab-results/spec.md` for manual entry, ranges, flags and the "earlier result" pre-fill). Reports arrive as IDEXX-style PDFs or as receipt-style printouts from in-clinic analysers, and typing dozens of values is slow and error-prone. Lab Document Import lets the user pick the PDF or a photo of the printout; the server sends it to Anthropic's API, Claude transcribes each result, unit and range as printed, and the form is filled in for the user to check and save.
 
-The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and every document read is sent to Anthropic's API and billed to that account. The project's hard rule applies throughout: the app never invents medical facts. A range is filled only when the document prints it, imported rows bypass the earlier-result pre-fill, values the user has typed are never overwritten, and no lab report is saved until the user presses Save.
+The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and every document read is sent to Anthropic's API and billed to that account. The project's hard rule applies throughout: the app never invents medical facts. A range is filled only when the document prints it, imported rows bypass the earlier-result pre-fill, values the user has typed are never overwritten, and no lab report is saved until the user presses Save. The vet printed on a document only ever selects a vet the household has already saved (`docs/specs/vets/spec.md`): no vet is created and no contact detail is read from a document.
 
 **Status of live verification.** The feature has not yet been exercised against the real Anthropic API; no credentials were available while it was built. `bun test` never calls the API: the reader and `scripts/read-lab.ts` are tested with the real SDK client and its `fetch` replaced, and the lab form is tested in a DOM (happy-dom) against the in-process API with a stand-in reader. Everything that depends on the live API accepting the request (the model id, the beta, server-side fallbacks, the structured output format) or on the model following the prompt is marked **(manual, not yet run)**. `bun run read:lab <file>` (`scripts/read-lab.ts`) is the manual live check.
 
@@ -13,9 +13,11 @@ The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and
 - **Lab_Document**: a PDF, or a JPEG, PNG, WebP or GIF image, of a printed lab report.
 - **Catalog**: the `analytes` table (test code and name), ordered by `sortOrder`, sent to Claude so it can match printed tests to codes.
 - **Reader**: `claudeLabReader` in `src/server/import/claude.ts`; turns a Lab_Document into an Extraction.
-- **Extraction**: the model's reply, validated against `extractionSchema` (`src/shared/lab-import.ts`): date, lab, accession, source, and results with code, printedName, value, unit, rangeLow, rangeHigh, all as printed.
+- **Extraction**: the model's reply, validated against `extractionSchema` (`src/shared/lab-import.ts`): date, lab, accession, source, vet, clinic, and results with code, printedName, value, unit, rangeLow, rangeHigh, all as printed.
 - **Draft**: the `LabDraft` returned by `POST /api/labs/import`, made by `draftFromExtraction`: matched `results` and `unmatched` entries, each with a reason.
 - **Kept_Value**: a result the user had already typed that differs from the Draft; reported, never replaced.
+- **Printed_Vet**: the Draft's `vet` and `clinic`: the ordering vet's name and the clinic's name as the document prints them, each null when not printed.
+- **Vet_Match**: the saved Vets (`docs/specs/vets/spec.md`) that `matchPrintedVet` in `src/shared/vets.ts` finds for a Printed_Vet.
 - **Import_Notice**: the panel above the results grid that summarises a reading.
 - **Original**: the file exactly as the user picked it, uploaded and attached to the form.
 
@@ -56,7 +58,7 @@ The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and
 #### Acceptance Criteria
 
 1. THE Reader SHALL call `client.beta.messages.create` (not `parse`) on `/v1/messages` with model `claude-opus-5-5`. (`src/server/import/claude.test.ts`)
-2. THE request SHALL set `output_config` to effort `high` and a `json_schema` format holding only `type` and `schema`, derived from `extractionSchema` with `betaZodOutputFormat`; the schema requires `date`, `lab`, `accession`, `source` and `results`. (`claude.test.ts`)
+2. THE request SHALL set `output_config` to effort `high` and a `json_schema` format holding only `type` and `schema`, derived from `extractionSchema` with `betaZodOutputFormat`; the schema requires `date`, `lab`, `accession`, `source`, `vet`, `clinic` and `results`. (`claude.test.ts`)
 3. THE request SHALL send `fallbacks: "default"` with the `anthropic-beta: server-side-fallback-2026-07-01` header, and SHALL send neither `thinking` nor `tool_choice`. (`claude.test.ts`)
 4. THE request SHALL set `max_tokens` to 16000. (`claude.test.ts`)
 5. THE user message SHALL carry the document first, then the text `"Transcribe this lab report."`: a PDF as a base64 `document` block, an image as a base64 `image` block of its own type. (`claude.test.ts`)
@@ -77,6 +79,7 @@ The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and
 5. THE prompt SHALL ask for a Catalog code only when the printed test clearly matches by meaning, never guessing between two candidates, and for every printed result once, matched or not. (manual)
 6. THE prompt SHALL ask for the collection date (else the report date) as `YYYY-MM-DD` only when unambiguous, the lab or analyser name, the accession number, and a source of `reference_lab`, `in_house`, `other` or null. (manual)
 7. WHEN real IDEXX PDFs and receipt photos are read, THE model SHALL follow these rules. (manual, not yet run: `bun run read:lab <file>`)
+8. THE prompt SHALL ask for the name of the veterinarian who ordered the tests and the name of the clinic or hospital that ordered them, each as printed or null when not printed: names only, with no address, phone number or account number, and never the owner, a pathologist or the laboratory. (`claude.test.ts`)
 
 Criteria 4.1 to 4.6 are checked by reading `INSTRUCTIONS` in `src/server/import/claude.ts`. (manual)
 
@@ -117,6 +120,7 @@ Criteria 4.1 to 4.6 are checked by reading `INSTRUCTIONS` in `src/server/import/
 4. THE mapping SHALL pass each range side through trimmed, with `""` for a side the document doesn't print; a side longer than 20 characters makes the whole result unmatched (6.3), never a silent blank. (`lab-import.test.ts`)
 5. THE mapping SHALL keep the date only when it is a real `YYYY-MM-DD` date (`06/11/2026` and `2026-02-30` become null). (`lab-import.test.ts`)
 6. THE mapping SHALL keep the lab only up to 80 characters and the accession up to 60, after trimming; blank or longer text becomes null. The source passes through as validated by the schema. (`lab-import.test.ts`)
+7. THE mapping SHALL keep the Printed_Vet's vet and clinic only up to 120 characters each, after trimming; blank or longer text becomes null. (`lab-import.test.ts`)
 
 ### Requirement 7: Filling the lab form
 
@@ -134,13 +138,28 @@ Criteria 4.1 to 4.6 are checked by reading `INSTRUCTIONS` in `src/server/import/
 8. THE form SHALL save no lab report until the user presses Save; the read results are then validated and saved like typed ones. (`src/web/routes/lab-form.test.tsx`)
 9. THE form SHALL work at desktop and phone widths. (manual)
 
+### Requirement 9: Matching the printed vet
+
+**User Story:** As a user, I want the vet printed on a report picked for me when I have already saved that vet, so that I don't have to find them by hand on every import.
+
+#### Acceptance Criteria
+
+1. `matchPrintedVet` SHALL compare whole names with letter case and punctuation ignored and runs of spaces treated as one; a name with no letter or digit counts as not printed, and part of a name never matches. (`src/shared/vets.test.ts`)
+2. WHEN a vet is printed, THE Vet_Match SHALL be the saved Vets with that name, leaving out a Vet whose clinic differs from a printed clinic; a Vet with no clinic, or a document with no clinic, matches on the name alone. (`src/shared/vets.test.ts`)
+3. WHEN only a clinic is printed, THE Vet_Match SHALL be the saved Vets at that clinic and any Vet named after it. (`src/shared/vets.test.ts`)
+4. WHEN the Draft has a Printed_Vet and the Vet_Match is exactly one Vet, THE form SHALL select that Vet in the Vet_Picker, and the Import_Notice SHALL say `Vet set to <Vet_Label>, the vet printed on the document.` (`src/web/routes/lab-form.test.tsx`)
+5. WHEN the Vet_Match is empty or holds more than one Vet, THE form SHALL select nothing, and the Import_Notice SHALL name the Printed_Vet as printed (vet, then clinic, joined by " · ") and say that it matches no saved vet, pointing to **New vet**, or that it matches more than one. (`src/web/routes/lab-form.test.tsx`)
+6. IF a Vet is already chosen in the form, or the user has set the Vet_Picker themselves (even back to "No vet"), THE form SHALL leave it as it is and the Import_Notice SHALL say nothing about the vet. (`src/web/routes/lab-form.test.tsx`)
+7. A reading SHALL create no Vet and change none; contact details are never read from a document. (`src/server/routes/lab-import.test.ts`, `src/web/routes/lab-form.test.tsx`)
+8. THE form SHALL open only once the Vet list has loaded, so a reading always matches against it. (manual)
+
 ### Requirement 8: Manual live check
 
 **User Story:** As the maintainer, I want to read a real report from the command line, so that I can check reading quality without running the server.
 
 #### Acceptance Criteria
 
-1. WHEN `bun run read:lab <file>` is run, THE script SHALL sniff the file, refuse anything but a PDF or the four image types (exit 2), read it with the Reader against the Catalog of a fresh in-memory database, and print the Draft as JSON with each result's code, plus the elapsed time on stderr. (`scripts/read-lab.test.ts`, which runs the script with `fetch` replaced)
+1. WHEN `bun run read:lab <file>` is run, THE script SHALL sniff the file, refuse anything but a PDF or the four image types (exit 2), read it with the Reader against the Catalog of a fresh in-memory database, and print the Draft as JSON with each result's code, plus the elapsed time on stderr. (`scripts/read-lab.test.ts`, which runs the script with `fetch` replaced, on a report that prints a vet and clinic and on one that prints neither)
 2. IF reading fails, THE script SHALL print `<status>: <message>` for a `ReadLabError`, or the error itself, and exit 1. (`scripts/read-lab.test.ts`: a `ReadLabError`)
 3. WHEN run with a real key on IDEXX PDFs and receipt photos, THE script SHALL produce Drafts that match the documents. (manual, not yet run)
 
@@ -167,6 +186,7 @@ sequenceDiagram
         R->>R: draftFromExtraction against Catalog
         R-->>B: 200 Draft
         B->>B: Fill untouched details, applyDraftResults
+        B->>B: Select the saved vet when exactly one matches
         B-->>U: Import notice, kept and unmatched
     else refusal, cut off, invalid or API error
         R-->>B: Status and message
@@ -181,6 +201,7 @@ sequenceDiagram
 flowchart LR
     form["lab-form.tsx<br/>readDocument"] --> image["image.ts<br/>downsizeImage"]
     form --> rows["lab-rows.ts<br/>applyDraftResults"]
+    form --> match["shared/vets.ts<br/>matchPrintedVet"]
     form --> route["routes/lab-import.ts"]
     route --> files["files.ts<br/>sniffMime"]
     route --> reader["import/claude.ts<br/>claudeLabReader"]
@@ -197,6 +218,7 @@ flowchart LR
 - One API attempt per document; the 180 s reader deadline is the most a reading can take, and the route's 195 s timeout must stay above it.
 - The client's declared file type is never trusted on the server; types come from magic bytes.
 - Ranges come only from the document; the form never pre-fills an imported row from earlier results.
+- The printed vet is matched in the browser against the Vet list it already holds; the route never reads or writes `vets`.
 - `/api/labs/import` is in the 401 list in `src/server/app.test.ts`.
 
 ## Correctness Properties
@@ -237,12 +259,19 @@ flowchart LR
 
 **Validates: Requirements 3.7, 5.3, 5.4, 2.10**
 
+### Property 7: A reading never changes the vets
+
+*For any* Draft and any list of saved Vets, the form's vet after a reading is the one it had before, or the single Vet in the Vet_Match when none was chosen; the `vets` table is unchanged.
+
+**Validates: Requirements 9.4, 9.5, 9.6, 9.7**
+
 ## Out of Scope
 
 - Saving anything from the reading itself: the user saves the form, as with manual entry.
 - Retrying a failed reading, automatically or within the SDK.
 - Converting units, calculating values or supplying ranges the document does not print.
 - Adding unmatched tests to the Catalog; they are listed for the user to add by hand.
+- Creating a Vet from a document, reading a vet's phone, address or other contact details, and matching on part of a name, a title or a nickname ("Okafor" for "Dr. Okafor"). An unmatched vet is named in the notice for the user to pick or add.
 - Reading formats other than PDF, JPEG, PNG, WebP and GIF; HEIC photos are not decoded by most browsers.
 - Calling the live API from `bun test`; live behaviour is checked by hand with `bun run read:lab`.
 - Manual entry, flags, the earlier-result pre-fill and range validation, which belong to `docs/specs/lab-results/spec.md`.

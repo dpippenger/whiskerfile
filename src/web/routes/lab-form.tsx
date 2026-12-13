@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Copy, Plus, ScanText, X } from "lucide-react";
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useLocation } from "wouter";
-import type { Analyte, LabReport } from "../../server/db/schema";
+import type { Analyte, LabReport, Vet } from "../../server/db/schema";
 import type { LabReportWithResults } from "../../server/routes/labs";
 import { formatDate, localToday } from "../../shared/dates";
 import type { LabDraft, Unmatched } from "../../shared/lab-import";
@@ -16,6 +16,7 @@ import {
   parseLabValue,
   prefillFor,
 } from "../../shared/labs";
+import { matchPrintedVet, vetLabel } from "../../shared/vets";
 import { FileChip, FilePicker, fileRef, storedRef, uploadOriginal, type FileRef } from "../components/attachments";
 import { Page } from "../components/page";
 import { DeleteButton } from "../components/record-forms";
@@ -26,7 +27,7 @@ import { Field, Input, Select, Textarea } from "../components/ui/field";
 import { VetPicker } from "../components/vets";
 import { api, ApiError } from "../lib/api";
 import { downsizeImage } from "../lib/image";
-import { useAnalytes, useLabs, usePet, useRecords } from "../lib/queries";
+import { useAnalytes, useLabs, usePet, useRecords, useVets } from "../lib/queries";
 import {
   applyDraftResults,
   limitErrors,
@@ -83,7 +84,12 @@ async function readDocument(payload: File): Promise<LabDraft> {
   return api<LabDraft>("/labs/import", { method: "POST", body: form });
 }
 
-type Imported = { name: string; count: number; unmatched: Unmatched[]; kept: KeptValue[] };
+/**
+ * What a reading did about the vet printed on the document: the saved vet it
+ * selected, or the vet as printed when no saved vet, or more than one, matched.
+ */
+type ImportedVet = { label: string; outcome: "selected" | "none" | "several" };
+type Imported = { name: string; count: number; unmatched: Unmatched[]; kept: KeptValue[]; vet: ImportedVet | null };
 
 function FlagPreview({ row }: { row: Row }) {
   const refLow = parseLimit(row.refLow);
@@ -122,6 +128,24 @@ function ImportNotice({
           <X className="size-4" aria-hidden />
         </button>
       </div>
+      {imported.vet && (
+        <p className="text-xs text-muted-foreground">
+          {imported.vet.outcome === "selected" ? (
+            <>
+              Vet set to <span className="font-medium text-foreground-secondary">{imported.vet.label}</span>, the vet
+              printed on the document.
+            </>
+          ) : (
+            <>
+              The document names <span className="font-medium text-foreground-secondary">{imported.vet.label}</span> as
+              the vet, which matches{" "}
+              {imported.vet.outcome === "none"
+                ? "no saved vet. Choose the vet, or add it with New vet."
+                : "more than one saved vet. Choose the vet yourself."}
+            </>
+          )}
+        </p>
+      )}
       {imported.kept.length > 0 && (
         <div>
           <p className="text-xs font-medium text-foreground-secondary">Kept as you typed them:</p>
@@ -163,11 +187,13 @@ function LabForm({
   report,
   analytes,
   reports,
+  vets,
 }: {
   petId: number;
   report?: LabReportWithResults;
   analytes: Analyte[];
   reports: LabReportWithResults[];
+  vets: Vet[];
 }) {
   const id = useId();
   const [, navigate] = useLocation();
@@ -242,19 +268,34 @@ function LabForm({
     onSuccess: (draft, file) => {
       const fill = <K extends "date" | "source" | "lab" | "accession">(name: K, value: string | null) =>
         value && !touched.current.has(name) && (!report || !meta[name]) ? { [name]: value } : {};
+      // The printed vet only ever selects a saved vet, and only when it can be just one;
+      // a vet the reader chose, or a choice of none, stays.
+      let vet: ImportedVet | null = null;
+      let vetId: string | null = null;
+      if ((draft.vet || draft.clinic) && !meta.vetId && !touched.current.has("vetId")) {
+        const matches = matchPrintedVet(draft, vets);
+        if (matches.length === 1) {
+          vetId = String(matches[0]!.id);
+          vet = { label: vetLabel(matches[0]!), outcome: "selected" };
+        } else {
+          const label = [draft.vet, draft.clinic].filter(Boolean).join(" · ");
+          vet = { label, outcome: matches.length ? "several" : "none" };
+        }
+      }
       setMeta((m) => ({
         ...m,
         ...fill("date", draft.date && draft.date <= localToday() ? draft.date : null),
         ...fill("source", draft.source),
         ...fill("lab", draft.lab),
         ...fill("accession", draft.accession),
+        ...(vetId && { vetId }),
       }));
       const { rows: next, kept } = applyDraftResults(rows, draft.results, () => nextKey++);
       setRows(next);
       // Count only what was filled in: rows added or blank, not results kept as typed.
       const typed = new Set(rows.filter((r) => r.valueText.trim()).map((r) => r.analyteId));
       const filled = draft.results.filter((r) => !typed.has(r.analyteId)).length;
-      setImported({ name: file.name, count: filled, unmatched: draft.unmatched, kept });
+      setImported({ name: file.name, count: filled, unmatched: draft.unmatched, kept, vet });
     },
   });
 
@@ -396,7 +437,10 @@ function LabForm({
             id={`${id}-vetId`}
             value={meta.vetId}
             invalid={!!errors.vetId}
-            onChange={(vetId) => setMeta((m) => ({ ...m, vetId }))}
+            onChange={(vetId) => {
+              touched.current.add("vetId");
+              setMeta((m) => ({ ...m, vetId }));
+            }}
           />
         </Field>
         <div className="flex flex-col gap-1.5 sm:col-span-2">
@@ -620,7 +664,9 @@ export function LabEntry({ petId, reportId }: { petId: number; reportId?: number
   const pet = usePet(petId);
   const analytes = useAnalytes();
   const labs = useLabs(petId);
-  const error = pet.error ?? analytes.error ?? labs.error;
+  // Loaded before the form opens, so a reading can match the vet a document prints.
+  const vets = useVets();
+  const error = pet.error ?? analytes.error ?? labs.error ?? vets.error;
   const report = reportId ? labs.data?.find((r) => r.id === reportId) : undefined;
   const title = `${reportId ? "Edit" : "Add"} lab results${pet.data ? ` · ${pet.data.name}` : ""}`;
 
@@ -639,8 +685,8 @@ export function LabEntry({ petId, reportId }: { petId: number; reportId?: number
     >
       {error && <p className="text-danger">{error.message}</p>}
       {reportId && labs.data && !report && <p className="text-danger">This lab report doesn't exist.</p>}
-      {analytes.data && labs.data && (!reportId || report) && (
-        <LabForm petId={petId} report={report} analytes={analytes.data} reports={labs.data} />
+      {analytes.data && labs.data && vets.data && (!reportId || report) && (
+        <LabForm petId={petId} report={report} analytes={analytes.data} reports={labs.data} vets={vets.data} />
       )}
     </Page>
   );
