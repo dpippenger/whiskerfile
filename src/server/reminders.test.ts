@@ -193,6 +193,22 @@ test("a device removed while an earlier digest is being sent gets nothing", asyn
   expect(home.log()).toHaveLength(4);
 });
 
+test("a preference changed while an earlier digest is being sent is followed", async () => {
+  const answer = Promise.withResolvers<void>();
+  const home = await household({}, (device) => (device === "riley-phone" ? answer.promise : undefined));
+  await home.post("/api/reminders/devices", subscription("sam-phone"), home.sam);
+
+  const running = home.run();
+  expect((await home.preferences(7, ["appointment"], home.sam)).status).toBe(200);
+  answer.resolve();
+  await running;
+
+  expect(home.sent().sort()).toEqual([
+    "riley-phone: 2 reminders | Miso: Thyroid recheck (today at 14:30)\nMiso: Rabies due (in 7 days)",
+    "sam-phone: Miso: Rabies due | In 7 days",
+  ]);
+});
+
 test("across days and repeated runs each event is reminded once ahead and once on its day", async () => {
   const home = await household();
   const days: string[] = [];

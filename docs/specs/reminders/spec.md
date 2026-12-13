@@ -73,7 +73,7 @@ The Calendar, health records and pet profiles have their own specs and appear he
 5. THE System SHALL send nothing about a Deceased_Pet, and nothing to a user with no Device or with nothing due. (`src/server/reminders.test.ts`)
 6. IF no Device of a user accepts the Digest, THEN THE System SHALL remove the Sent_Log rows it wrote for that Digest, so that a later run can send those Reminders, and log the failure. (`src/server/reminders.test.ts`)
 7. THE server SHALL run the job on `REMINDER_CRON` (default `0 8 * * *`) with Server_Today, both read in the process's time zone (`TZ`), and SHALL NOT run it at startup. (manual)
-8. THE System SHALL read a user's Devices immediately before sending that user's Digest, with no asynchronous step between the read and the send, so that a Device removed while the job is waiting on a Push_Service for another user is sent nothing. IF that leaves the user with no Device, THEN THE System SHALL write nothing to the Sent_Log for them, so that a run later that day sends the Digest to a Device they have switched on since. (`src/server/reminders.test.ts`)
+8. THE System SHALL read a user's Devices, Lead_Days and Muted_Kinds immediately before sending that user's Digest, with no asynchronous step between the read and the send, so that a Device removed while the job is waiting on a Push_Service for another user is sent nothing, and a preference changed during that wait is followed. IF that leaves the user with no Device, THEN THE System SHALL write nothing to the Sent_Log for them, so that a run later that day sends the Digest to a Device they have switched on since. (`src/server/reminders.test.ts`)
 
 ### Requirement 4: Sending a push message
 

@@ -41,17 +41,18 @@ export const accepted = (status: number) => status >= 200 && status < 300;
  * an overlapping run never sends one twice. A person who was sent a digest
  * on `today` gets no second one that day.
  *
- * A person's devices are read just before their digest goes out, not once
- * for the run, so a device removed while an earlier person's push is awaited
- * gets nothing; a person left with no device has nothing logged.
+ * A person's devices and preferences are read just before their digest goes
+ * out, not once for the run, so a device removed while an earlier person's
+ * push is awaited gets nothing, and a preference changed then is followed;
+ * a person left with no device has nothing logged.
  */
 export async function sendReminders(ctx: Context, today: string): Promise<void> {
   const { db } = ctx;
   const events = calendarEvents(calendarData(db), today);
-  for (const user of db.select().from(users).all()) {
-    const userId = user.id;
+  for (const { userId } of db.select({ userId: users.id }).from(users).all()) {
     const own = db.select().from(pushDevices).where(eq(pushDevices.userId, userId)).all();
     if (!own.length) continue;
+    const user = db.select().from(users).where(eq(users.id, userId)).get()!;
     const mine = eq(reminderLog.userId, userId);
     if (
       db
