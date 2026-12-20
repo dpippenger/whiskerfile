@@ -1,13 +1,29 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
-import { localToday } from "../../shared/dates";
-import { api } from "../lib/api";
+import { useState } from "react";
+import { localTime, localToday } from "../../shared/dates";
+import { conflictMessage, type DoseConflict } from "../../shared/interactions";
+import { api, ApiError } from "../lib/api";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 
+/** The interaction rules a dose breaks, each with the other medication's dose that breaks it. */
+export function ConflictList({ conflicts }: { conflicts: DoseConflict[] }) {
+  return (
+    <ul className="space-y-1 text-xs text-warning">
+      {conflicts.map((conflict) => (
+        <li key={conflict.medicationId}>{conflictMessage(conflict)}</li>
+      ))}
+    </ul>
+  );
+}
+
 /**
- * Logs a dose of a medication as given today (the browser's date) in one tap.
- * The dose can be corrected or removed afterwards from the pet's Health tab.
+ * Logs a dose of a medication as given now (the browser's date and time) in
+ * one tap. When the server answers that the dose breaks an interaction rule,
+ * nothing is logged: the warning is shown, and a second, deliberate tap logs
+ * it anyway. The dose can be corrected or removed afterwards from the pet's
+ * Health tab.
  */
 export function MarkGiven({
   petId,
@@ -21,19 +37,51 @@ export function MarkGiven({
   className?: string;
 }) {
   const queryClient = useQueryClient();
+  const [conflicts, setConflicts] = useState<DoseConflict[]>([]);
   const log = useMutation({
-    mutationFn: () =>
-      api(`/medications/${medicationId}/doses`, { method: "POST", body: { date: localToday(), notes: null } }),
-    onSuccess: () =>
-      Promise.all([
+    mutationFn: (override: boolean) =>
+      api(`/medications/${medicationId}/doses`, {
+        method: "POST",
+        body: { date: localToday(), time: localTime(), notes: null, override },
+      }),
+    onError: (err) => setConflicts(err instanceof ApiError ? err.conflicts : []),
+    onSuccess: () => {
+      setConflicts([]);
+      return Promise.all([
         queryClient.invalidateQueries({ queryKey: ["pets", petId] }),
         queryClient.invalidateQueries({ queryKey: ["pets"], exact: true }),
         queryClient.invalidateQueries({ queryKey: ["calendar"] }),
-      ]),
+      ]);
+    },
   });
+  if (conflicts.length > 0) {
+    return (
+      <div role="alert" className={cn("w-full space-y-2 rounded-lg border border-warning/40 p-3", className)}>
+        <p className="text-sm font-medium">{drug} was not marked as given</p>
+        <ConflictList conflicts={conflicts} />
+        <div className="flex flex-wrap gap-2">
+          <Button aria-label={`Give ${drug} anyway`} disabled={log.isPending} onClick={() => log.mutate(true)}>
+            <Check className="size-4" aria-hidden />
+            Give anyway
+          </Button>
+          <Button
+            aria-label={`Don't give ${drug}`}
+            disabled={log.isPending}
+            onClick={() => {
+              // The refusal goes with the warning, so the button comes back with no error beside it.
+              setConflicts([]);
+              log.reset();
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <span className={cn("inline-flex flex-wrap items-center gap-2", className)}>
-      <Button aria-label={`Mark ${drug} as given`} disabled={log.isPending} onClick={() => log.mutate()}>
+      <Button aria-label={`Mark ${drug} as given`} disabled={log.isPending} onClick={() => log.mutate(false)}>
         <Check className="size-4" aria-hidden />
         Mark as given
       </Button>

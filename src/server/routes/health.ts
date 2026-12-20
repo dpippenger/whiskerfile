@@ -1,4 +1,5 @@
-import { asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { addDays } from "../../shared/dates";
 import {
   conditionInput,
   medicationDoseInput,
@@ -6,11 +7,13 @@ import {
   medicationSupplyInput,
   vaccinationInput,
 } from "../../shared/health";
+import { doseConflicts, type DoseAt, type DoseConflict, type InteractionRule } from "../../shared/interactions";
 import type { SupplyCount } from "../../shared/supply";
 import type { Db } from "../db";
 import {
   conditions,
   medicationDoses,
+  medicationInteractions,
   medications,
   medicationSupplies,
   pets,
@@ -28,10 +31,14 @@ import { unknownVet } from "./vets";
 type WithAuthor<T> = T & { author: string };
 export type PetHealth = {
   vaccinations: WithAuthor<Vaccination>[];
-  /** Each course with its dose log and its refills and counts, the newest of each first. */
+  /**
+   * Each course with its dose log and its refills and counts, the newest of
+   * each first, and its rules with the pet's other medications, by drug name.
+   */
   medications: (WithAuthor<Medication> & {
     doses: WithAuthor<MedicationDose>[];
     supplies: WithAuthor<MedicationSupply>[];
+    interactions: InteractionRule[];
   })[];
   conditions: WithAuthor<Condition>[];
 };
@@ -82,6 +89,145 @@ export function latestSupplies(db: Db): Map<number, SupplyCount> {
   return latest;
 }
 
+/**
+ * Every interaction rule that names one of `ids`, by medication id, each
+ * read from that medication's side: the other one's id and drug. A rule is one
+ * row, so it appears under both of its medications.
+ */
+function interactionRules(db: Db, ids: number[]): Map<number, InteractionRule[]> {
+  const rules = new Map<number, InteractionRule[]>();
+  if (ids.length === 0) return rules;
+  const rows = db
+    .select({
+      a: medicationInteractions.medicationAId,
+      b: medicationInteractions.medicationBId,
+      hoursApart: medicationInteractions.hoursApart,
+    })
+    .from(medicationInteractions)
+    .where(or(inArray(medicationInteractions.medicationAId, ids), inArray(medicationInteractions.medicationBId, ids)))
+    .all();
+  if (rows.length === 0) return rules;
+  const drugs = new Map(
+    db
+      .select({ id: medications.id, drug: medications.drug })
+      .from(medications)
+      .where(
+        inArray(
+          medications.id,
+          rows.flatMap((r) => [r.a, r.b]),
+        ),
+      )
+      .all()
+      .map((m) => [m.id, m.drug]),
+  );
+  const add = (id: number, other: number, hoursApart: number | null) => {
+    if (!ids.includes(id)) return;
+    const list = rules.get(id) ?? [];
+    list.push({ medicationId: other, drug: drugs.get(other)!, hoursApart });
+    rules.set(id, list);
+  };
+  for (const { a, b, hoursApart } of rows) {
+    add(a, b, hoursApart);
+    add(b, a, hoursApart);
+  }
+  for (const list of rules.values()) {
+    list.sort((x, y) => x.drug.localeCompare(y.drug) || x.medicationId - y.medicationId);
+  }
+  return rules;
+}
+
+type InteractionInput = { medicationId: number; hoursApart: number | null; remove: boolean };
+
+/** A 400 when a rule names this medication itself or one that is not the same pet's; nothing otherwise. */
+function badInteractions(db: Db, petId: number, id: number | null, list: InteractionInput[]): Response | null {
+  const others = list.map((i) => i.medicationId);
+  const known =
+    others.length === 0
+      ? []
+      : db
+          .select({ id: medications.id })
+          .from(medications)
+          .where(and(eq(medications.petId, petId), inArray(medications.id, others)))
+          .all();
+  return known.length === others.length && (id == null || !others.includes(id))
+    ? null
+    : error(400, "Some fields are invalid", { interactions: "Choose from this pet's other medications" });
+}
+
+/**
+ * Sets or removes a medication's rule with each medication named, in the
+ * caller's transaction. Its rules with any other medication are left alone,
+ * so a save from a page that has not seen a newer rule cannot delete it.
+ */
+function saveInteractions(
+  tx: Pick<Db, "delete" | "insert">,
+  medication: { id: number; petId: number },
+  list: InteractionInput[],
+  userId: number,
+) {
+  const { id, petId } = medication;
+  for (const { medicationId, hoursApart, remove } of list) {
+    // The lower id is always A, so a pair has one row whichever side it was entered from.
+    const pair = { medicationAId: Math.min(id, medicationId), medicationBId: Math.max(id, medicationId) };
+    if (remove) {
+      tx.delete(medicationInteractions)
+        .where(
+          and(
+            eq(medicationInteractions.medicationAId, pair.medicationAId),
+            eq(medicationInteractions.medicationBId, pair.medicationBId),
+          ),
+        )
+        .run();
+    } else {
+      tx.insert(medicationInteractions)
+        .values({ ...pair, petId, hoursApart, createdBy: userId, createdAt: Date.now() })
+        .onConflictDoUpdate({
+          target: [medicationInteractions.medicationAId, medicationInteractions.medicationBId],
+          set: { hoursApart },
+        })
+        .run();
+    }
+  }
+}
+
+/** The longest gap a rule can ask for is 30 days; a dose with no time adds up to one more. */
+const CONFLICT_WINDOW_DAYS = 31;
+
+/**
+ * The interaction rules a dose of a medication at `at` would break, judged
+ * from the day and time the browser sent and the doses in the database now,
+ * so a dose another household member logged a moment ago counts.
+ */
+function conflictsFor(db: Db, medicationId: number, at: DoseAt): DoseConflict[] {
+  const rules = interactionRules(db, [medicationId]).get(medicationId) ?? [];
+  if (rules.length === 0) return [];
+  const doses = db
+    .select({
+      medicationId: medicationDoses.medicationId,
+      date: medicationDoses.date,
+      time: medicationDoses.time,
+      author: users.name,
+    })
+    .from(medicationDoses)
+    .innerJoin(users, eq(users.id, medicationDoses.createdBy))
+    .where(
+      and(
+        inArray(
+          medicationDoses.medicationId,
+          rules.map((r) => r.medicationId),
+        ),
+        between(medicationDoses.date, addDays(at.date, -CONFLICT_WINDOW_DAYS), addDays(at.date, CONFLICT_WINDOW_DAYS)),
+      ),
+    )
+    .orderBy(desc(medicationDoses.date), desc(medicationDoses.time), desc(medicationDoses.id))
+    .all();
+  return doseConflicts(at, rules, doses);
+}
+
+/** 409 with the rules a dose breaks, for the household to read and overrule. */
+const conflictResponse = (conflicts: DoseConflict[]) =>
+  Response.json({ error: "This dose breaks a rule with another medication", conflicts }, { status: 409 });
+
 const petExists = (db: Db, id: number) => !!db.select({ id: pets.id }).from(pets).where(eq(pets.id, id)).get();
 
 /** A pet's vaccinations, medications and conditions, newest first, with who added each. */
@@ -92,7 +238,7 @@ export function petHealth(db: Db, petId: number): PetHealth {
     .innerJoin(medications, eq(medications.id, medicationDoses.medicationId))
     .innerJoin(users, eq(users.id, medicationDoses.createdBy))
     .where(eq(medications.petId, petId))
-    .orderBy(desc(medicationDoses.date), desc(medicationDoses.id))
+    .orderBy(desc(medicationDoses.date), desc(medicationDoses.time), desc(medicationDoses.id))
     .all()
     .map(({ row, author }) => ({ ...row, author }));
   const supplies = db
@@ -104,6 +250,17 @@ export function petHealth(db: Db, petId: number): PetHealth {
     .orderBy(desc(medicationSupplies.date), desc(medicationSupplies.id))
     .all()
     .map(({ row, author }) => ({ ...row, author }));
+  const courses = db
+    .select({ row: medications, author: users.name })
+    .from(medications)
+    .innerJoin(users, eq(users.id, medications.createdBy))
+    .where(eq(medications.petId, petId))
+    .orderBy(desc(medications.startDate), desc(medications.id))
+    .all();
+  const rules = interactionRules(
+    db,
+    courses.map((c) => c.row.id),
+  );
   return {
     vaccinations: db
       .select({ row: vaccinations, author: users.name })
@@ -113,19 +270,13 @@ export function petHealth(db: Db, petId: number): PetHealth {
       .orderBy(desc(vaccinations.dateGiven), desc(vaccinations.id))
       .all()
       .map(({ row, author }) => ({ ...row, author })),
-    medications: db
-      .select({ row: medications, author: users.name })
-      .from(medications)
-      .innerJoin(users, eq(users.id, medications.createdBy))
-      .where(eq(medications.petId, petId))
-      .orderBy(desc(medications.startDate), desc(medications.id))
-      .all()
-      .map(({ row, author }) => ({
-        ...row,
-        author,
-        doses: doses.filter((d) => d.medicationId === row.id),
-        supplies: supplies.filter((s) => s.medicationId === row.id),
-      })),
+    medications: courses.map(({ row, author }) => ({
+      ...row,
+      author,
+      doses: doses.filter((d) => d.medicationId === row.id),
+      supplies: supplies.filter((s) => s.medicationId === row.id),
+      interactions: rules.get(row.id) ?? [],
+    })),
     conditions: db
       .select({ row: conditions, author: users.name })
       .from(conditions)
@@ -188,21 +339,36 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
         const parsed = await parseJson(req, medicationInput);
         if ("response" in parsed) return parsed.response;
-        const row = db
-          .insert(medications)
-          .values({ ...parsed.data, petId, createdBy: user.id, createdAt: Date.now() })
-          .returning()
-          .get();
+        const { interactions = [], ...fields } = parsed.data;
+        const bad = badInteractions(db, petId, null, interactions);
+        if (bad) return bad;
+        const row = db.transaction((tx) => {
+          const added = tx
+            .insert(medications)
+            .values({ ...fields, petId, createdBy: user.id, createdAt: Date.now() })
+            .returning()
+            .get();
+          saveInteractions(tx, added, interactions, user.id);
+          return added;
+        });
         return Response.json(row, { status: 201 });
       }),
     },
     "/api/medications/:id": {
-      PUT: authed<"/api/medications/:id">(async (req) => {
+      PUT: authed<"/api/medications/:id">(async (req, user) => {
         const id = idParam(req.params.id);
-        if (!id) return error(404, "Medication not found");
+        const existing = id ? db.select().from(medications).where(eq(medications.id, id)).get() : undefined;
+        if (!existing) return error(404, "Medication not found");
         const parsed = await parseJson(req, medicationInput);
         if ("response" in parsed) return parsed.response;
-        const row = db.update(medications).set(parsed.data).where(eq(medications.id, id)).returning().get();
+        const { interactions, ...fields } = parsed.data;
+        const bad = interactions && badInteractions(db, existing.petId, existing.id, interactions);
+        if (bad) return bad;
+        const row = db.transaction((tx) => {
+          // Rules the body does not name stay as they are.
+          if (interactions) saveInteractions(tx, existing, interactions, user.id);
+          return tx.update(medications).set(fields).where(eq(medications.id, existing.id)).returning().get();
+        });
         return row ? Response.json(row) : error(404, "Medication not found");
       }),
       DELETE: authed<"/api/medications/:id">((req) => {
@@ -224,9 +390,12 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         }
         const parsed = await parseJson(req, medicationDoseInput);
         if ("response" in parsed) return parsed.response;
+        const { override, ...dose } = parsed.data;
+        const conflicts = override ? [] : conflictsFor(db, medicationId, dose);
+        if (conflicts.length > 0) return conflictResponse(conflicts);
         const row = db
           .insert(medicationDoses)
-          .values({ ...parsed.data, medicationId, createdBy: user.id, createdAt: Date.now() })
+          .values({ ...dose, medicationId, createdBy: user.id, createdAt: Date.now() })
           .returning()
           .get();
         return Response.json(row, { status: 201 });
@@ -235,10 +404,16 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
     "/api/medication-doses/:id": {
       PUT: authed<"/api/medication-doses/:id">(async (req) => {
         const id = idParam(req.params.id);
-        if (!id) return error(404, "Dose not found");
+        const existing = id ? db.select().from(medicationDoses).where(eq(medicationDoses.id, id)).get() : undefined;
+        if (!existing) return error(404, "Dose not found");
         const parsed = await parseJson(req, medicationDoseInput);
         if ("response" in parsed) return parsed.response;
-        const row = db.update(medicationDoses).set(parsed.data).where(eq(medicationDoses.id, id)).returning().get();
+        const { override, ...dose } = parsed.data;
+        // Only a dose moved to another day or time is judged again; correcting its notes is not.
+        const moved = dose.date !== existing.date || dose.time !== existing.time;
+        const conflicts = moved && !override ? conflictsFor(db, existing.medicationId, dose) : [];
+        if (conflicts.length > 0) return conflictResponse(conflicts);
+        const row = db.update(medicationDoses).set(dose).where(eq(medicationDoses.id, existing.id)).returning().get();
         return row ? Response.json(row) : error(404, "Dose not found");
       }),
       DELETE: authed<"/api/medication-doses/:id">((req) => {

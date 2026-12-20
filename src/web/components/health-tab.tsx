@@ -2,7 +2,7 @@ import { PackagePlus, Pencil } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Condition, Medication, MedicationDose, MedicationSupply, Vaccination } from "../../server/db/schema";
 import type { PetHealth } from "../../server/routes/health";
-import { formatDate, localToday } from "../../shared/dates";
+import { formatDate, formatTime, localToday } from "../../shared/dates";
 import {
   CONDITION_KIND_LABEL,
   courseDoses,
@@ -15,6 +15,7 @@ import {
   vaccineStatus,
   type DueStatus,
 } from "../../shared/health";
+import { doseWhen, ruleLabel } from "../../shared/interactions";
 import { supplyStatus } from "../../shared/supply";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -105,7 +106,7 @@ function DoseLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthE
           <li key={dose.id} className="flex items-center gap-3">
             <div className="min-w-0 flex-1 text-xs">
               <p>
-                {formatDate(dose.date)} <span className="text-muted-foreground">· {dose.author}</span>
+                {doseWhen(dose)} <span className="text-muted-foreground">· {dose.author}</span>
               </p>
               {dose.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{dose.notes}</p>}
             </div>
@@ -151,6 +152,20 @@ function SupplyLog({ course, onEdit }: { course: Course; onEdit: (editing: Healt
         ))}
       </ul>
     </details>
+  );
+}
+
+/**
+ * Today's doses of a medication, earliest first, each with its time and who
+ * gave it, so everyone in the household sees what has been given already.
+ */
+function GivenToday({ course, today }: { course: Course; today: string }) {
+  const given = course.doses.filter((d) => d.date === today).reverse();
+  if (given.length === 0) return null;
+  return (
+    <p className="text-xs text-foreground-secondary">
+      Given today {given.map((d) => (d.time ? `at ${formatTime(d.time)} by ${d.author}` : `by ${d.author}`)).join(", ")}
+    </p>
   );
 }
 
@@ -230,7 +245,17 @@ export function HealthTab({
               today,
               deceasedOn,
             );
-            const doseWanted = next || (status?.doses && status.doses.given < status.doses.perDay);
+            // A dose can be logged for any medication being given; one counted by the day until the day's are given.
+            const doseWanted =
+              next ||
+              (stateOf(m) === "current" &&
+                !m.repeatEvery &&
+                (!status?.doses || status.doses.given < status.doses.perDay));
+            // A never-together rule is a warning for as long as both medications are being given.
+            const clash = (rule: Course["interactions"][number]) =>
+              rule.hoursApart == null &&
+              stateOf(m) === "current" &&
+              current.some((other) => other.id === rule.medicationId && stateOf(other) === "current");
             // The latest refill or count is what is on hand; the estimate needs an amount per dose too.
             const counted = m.supplies[0];
             const supply = supplyStatus(m, counted ?? null, today, deceasedOn);
@@ -243,6 +268,11 @@ export function HealthTab({
                   {next && <DueBadge status={next.status} dueDate={next.dueDate} />}
                   {status && <CourseBadges {...status} />}
                   {supply && <SupplyBadge {...supply} />}
+                  {m.interactions.filter(clash).map((rule) => (
+                    <Badge key={rule.medicationId} tone="warning">
+                      {ruleLabel(rule)}
+                    </Badge>
+                  ))}
                   {(m.dose || m.frequency) && (
                     <span className="text-foreground-secondary">
                       {" "}
@@ -271,6 +301,15 @@ export function HealthTab({
                     {m.refillsRemaining != null && ` · ${refillsLabel(m.refillsRemaining)}`}
                   </p>
                 )}
+                {m.interactions.some((rule) => !clash(rule)) && (
+                  <p className={sub}>
+                    {m.interactions
+                      .filter((rule) => !clash(rule))
+                      .map(ruleLabel)
+                      .join(" · ")}
+                  </p>
+                )}
+                <GivenToday course={m} today={today} />
                 <Footnote notes={m.notes} author={m.author} />
                 {(doseWanted || supplyTracked) && (
                   <div className="mt-2 flex flex-wrap gap-2">

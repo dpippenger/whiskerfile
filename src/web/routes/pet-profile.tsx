@@ -334,7 +334,14 @@ function Records({
         )}
         {dialog?.mode === "file" && <FileForm petId={petId} attachment={dialog.attachment} onDone={close} />}
         {dialog?.mode === "vaccination" && <VaccinationForm petId={petId} record={dialog.record} onDone={close} />}
-        {dialog?.mode === "medication" && <MedicationForm petId={petId} record={dialog.record} onDone={close} />}
+        {dialog?.mode === "medication" && (
+          <MedicationForm
+            petId={petId}
+            record={dialog.record}
+            medications={health.data?.medications ?? []}
+            onDone={close}
+          />
+        )}
         {dialog?.mode === "dose" && <DoseForm petId={petId} record={dialog.record} onDone={close} />}
         {dialog?.mode === "supply" && (
           <SupplyForm petId={petId} medicationId={dialog.medication.id} record={dialog.record} onDone={close} />

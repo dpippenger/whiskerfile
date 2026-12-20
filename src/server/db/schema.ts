@@ -1,4 +1,15 @@
-import { index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+  type AnySQLiteColumn,
+} from "drizzle-orm/sqlite-core";
 import { CONDITION_KINDS, REPEAT_UNITS, SUPPLY_KINDS } from "../../shared/health";
 import { ANALYTE_CATEGORIES, COMPARATORS, LAB_SOURCES } from "../../shared/labs";
 import { CHART_COLORS, REPRODUCTIVE, SEXES, SPECIES } from "../../shared/pets";
@@ -301,7 +312,11 @@ export const medications = sqliteTable(
       .references(() => users.id),
     createdAt: integer().notNull(),
   },
-  (t) => [index("medications_pet").on(t.petId)],
+  (t) => [
+    index("medications_pet").on(t.petId),
+    // What an interaction's foreign keys name, so both of its medications are the same pet's.
+    uniqueIndex("medications_pet_id").on(t.petId, t.id),
+  ],
 );
 
 /**
@@ -316,6 +331,8 @@ export const medicationDoses = sqliteTable(
       .notNull()
       .references(() => medications.id, { onDelete: "cascade" }),
     date: text().notNull(),
+    // Clock time where it was given, "HH:MM"; null for a dose logged before times were kept.
+    time: text(),
     notes: text(),
     createdBy: integer()
       .notNull()
@@ -323,6 +340,41 @@ export const medicationDoses = sqliteTable(
     createdAt: integer().notNull(),
   },
   (t) => [index("medication_doses_medication_date").on(t.medicationId, t.date)],
+);
+
+/**
+ * A rule between two medications of one pet, entered by the household from
+ * the vet or the label: keep their doses `hoursApart` hours apart, or, with
+ * no hours, do not give the two together. One row is the rule for both: the
+ * lower medication id is always A, so a pair cannot be entered twice, and each
+ * side is tied to the pet, so a rule cannot join two pets' medications.
+ * Deleting either medication deletes the rule.
+ */
+export const medicationInteractions = sqliteTable(
+  "medication_interactions",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    petId: integer().notNull(),
+    medicationAId: integer().notNull(),
+    medicationBId: integer().notNull(),
+    hoursApart: integer(),
+    createdBy: integer()
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer().notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.petId, t.medicationAId], foreignColumns: [medications.petId, medications.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({ columns: [t.petId, t.medicationBId], foreignColumns: [medications.petId, medications.id] }).onDelete(
+      "cascade",
+    ),
+    uniqueIndex("medication_interactions_pair").on(t.medicationAId, t.medicationBId),
+    index("medication_interactions_b").on(t.medicationBId),
+    check("medication_interactions_order", sql`${t.medicationAId} < ${t.medicationBId}`),
+    check("medication_interactions_hours", sql`${t.hoursApart} is null or ${t.hoursApart} between 1 and 720`),
+  ],
 );
 
 /**

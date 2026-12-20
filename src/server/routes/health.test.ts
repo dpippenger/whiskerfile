@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { conditions, medicationDoses, medications, medicationSupplies, vaccinations } from "../db/schema";
+import {
+  conditions,
+  medicationDoses,
+  medicationInteractions,
+  medications,
+  medicationSupplies,
+  vaccinations,
+} from "../db/schema";
 import { startApi } from "../test-support";
 import type { PetHealth } from "./health";
 import type { PetSummary } from "./pets";
@@ -483,4 +490,215 @@ test("refills and counts are kept as a history, and a refill uses one of the ref
   expect((await entry()).refillsRemaining).toBeNull();
   expect((await call(`/api/medications/${id}`, { method: "DELETE" })).status).toBe(204);
   expect(db.select().from(medicationSupplies).all()).toEqual([]);
+});
+
+test("a dose keeps the time it was given, and the log reads latest first", async () => {
+  const { call, json, petId, health } = await setup();
+  const { id } = await json<{ id: number }>(
+    call(`/api/pets/${petId}/medications`, { method: "POST", body: medication() }),
+  );
+  const log = (body: object) => call(`/api/medications/${id}/doses`, { method: "POST", body });
+  const morning = await json<{ id: number }>(log({ date: "2026-11-26", time: "08:10", notes: "" }));
+  expect(morning).toMatchObject({ date: "2026-11-26", time: "08:10" });
+  expect(morning).not.toHaveProperty("override");
+  await log({ date: "2026-11-26", time: "20:05", notes: "" });
+  // Logged before times were kept, or by a caller that sends none.
+  await log({ date: "2026-11-25", notes: "" });
+  const doses = async () => (await health()).medications[0]!.doses.map((d) => [d.date, d.time, d.author]);
+  expect(await doses()).toEqual([
+    ["2026-11-26", "20:05", "a"],
+    ["2026-11-26", "08:10", "a"],
+    ["2026-11-25", null, "a"],
+  ]);
+
+  const fixed = await call(`/api/medication-doses/${morning.id}`, {
+    method: "PUT",
+    body: { date: "2026-11-26", time: "21:30", notes: "" },
+  });
+  expect(await json(fixed)).toMatchObject({ id: morning.id, time: "21:30" });
+  expect((await doses())[0]).toEqual(["2026-11-26", "21:30", "a"]);
+
+  const bad = await log({ date: "2026-11-26", time: "25:00", notes: "" });
+  expect(bad.status).toBe(400);
+  expect((await json<{ fields: object }>(bad)).fields).toEqual({ time: "Use a valid time" });
+});
+
+test("an interaction rule is one row for both medications, entered from either and removed with either", async () => {
+  const { call, json, db, petId, health } = await setup();
+  const add = async (body: object, pet = petId) =>
+    (await json<{ id: number }>(call(`/api/pets/${pet}/medications`, { method: "POST", body }))).id;
+  const put = (id: number, body: object) => call(`/api/medications/${id}`, { method: "PUT", body });
+  const rules = async () => Object.fromEntries((await health()).medications.map((m) => [m.drug, m.interactions]));
+  const methimazole = await add(medication());
+  // Registered with the medication: six hours from Methimazole.
+  const gabapentin = await add(
+    medication({ drug: "Gabapentin", interactions: [{ medicationId: methimazole, hoursApart: 6 }] }),
+  );
+  expect(await rules()).toEqual({
+    Methimazole: [{ medicationId: gabapentin, drug: "Gabapentin", hoursApart: 6 }],
+    Gabapentin: [{ medicationId: methimazole, drug: "Methimazole", hoursApart: 6 }],
+  });
+  expect(db.select().from(medicationInteractions).all()).toMatchObject([
+    { petId, medicationAId: methimazole, medicationBId: gabapentin, hoursApart: 6 },
+  ]);
+
+  // Entered again from the other side, the pair is still one row; a body without rules leaves them alone.
+  const { id: ruleId, createdAt } = db.select().from(medicationInteractions).get()!;
+  const meloxicam = await add(medication({ drug: "Meloxicam" }));
+  const replaced = await put(
+    methimazole,
+    medication({
+      interactions: [
+        { medicationId: gabapentin, hoursApart: null },
+        { medicationId: meloxicam, hoursApart: 12 },
+      ],
+    }),
+  );
+  expect(replaced.status).toBe(200);
+  expect((await put(gabapentin, medication({ drug: "Gabapentin" }))).status).toBe(200);
+  expect(await rules()).toEqual({
+    Methimazole: [
+      { medicationId: gabapentin, drug: "Gabapentin", hoursApart: null },
+      { medicationId: meloxicam, drug: "Meloxicam", hoursApart: 12 },
+    ],
+    Gabapentin: [{ medicationId: methimazole, drug: "Methimazole", hoursApart: null }],
+    Meloxicam: [{ medicationId: methimazole, drug: "Methimazole", hoursApart: 12 }],
+  });
+  expect(db.select().from(medicationInteractions).all()).toHaveLength(2);
+  // The pair's row was changed in place, keeping who entered it and when.
+  expect(db.select().from(medicationInteractions).all()[0]).toMatchObject({ id: ruleId, createdAt, hoursApart: null });
+
+  // Only the rules a body names are touched: one set from Gabapentin's side leaves Methimazole's
+  // other rule alone, and one removed leaves the rest.
+  expect(
+    (
+      await put(
+        gabapentin,
+        medication({ drug: "Gabapentin", interactions: [{ medicationId: meloxicam, hoursApart: 2 }] }),
+      )
+    ).status,
+  ).toBe(200);
+  expect((await rules()).Methimazole).toHaveLength(2);
+  expect((await rules()).Gabapentin).toEqual([
+    { medicationId: meloxicam, drug: "Meloxicam", hoursApart: 2 },
+    { medicationId: methimazole, drug: "Methimazole", hoursApart: null },
+  ]);
+  const removal = { medicationId: gabapentin, hoursApart: null, remove: true };
+  expect((await put(meloxicam, medication({ drug: "Meloxicam", interactions: [removal] }))).status).toBe(200);
+  // Removing a rule that is not there changes nothing.
+  expect((await put(meloxicam, medication({ drug: "Meloxicam", interactions: [removal] }))).status).toBe(200);
+  expect((await rules()).Gabapentin).toEqual([{ medicationId: methimazole, drug: "Methimazole", hoursApart: null }]);
+  expect(db.select().from(medicationInteractions).all()).toHaveLength(2);
+
+  // A rule names another medication of the same pet, once, with whole hours.
+  const otherPet = (await json<{ id: number }>(call("/api/pets", { method: "POST", body: PET }))).id;
+  const elsewhere = await add(medication({ drug: "Advocate" }), otherPet);
+  const refused = async (id: number, interactions: object[]) => {
+    const res = await put(id, medication({ interactions }));
+    expect(res.status).toBe(400);
+    return (await json<{ fields: Record<string, string> }>(res)).fields;
+  };
+  const wrong = { interactions: "Choose from this pet's other medications" };
+  expect(await refused(methimazole, [{ medicationId: elsewhere, hoursApart: 6 }])).toEqual(wrong);
+  expect(await refused(methimazole, [{ medicationId: methimazole, hoursApart: 6 }])).toEqual(wrong);
+  expect(await refused(methimazole, [{ medicationId: 999, hoursApart: 6 }])).toEqual(wrong);
+  const twice = [
+    { medicationId: gabapentin, hoursApart: 6 },
+    { medicationId: gabapentin, hoursApart: null },
+  ];
+  expect(await refused(methimazole, twice)).toEqual({ interactions: "One rule for each medication" });
+  for (const hoursApart of [0, 1.5, 721]) {
+    expect(await refused(methimazole, [{ medicationId: gabapentin, hoursApart }])).toEqual({
+      "interactions.0.hoursApart": "Use a whole number of hours from 1 to 720",
+    });
+  }
+  const added = await call(`/api/pets/${petId}/medications`, {
+    method: "POST",
+    body: medication({ drug: "Stray", interactions: [{ medicationId: elsewhere, hoursApart: 6 }] }),
+  });
+  expect(added.status).toBe(400);
+  // Nothing refused was stored, not even the medication.
+  expect(Object.keys(await rules())).toHaveLength(3);
+  expect(db.select().from(medicationInteractions).all()).toHaveLength(2);
+
+  // The database itself refuses a pair out of order, a pair twice, and a pair across two pets.
+  const row = { petId, hoursApart: null, createdBy: 1, createdAt: 0 };
+  const insert = (values: { medicationAId: number; medicationBId: number; petId?: number }) => () =>
+    db
+      .insert(medicationInteractions)
+      .values({ ...row, ...values })
+      .run();
+  expect(insert({ medicationAId: gabapentin, medicationBId: methimazole })).toThrow();
+  expect(insert({ medicationAId: methimazole, medicationBId: gabapentin })).toThrow();
+  expect(insert({ medicationAId: gabapentin, medicationBId: elsewhere })).toThrow();
+  expect(insert({ medicationAId: gabapentin, medicationBId: elsewhere, petId: otherPet })).toThrow();
+  expect(insert({ medicationAId: gabapentin, medicationBId: 999 })).toThrow();
+
+  // Deleting either medication removes its rules, from both sides.
+  expect((await call(`/api/medications/${gabapentin}`, { method: "DELETE" })).status).toBe(204);
+  expect(await rules()).toEqual({
+    Methimazole: [{ medicationId: meloxicam, drug: "Meloxicam", hoursApart: 12 }],
+    Meloxicam: [{ medicationId: methimazole, drug: "Methimazole", hoursApart: 12 }],
+  });
+  expect((await call(`/api/pets/${petId}`, { method: "DELETE" })).status).toBe(204);
+  expect(db.select().from(medicationInteractions).all()).toEqual([]);
+});
+
+test("a dose that breaks a rule is refused with the reason until it is overruled", async () => {
+  const { call, json, token, petId, health } = await setup();
+  const add = async (body: object) =>
+    (await json<{ id: number }>(call(`/api/pets/${petId}/medications`, { method: "POST", body }))).id;
+  const methimazole = await add(medication());
+  const gabapentin = await add(
+    medication({ drug: "Gabapentin", interactions: [{ medicationId: methimazole, hoursApart: 6 }] }),
+  );
+  const meloxicam = await add(
+    medication({ drug: "Meloxicam", interactions: [{ medicationId: gabapentin, hoursApart: null }] }),
+  );
+  const sam = await token({ email: "sam@example.com" });
+  const log = (id: number, body: object, jwt?: string) =>
+    call(`/api/medications/${id}/doses`, { method: "POST", jwt, body: { notes: "", ...body } });
+  const count = async () => (await health()).medications.reduce((n, m) => n + m.doses.length, 0);
+
+  // Sam gave the Methimazole at 08:10; a moment later a tries the Gabapentin.
+  expect((await log(methimazole, { date: "2026-11-26", time: "08:10" }, sam)).status).toBe(201);
+  const refused = await log(gabapentin, { date: "2026-11-26", time: "09:00" });
+  expect(refused.status).toBe(409);
+  expect(await json(refused)).toEqual({
+    error: "This dose breaks a rule with another medication",
+    conflicts: [
+      {
+        medicationId: methimazole,
+        drug: "Methimazole",
+        hoursApart: 6,
+        dose: { date: "2026-11-26", time: "08:10", author: "sam" },
+      },
+    ],
+  });
+  expect(await count()).toBe(1);
+  // The rule holds from the other side, and across midnight.
+  expect((await log(methimazole, { date: "2026-11-26", time: "23:00" })).status).toBe(201);
+  expect((await log(gabapentin, { date: "2026-11-27", time: "04:59" })).status).toBe(409);
+  // Six hours on, it is fine; overruled, it is logged whatever the rule says.
+  const later = await json<{ id: number }>(log(gabapentin, { date: "2026-11-27", time: "05:00" }));
+  expect(later).toMatchObject({ time: "05:00" });
+  expect((await log(methimazole, { date: "2026-11-27", time: "06:00" })).status).toBe(409);
+  expect((await log(methimazole, { date: "2026-11-27", time: "06:00", override: true })).status).toBe(201);
+
+  // Never together: refused the day the other was given, with no time needed.
+  const never = await log(meloxicam, { date: "2026-11-27" });
+  expect(never.status).toBe(409);
+  expect((await json<{ conflicts: object[] }>(never)).conflicts).toMatchObject([
+    { drug: "Gabapentin", hoursApart: null, dose: { date: "2026-11-27", time: "05:00", author: "a" } },
+  ]);
+  expect((await log(meloxicam, { date: "2026-11-28" })).status).toBe(201);
+
+  // A dose moved onto a broken rule is refused the same way; its notes can always be corrected.
+  const edit = (body: object) => call(`/api/medication-doses/${later.id}`, { method: "PUT", body });
+  const moved = await edit({ date: "2026-11-27", time: "02:00", notes: "" });
+  expect(moved.status).toBe(409);
+  expect((await json<{ conflicts: { drug: string }[] }>(moved)).conflicts.map((c) => c.drug)).toEqual(["Methimazole"]);
+  expect((await edit({ date: "2026-11-27", time: "05:00", notes: "With food" })).status).toBe(200);
+  expect((await edit({ date: "2026-11-27", time: "02:00", notes: "", override: true })).status).toBe(200);
+  expect(await count()).toBe(5);
 });

@@ -2,12 +2,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import type { ZodType } from "zod";
 import type { Condition, Medication, MedicationDose, MedicationSupply, Vaccination } from "../../server/db/schema";
+import type { PetHealth } from "../../server/routes/health";
 import { isIsoDate, localToday } from "../../shared/dates";
 import {
   CONDITION_KIND_LABEL,
   CONDITION_KINDS,
   conditionInput,
   courseDays,
+  MAX_HOURS_APART,
   courseEndDate,
   medicationDoseInput,
   medicationInput,
@@ -17,7 +19,9 @@ import {
   vaccinationInput,
   VACCINE_SUGGESTIONS,
 } from "../../shared/health";
+import type { DoseConflict } from "../../shared/interactions";
 import { api, ApiError } from "../lib/api";
+import { ConflictList } from "./mark-given";
 import { Field, Input, Select, Textarea } from "./ui/field";
 import { FormActions, issuesToErrors, type Errors } from "./record-forms";
 import { VetPicker } from "./vets";
@@ -47,18 +51,27 @@ function useHealthForm<F extends Record<string, string>>(
   const queryClient = useQueryClient();
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<Errors>({});
+  // The interaction rules a refused dose breaks, with the body that was refused: saving that same
+  // body again keeps the dose anyway, and any other body is checked afresh.
+  const [refused, setRefused] = useState<{ body: string; conflicts: DoseConflict[] } | null>(null);
+  const conflicts = refused?.body === JSON.stringify(toBody(form)) ? refused.conflicts : [];
   const done = () => {
     void queryClient.invalidateQueries({ queryKey: ["pets", petId] });
     void queryClient.invalidateQueries({ queryKey: ["pets"], exact: true });
     onDone();
   };
   const save = useMutation({
-    mutationFn: () =>
-      existingId
-        ? api(`/${path}/${existingId}`, { method: "PUT", body: toBody(form) })
-        : api(addTo, { method: "POST", body: toBody(form) }),
+    mutationFn: ({ body, override }: { body: object; override: boolean }) => {
+      if (override) body = { ...body, override };
+      return existingId ? api(`/${path}/${existingId}`, { method: "PUT", body }) : api(addTo, { method: "POST", body });
+    },
     onSuccess: done,
-    onError: (err) => err instanceof ApiError && setErrors(err.fields),
+    // The warning belongs to the body that was sent, whatever the form reads by the time the answer comes.
+    onError: (err, { body }) => {
+      if (!(err instanceof ApiError)) return;
+      setErrors(err.fields);
+      setRefused({ body: JSON.stringify(body), conflicts: err.conflicts });
+    },
   });
   const remove = useMutation({
     mutationFn: () => api(`/${path}/${existingId}`, { method: "DELETE" }),
@@ -70,7 +83,7 @@ function useHealthForm<F extends Record<string, string>>(
     const found = issuesToErrors(schema.safeParse(toBody(form)).error?.issues);
     for (const name of pastOnly) if (form[name] && form[name]! > localToday()) found[name] ??= "Can't be in the future";
     setErrors(found);
-    if (Object.keys(found).length === 0) save.mutate();
+    if (Object.keys(found).length === 0) save.mutate({ body: toBody(form), override: conflicts.length > 0 });
   };
   const field = (name: keyof F & string) => ({
     id: `${id}-${name}`,
@@ -90,7 +103,7 @@ function useHealthForm<F extends Record<string, string>>(
       }
     />
   );
-  return { id, form, setForm, errors, field, submit, actions };
+  return { id, form, setForm, errors, field, submit, actions, conflicts };
 }
 
 export function VaccinationForm({
@@ -161,7 +174,46 @@ export function VaccinationForm({
   );
 }
 
-export function MedicationForm({ petId, record, onDone }: { petId: number; record?: Medication; onDone: () => void }) {
+type Rule = { kind: "none" | "never" | "hours"; hours: string };
+const RULE_KIND_LABEL = { none: "No rule", never: "Do not give together", hours: "Keep hours apart" } as const;
+
+export function MedicationForm({
+  petId,
+  record,
+  medications,
+  onDone,
+}: {
+  petId: number;
+  record?: Medication;
+  /** The pet's medications, to set interaction rules against. */
+  medications: PetHealth["medications"];
+  onDone: () => void;
+}) {
+  const existing = medications.find((m) => m.id === record?.id)?.interactions ?? [];
+  // A rule can be set against any other medication not yet over, and one already set can always be changed.
+  const [today] = useState(localToday);
+  const others = medications.filter(
+    (m) =>
+      m.id !== record?.id &&
+      (m.endDate == null || m.endDate >= today || existing.some((rule) => rule.medicationId === m.id)),
+  );
+  const [rules, setRules] = useState<Record<number, Rule>>(() =>
+    Object.fromEntries(
+      existing.map((rule): [number, Rule] => [
+        rule.medicationId,
+        rule.hoursApart == null ? { kind: "never", hours: "" } : { kind: "hours", hours: String(rule.hoursApart) },
+      ]),
+    ),
+  );
+  const ruleOf = (medicationId: number): Rule => rules[medicationId] ?? { kind: "none", hours: "" };
+  // Only the rules changed here are sent, so a rule someone else set since this page loaded is left alone.
+  const [changed, setChanged] = useState<number[]>([]);
+  const setRule = (medicationId: number, rule: Partial<Rule>) => {
+    setRules((all) => ({ ...all, [medicationId]: { ...ruleOf(medicationId), ...rule } }));
+    setChanged((ids) => (ids.includes(medicationId) ? ids : [...ids, medicationId]));
+  };
+  // In the order shown, so a refused rule's error ("interactions.1.hoursApart") finds its row.
+  const ruled = others.filter((m) => changed.includes(m.id));
   const { id, form, setForm, errors, field, submit, actions } = useHealthForm(
     petId,
     "medications",
@@ -193,6 +245,12 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
       amountPerDose: optionalNumber(amountPerDose),
       refillsRemaining: optionalNumber(refillsRemaining),
       supplyWarnDays: optionalNumber(supplyWarnDays),
+      interactions: ruled.map((m) => {
+        const { kind, hours } = ruleOf(m.id);
+        if (kind !== "hours") return { medicationId: m.id, hoursApart: null, remove: kind === "none" };
+        // Hours left empty are not a number, so the rule is refused instead of read as "never".
+        return { medicationId: m.id, hoursApart: hours.trim() ? Number(hours) : NaN };
+      }),
     }),
   );
   // The length is only another way to type the stop date: it is read from the two dates and never saved.
@@ -307,6 +365,50 @@ export function MedicationForm({ petId, record, onDone }: { petId: number; recor
           </div>
         </Field>
       </div>
+      {others.length > 0 && (
+        <fieldset className="space-y-3">
+          <legend className="text-xs font-medium text-foreground-secondary">Interactions with other medications</legend>
+          <p className="text-xs text-muted-foreground">
+            From the vet or the label. Logging a dose against a rule shows a warning first.
+          </p>
+          {errors.interactions && <p className="text-xs text-danger">{errors.interactions}</p>}
+          {others.map((m) => {
+            const rule = ruleOf(m.id);
+            const error = errors[`interactions.${ruled.indexOf(m)}.hoursApart`];
+            return (
+              <Field key={m.id} label={m.drug} htmlFor={`${id}-rule-${m.id}`} error={error}>
+                <div className="flex gap-2">
+                  <Select
+                    id={`${id}-rule-${m.id}`}
+                    value={rule.kind}
+                    onChange={(e) => setRule(m.id, { kind: e.target.value as Rule["kind"] })}
+                    className="flex-1"
+                  >
+                    {(["none", "never", "hours"] as const).map((kind) => (
+                      <option key={kind} value={kind}>
+                        {RULE_KIND_LABEL[kind]}
+                      </option>
+                    ))}
+                  </Select>
+                  {rule.kind === "hours" && (
+                    <Input
+                      aria-label={`Hours apart from ${m.drug}`}
+                      value={rule.hours}
+                      invalid={!!error}
+                      onChange={(e) => setRule(m.id, { hours: e.target.value })}
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={MAX_HOURS_APART}
+                      className="w-24"
+                    />
+                  )}
+                </div>
+              </Field>
+            );
+          })}
+        </fieldset>
+      )}
       <Field label="Notes" htmlFor={`${id}-notes`} error={errors.notes}>
         <Textarea {...field("notes")} rows={3} />
       </Field>
@@ -323,23 +425,34 @@ const MAX_COURSE_DAYS = 9999;
 
 /** Corrects or removes one logged dose of a medication. */
 export function DoseForm({ petId, record, onDone }: { petId: number; record: MedicationDose; onDone: () => void }) {
-  const { id, errors, field, submit, actions } = useHealthForm(
+  const { id, errors, field, submit, actions, conflicts } = useHealthForm(
     petId,
     "medication-doses",
     medicationDoseInput,
-    { date: record.date, notes: record.notes ?? "" },
+    { date: record.date, time: record.time ?? "", notes: record.notes ?? "" },
     record.id,
     onDone,
     ["date"],
   );
   return (
     <form onSubmit={submit} noValidate className="space-y-5">
-      <Field label="Date given" htmlFor={`${id}-date`} error={errors.date}>
-        <Input {...field("date")} type="date" />
-      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Date given" htmlFor={`${id}-date`} error={errors.date}>
+          <Input {...field("date")} type="date" />
+        </Field>
+        <Field label="Time given" htmlFor={`${id}-time`} error={errors.time}>
+          <Input {...field("time")} type="time" />
+        </Field>
+      </div>
       <Field label="Notes" htmlFor={`${id}-notes`} error={errors.notes}>
         <Textarea {...field("notes")} rows={3} />
       </Field>
+      {conflicts.length > 0 && (
+        <div role="alert" className="space-y-1 rounded-lg border border-warning/40 p-3">
+          <ConflictList conflicts={conflicts} />
+          <p className="text-xs text-muted-foreground">Save again to keep the dose as it is.</p>
+        </div>
+      )}
       {actions}
     </form>
   );

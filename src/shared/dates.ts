@@ -86,6 +86,17 @@ export function formatTime(time: string): string {
   });
 }
 
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Whether a value is a clock time as stored: "HH:MM", 24-hour. */
+export const isClockTime = (value: string) => CLOCK_TIME.test(value);
+
+/** The clock time in the caller's local time zone, as "HH:MM". */
+export function localTime(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
 /** The calendar date `days` after `date` (negative for before). */
 export function addDays(date: string, days: number): string {
   const [y, m, d] = date.split("-").map(Number) as [number, number, number];

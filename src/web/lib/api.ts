@@ -1,9 +1,15 @@
-/** An API error; `fields` maps invalid field names to messages on a 400. */
+import type { DoseConflict } from "../../shared/interactions";
+
+/**
+ * An API error; `fields` maps invalid field names to messages on a 400, and
+ * `conflicts` lists the interaction rules a refused dose breaks on a 409.
+ */
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
     readonly fields: Record<string, string> = {},
+    readonly conflicts: DoseConflict[] = [],
   ) {
     super(message);
   }
@@ -21,8 +27,12 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     body: json ? JSON.stringify(init.body) : (init.body as FormData | undefined),
   });
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string; fields?: Record<string, string> } | null;
-    throw new ApiError(body?.error ?? `Request failed (${res.status})`, res.status, body?.fields);
+    const body = (await res.json().catch(() => null)) as {
+      error?: string;
+      fields?: Record<string, string>;
+      conflicts?: DoseConflict[];
+    } | null;
+    throw new ApiError(body?.error ?? `Request failed (${res.status})`, res.status, body?.fields, body?.conflicts);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
