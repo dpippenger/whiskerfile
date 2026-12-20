@@ -210,9 +210,9 @@ test("the Health tab shows each interval and next dose, marks one given, and cor
   const row = async () => text((await page.findByText("Bravecto")).closest("li")!);
   expect(await row()).toMatch(/Bravecto.*Overdue since Nov 20, 2026.*Every month · last given Oct 20, 2026/);
   expect(text(page.getByText("Milbemax").closest("li")!)).toMatch(/Due Dec 10, 2026.*Every 3 months/);
-  // A medication that doesn't repeat reads as it always did, with nothing to mark.
+  // A medication that doesn't repeat has nothing due, and a dose of it can still be logged.
   const plain = text(page.getByText("Methimazole").closest("li")!);
-  expect(plain).toMatch(/^MethimazoleSince Jan 31, 2026Added by a$/);
+  expect(plain).toMatch(/^MethimazoleSince Jan 31, 2026Added by aMark as given$/);
 
   rtl.fireEvent.click(page.getByRole("button", { name: "Mark Bravecto as given" }));
   await rtl.waitFor(async () => expect(await row()).toMatch(/Due Dec 26, 2026.*last given Nov 26, 2026/));
@@ -295,8 +295,10 @@ test("the Health tab shows a course's progress, ticks off a dose, and sums up a 
   expect(await row("Amoxicillin")).toMatch(
     /^AmoxicillinDay 4 of 101 of 2 given today1 dose missedSince Nov 23, 2026 until Dec 2, 20262 doses a day/,
   );
-  // An end date alone gives the day count and nothing to tick off.
-  expect(await row("Gabapentin")).toBe("GabapentinDay 7 of 10Since Nov 20, 2026 until Nov 29, 2026Added by a");
+  // An end date alone gives the day count and no doses to count, though one can be logged.
+  expect(await row("Gabapentin")).toBe(
+    "GabapentinDay 7 of 10Since Nov 20, 2026 until Nov 29, 2026Added by aMark as given",
+  );
   // The finished course is history, with what it came to.
   expect(await row("Cefalexin")).toMatch(/Medication · Nov 1, 2026 to Nov 5, 2026 · 3 of 10 doses given/);
 
@@ -488,4 +490,102 @@ test("the medication form takes the amount per dose, the refills and the days of
     .all()
     .find((m) => m.drug === "Atenolol");
   expect(saved).toMatchObject({ amountPerDose: 0.25, refillsRemaining: 3, supplyWarnDays: null });
+});
+
+test("a dose marked as given carries the time, which everyone sees and which can be corrected", async () => {
+  const screen = await open("health");
+  const row = async () => text((await page.findByText("Methimazole")).closest("li")!);
+  // Noon on Nov 26, by the browser's clock.
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Mark Methimazole as given" }));
+  await rtl.waitFor(async () => expect(await row()).toContain("Given today at 12:00 PM by a"));
+  expect(screen.doses().at(-1)).toMatchObject({ date: "2026-11-26", time: "12:00" });
+  expect(await row()).toMatch(/Doses given \(1\)Nov 26, 2026 at 12:00 PM · a/);
+
+  // A second dose the same day is listed after the first; the first is corrected to the morning.
+  // Minutes later: the test sign-in lasts five.
+  setSystemTime(new Date(2026, 10, 26, 12, 3));
+  rtl.fireEvent.click(page.getByRole("button", { name: "Mark Methimazole as given" }));
+  await rtl.waitFor(async () => expect(await row()).toContain("Given today at 12:00 PM by a, at 12:03 PM by a"));
+  rtl.fireEvent.click(page.getAllByRole("button", { name: "Edit Methimazole dose of Nov 26, 2026", hidden: true })[1]!);
+  const dialog = rtl.within(page.getByRole("dialog", { name: "Edit dose" }));
+  expect((dialog.getByLabelText("Time given") as HTMLInputElement).value).toBe("12:00");
+  rtl.fireEvent.change(dialog.getByLabelText("Time given"), { target: { value: "08:10" } });
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  await rtl.waitFor(async () => expect(await row()).toContain("Given today at 8:10 AM by a, at 12:03 PM by a"));
+
+  // A dose logged before times were kept reads as a day alone.
+  expect(text(page.getByText("Bravecto").closest("li")!)).toMatch(/Doses given \(1\)Oct 20, 2026 · a/);
+});
+
+test("interaction rules are set on the medication form, shown from both sides, and warn before a dose", async () => {
+  const screen = await open("health");
+  const row = async (drug: string) => text((await page.findByText(drug)).closest("li")!);
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Edit Methimazole" }));
+  const dialog = rtl.within(page.getByRole("dialog", { name: "Edit medication" }));
+  // Every other medication of the pet is offered, none with a rule yet.
+  expect((dialog.getByLabelText("Bravecto") as HTMLSelectElement).value).toBe("none");
+  expect(dialog.queryByLabelText("Methimazole")).toBeNull();
+  rtl.fireEvent.change(dialog.getByLabelText("Bravecto"), { target: { value: "never" } });
+  // Hours apart needs the hours.
+  rtl.fireEvent.change(dialog.getByLabelText("Milbemax"), { target: { value: "hours" } });
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  expect(dialog.getByText("Use a whole number of hours from 1 to 720")).toBeTruthy();
+  rtl.fireEvent.change(dialog.getByLabelText("Hours apart from Milbemax"), { target: { value: "6" } });
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+  // Both are being given, so never-together is a standing warning on each; the hours are a line on each.
+  await rtl.waitFor(async () =>
+    expect(await row("Methimazole")).toMatch(
+      /^MethimazoleNot to be given with Bravecto.*Keep 6 hours apart from Milbemax/,
+    ),
+  );
+  expect(await row("Bravecto")).toContain("Not to be given with Methimazole");
+  expect(await row("Milbemax")).toContain("Keep 6 hours apart from Methimazole");
+
+  // The form opens with the rules as saved, from the other side too; "No rule" removes one.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Edit Milbemax" }));
+  const other = rtl.within(page.getByRole("dialog", { name: "Edit medication" }));
+  expect((other.getByLabelText("Hours apart from Methimazole") as HTMLInputElement).value).toBe("6");
+  rtl.fireEvent.click(other.getByRole("button", { name: "Cancel" }));
+
+  // Milbemax at noon; Methimazole minutes later is held back with the reason.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Mark Milbemax as given" }));
+  await rtl.waitFor(async () => expect(await row("Milbemax")).toContain("Given today at 12:00 PM by a"));
+  setSystemTime(new Date(2026, 10, 26, 12, 3));
+  rtl.fireEvent.click(page.getByRole("button", { name: "Mark Methimazole as given" }));
+  const warning = await page.findByRole("alert");
+  expect(text(warning)).toBe(
+    "Methimazole was not marked as given" +
+      "Keep 6 hours apart from Milbemax, which a gave on Nov 26, 2026 at 12:00 PM." +
+      "Give anywayCancel",
+  );
+  expect(screen.doses()).toHaveLength(3);
+  // Cancel logs nothing; giving it anyway logs it at the time of that press.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Don't give Methimazole" }));
+  expect(page.queryByRole("alert")).toBeNull();
+  rtl.fireEvent.click(page.getByRole("button", { name: "Mark Methimazole as given" }));
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Give Methimazole anyway" }));
+  await rtl.waitFor(async () => expect(await row("Methimazole")).toContain("Given today at 12:03 PM by a"));
+  expect(screen.doses().at(-1)).toMatchObject({ date: "2026-11-26", time: "12:03" });
+
+  // Correcting that dose to another broken time warns too, and saving again keeps it.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Edit Methimazole dose of Nov 26, 2026", hidden: true }));
+  const dose = rtl.within(page.getByRole("dialog", { name: "Edit dose" }));
+  rtl.fireEvent.change(dose.getByLabelText("Time given"), { target: { value: "13:00" } });
+  rtl.fireEvent.click(dose.getByRole("button", { name: "Save" }));
+  expect(text(await dose.findByRole("alert"))).toMatch(
+    /^Keep 6 hours apart from Milbemax.*Save again to keep the dose as it is\./,
+  );
+  expect(screen.doses().at(-1)).toMatchObject({ time: "12:03" });
+  rtl.fireEvent.click(dose.getByRole("button", { name: "Save" }));
+  await rtl.waitFor(async () => expect(await row("Methimazole")).toContain("Given today at 1:00 PM by a"));
+
+  // Setting a rule back to "No rule" removes it from both medications.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Edit Methimazole" }));
+  const again = rtl.within(page.getByRole("dialog", { name: "Edit medication" }));
+  expect((again.getByLabelText("Bravecto") as HTMLSelectElement).value).toBe("never");
+  rtl.fireEvent.change(again.getByLabelText("Bravecto"), { target: { value: "none" } });
+  rtl.fireEvent.click(again.getByRole("button", { name: "Save" }));
+  await rtl.waitFor(async () => expect(await row("Bravecto")).not.toContain("Not to be given"));
+  expect(await row("Methimazole")).toContain("Keep 6 hours apart from Milbemax");
 });
