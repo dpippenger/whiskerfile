@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addDays, addInterval, daysBetween, isFutureDate, isIsoDate } from "./dates";
+import { addDays, addInterval, daysBetween, isClockTime, isFutureDate, isIsoDate } from "./dates";
 import { vetIdInput } from "./vets";
 
 // Vaccinations, medications and conditions. Due dates are typed from the
@@ -58,8 +58,21 @@ const AMOUNT = "Use a number above 0, with up to 3 decimals";
 const QUANTITY = "Use a number from 0, with up to 3 decimals";
 const REFILLS = "Use a whole number from 0 to 99";
 const WARN_DAYS = "Use a whole number of days from 1 to 365";
+/** The longest gap an interaction rule can ask for: 30 days. */
+export const MAX_HOURS_APART = 720;
+const HOURS_APART = `Use a whole number of hours from 1 to ${MAX_HOURS_APART}`;
 // Amounts keep at most three decimals, so the run-out estimate counts in whole thousandths.
 const threeDecimals = (n: number) => Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-6;
+
+/**
+ * A rule between this medication and another of the same pet, as the vet or
+ * the label gives it: keep their doses `hoursApart` hours apart, or, with no
+ * hours, do not give the two together at all.
+ */
+const interactionInput = z.object({
+  medicationId: z.number().int().positive(),
+  hoursApart: z.number(HOURS_APART).int(HOURS_APART).min(1, HOURS_APART).max(MAX_HOURS_APART, HOURS_APART).nullable(),
+});
 
 export const medicationInput = z
   .object({
@@ -98,6 +111,12 @@ export const medicationInput = z
     refillsRemaining: z.number(REFILLS).int(REFILLS).min(0, REFILLS).max(99, REFILLS).nullable().default(null),
     // How many days before the supply runs out it counts as low; empty for no warning.
     supplyWarnDays: z.number(WARN_DAYS).int(WARN_DAYS).min(1, WARN_DAYS).max(365, WARN_DAYS).nullable().default(null),
+    // Every rule this medication has with another; left out, the rules stay as they are.
+    interactions: z
+      .array(interactionInput)
+      .max(100)
+      .refine((list) => new Set(list.map((i) => i.medicationId)).size === list.length, "One rule for each medication")
+      .optional(),
   })
   .refine((m) => !m.endDate || m.endDate >= m.startDate, {
     path: ["endDate"],
@@ -118,8 +137,22 @@ export const medicationInput = z
     message: "Enter the doses per day too",
   });
 
-/** One dose that was given: the day, and anything worth noting about it. */
-export const medicationDoseInput = z.object({ date: pastDate, notes: optionalText(2000) });
+/**
+ * One dose that was given: the day, the clock time where it was given (none
+ * for a dose logged before times were kept), and anything worth noting.
+ * `override` logs it although it breaks an interaction rule.
+ */
+export const medicationDoseInput = z.object({
+  date: pastDate,
+  time: z
+    .string()
+    .refine((s) => s === "" || isClockTime(s), "Use a valid time")
+    .transform((s) => s || null)
+    .nullable()
+    .default(null),
+  notes: optionalText(2000),
+  override: z.boolean().default(false),
+});
 
 /** How a supply entry came about: a refill that was dispensed, or a count of what is left. */
 export const SUPPLY_KINDS = ["refill", "count"] as const;

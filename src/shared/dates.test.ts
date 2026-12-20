@@ -8,9 +8,11 @@ import {
   formatAge,
   formatDate,
   formatTime,
+  isClockTime,
   isFutureDate,
   isIsoDate,
   isIsoMonth,
+  localTime,
   localToday,
   monthOf,
   monthWeeks,
@@ -75,6 +77,13 @@ test("a date can be formatted as its weekday or its month, and a time keeps its 
   expect(formatDate("2026-12-01", { month: "long", year: "numeric" })).not.toMatch(/\b1\b/);
   expect(formatTime("14:05")).toMatch(/\b(2|14)\D05\b/);
   expect(formatTime("00:30")).toMatch(/\b(12|0|00)\D30\b/);
+});
+
+test("a clock time is stored as HH:MM, and now is the local one", () => {
+  expect(localTime(new Date(2026, 0, 5, 8, 5))).toBe("08:05");
+  expect(localTime(new Date(2026, 0, 5, 23, 59))).toBe("23:59");
+  for (const time of ["00:00", "08:05", "23:59"]) expect(isClockTime(time)).toBe(true);
+  for (const time of ["24:00", "8:05", "08:60", "08:05:00", ""]) expect(isClockTime(time)).toBe(false);
 });
 
 test("months step across years and only real months are accepted", () => {

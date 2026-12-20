@@ -245,11 +245,17 @@ test("a medication repeats only on the interval that was entered", () => {
 test("a dose given has a day that has already come, and optional notes", () => {
   expect(medicationDoseInput.parse({ date: "2026-03-01", notes: "  With dinner " })).toEqual({
     date: "2026-03-01",
+    time: null,
     notes: "With dinner",
+    override: false,
   });
+  expect(medicationDoseInput.parse({ date: "2026-03-01", time: "08:05", notes: "" }).time).toBe("08:05");
+  expect(medicationDoseInput.parse({ date: "2026-03-01", time: "", notes: "" }).time).toBeNull();
   expect(medicationDoseInput.parse({ date: "2026-03-01", notes: null }).notes).toBeNull();
   const issue = (input: object) => medicationDoseInput.safeParse(input).error?.issues[0]?.message;
   expect(issue({ date: "2026-02-30", notes: "" })).toBe("Use a valid date");
+  expect(issue({ date: "2026-03-01", time: "24:00", notes: "" })).toBe("Use a valid time");
+  expect(issue({ date: "2026-03-01", time: "8:05", notes: "" })).toBe("Use a valid time");
   expect(issue({ date: addDays(new Date().toISOString().slice(0, 10), 2), notes: "" })).toBe("Can't be in the future");
   expect(issue({ date: "2026-03-01", notes: "x".repeat(2001) })).toBeDefined();
 });
