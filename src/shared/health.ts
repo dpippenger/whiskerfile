@@ -67,11 +67,13 @@ const threeDecimals = (n: number) => Math.abs(n * 1000 - Math.round(n * 1000)) <
 /**
  * A rule between this medication and another of the same pet, as the vet or
  * the label gives it: keep their doses `hoursApart` hours apart, or, with no
- * hours, do not give the two together at all.
+ * hours, do not give the two together at all. `remove` takes the rule with
+ * that medication away instead.
  */
 const interactionInput = z.object({
   medicationId: z.number().int().positive(),
   hoursApart: z.number(HOURS_APART).int(HOURS_APART).min(1, HOURS_APART).max(MAX_HOURS_APART, HOURS_APART).nullable(),
+  remove: z.boolean().default(false),
 });
 
 export const medicationInput = z
@@ -111,7 +113,7 @@ export const medicationInput = z
     refillsRemaining: z.number(REFILLS).int(REFILLS).min(0, REFILLS).max(99, REFILLS).nullable().default(null),
     // How many days before the supply runs out it counts as low; empty for no warning.
     supplyWarnDays: z.number(WARN_DAYS).int(WARN_DAYS).min(1, WARN_DAYS).max(365, WARN_DAYS).nullable().default(null),
-    // Every rule this medication has with another; left out, the rules stay as they are.
+    // The rules to set or remove, one for each medication named; every other rule stays as it is.
     interactions: z
       .array(interactionInput)
       .max(100)

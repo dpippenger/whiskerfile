@@ -136,7 +136,7 @@ function interactionRules(db: Db, ids: number[]): Map<number, InteractionRule[]>
   return rules;
 }
 
-type InteractionInput = { medicationId: number; hoursApart: number | null };
+type InteractionInput = { medicationId: number; hoursApart: number | null; remove: boolean };
 
 /** A 400 when a rule names this medication itself or one that is not the same pet's; nothing otherwise. */
 function badInteractions(db: Db, petId: number, id: number | null, list: InteractionInput[]): Response | null {
@@ -154,7 +154,11 @@ function badInteractions(db: Db, petId: number, id: number | null, list: Interac
     : error(400, "Some fields are invalid", { interactions: "Choose from this pet's other medications" });
 }
 
-/** Replaces every rule a medication has with the ones given, in the caller's transaction. */
+/**
+ * Sets or removes a medication's rule with each medication named, in the
+ * caller's transaction. Its rules with any other medication are left alone,
+ * so a save from a page that has not seen a newer rule cannot delete it.
+ */
 function saveInteractions(
   tx: Pick<Db, "delete" | "insert">,
   medication: { id: number; petId: number },
@@ -162,23 +166,28 @@ function saveInteractions(
   userId: number,
 ) {
   const { id, petId } = medication;
-  tx.delete(medicationInteractions)
-    .where(or(eq(medicationInteractions.medicationAId, id), eq(medicationInteractions.medicationBId, id)))
-    .run();
-  if (list.length === 0) return;
-  tx.insert(medicationInteractions)
-    .values(
-      list.map(({ medicationId, hoursApart }) => ({
-        petId,
-        // The lower id is always A, so a pair has one row whichever side it was entered from.
-        medicationAId: Math.min(id, medicationId),
-        medicationBId: Math.max(id, medicationId),
-        hoursApart,
-        createdBy: userId,
-        createdAt: Date.now(),
-      })),
-    )
-    .run();
+  for (const { medicationId, hoursApart, remove } of list) {
+    // The lower id is always A, so a pair has one row whichever side it was entered from.
+    const pair = { medicationAId: Math.min(id, medicationId), medicationBId: Math.max(id, medicationId) };
+    if (remove) {
+      tx.delete(medicationInteractions)
+        .where(
+          and(
+            eq(medicationInteractions.medicationAId, pair.medicationAId),
+            eq(medicationInteractions.medicationBId, pair.medicationBId),
+          ),
+        )
+        .run();
+    } else {
+      tx.insert(medicationInteractions)
+        .values({ ...pair, petId, hoursApart, createdBy: userId, createdAt: Date.now() })
+        .onConflictDoUpdate({
+          target: [medicationInteractions.medicationAId, medicationInteractions.medicationBId],
+          set: { hoursApart },
+        })
+        .run();
+    }
+  }
 }
 
 /** The longest gap a rule can ask for is 30 days; a dose with no time adds up to one more. */
@@ -356,7 +365,7 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         const bad = interactions && badInteractions(db, existing.petId, existing.id, interactions);
         if (bad) return bad;
         const row = db.transaction((tx) => {
-          // Rules left out of the body stay as they are.
+          // Rules the body does not name stay as they are.
           if (interactions) saveInteractions(tx, existing, interactions, user.id);
           return tx.update(medications).set(fields).where(eq(medications.id, existing.id)).returning().get();
         });

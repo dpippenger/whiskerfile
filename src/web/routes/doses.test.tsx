@@ -146,7 +146,7 @@ async function open(view: View) {
   await post(`/api/pets/${miso}/medications`, course("Methimazole"));
   await post(`/api/pets/${pepper}/medications`, course("Advocate", { repeatEvery: 1, repeatUnit: "month" }));
   show(view, miso);
-  return { ...api, bravecto };
+  return { ...api, bravecto, milbemax };
 }
 
 /**
@@ -577,8 +577,31 @@ test("interaction rules are set on the medication form, shown from both sides, a
     /^Keep 6 hours apart from Milbemax.*Save again to keep the dose as it is\./,
   );
   expect(screen.doses().at(-1)).toMatchObject({ time: "12:03" });
+  // The warning was about 13:00: another time is judged afresh, not let through by a second save.
+  rtl.fireEvent.change(dose.getByLabelText("Time given"), { target: { value: "12:30" } });
+  expect(dose.queryByRole("alert")).toBeNull();
   rtl.fireEvent.click(dose.getByRole("button", { name: "Save" }));
-  await rtl.waitFor(async () => expect(await row("Methimazole")).toContain("Given today at 1:00 PM by a"));
+  await dose.findByRole("alert");
+  expect(screen.doses().at(-1)).toMatchObject({ time: "12:03" });
+  rtl.fireEvent.click(dose.getByRole("button", { name: "Save" }));
+  await rtl.waitFor(async () => expect(await row("Methimazole")).toContain("Given today at 12:30 PM by a"));
+
+  // A rule someone else sets while this form is open is not on the page; saving the form leaves it alone.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Edit Bravecto" }));
+  const stale = rtl.within(page.getByRole("dialog", { name: "Edit medication" }));
+  const { milbemax } = screen;
+  await screen.call(`/api/medications/${milbemax}`, {
+    method: "PUT",
+    body: course("Milbemax", {
+      repeatEvery: 3,
+      repeatUnit: "month",
+      interactions: [{ medicationId: screen.bravecto, hoursApart: 48 }],
+    }),
+  });
+  rtl.fireEvent.change(stale.getByLabelText("Notes"), { target: { value: "On the neck" } });
+  rtl.fireEvent.click(stale.getByRole("button", { name: "Save" }));
+  await rtl.waitFor(async () => expect(await row("Bravecto")).toContain("On the neck"));
+  expect(await row("Bravecto")).toMatch(/Not to be given with Methimazole.*Keep 48 hours apart from Milbemax/);
 
   // Setting a rule back to "No rule" removes it from both medications.
   rtl.fireEvent.click(page.getByRole("button", { name: "Edit Methimazole" }));

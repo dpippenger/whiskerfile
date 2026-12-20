@@ -543,6 +543,7 @@ test("an interaction rule is one row for both medications, entered from either a
   ]);
 
   // Entered again from the other side, the pair is still one row; a body without rules leaves them alone.
+  const { id: ruleId, createdAt } = db.select().from(medicationInteractions).get()!;
   const meloxicam = await add(medication({ drug: "Meloxicam" }));
   const replaced = await put(
     methimazole,
@@ -563,6 +564,30 @@ test("an interaction rule is one row for both medications, entered from either a
     Gabapentin: [{ medicationId: methimazole, drug: "Methimazole", hoursApart: null }],
     Meloxicam: [{ medicationId: methimazole, drug: "Methimazole", hoursApart: 12 }],
   });
+  expect(db.select().from(medicationInteractions).all()).toHaveLength(2);
+  // The pair's row was changed in place, keeping who entered it and when.
+  expect(db.select().from(medicationInteractions).all()[0]).toMatchObject({ id: ruleId, createdAt, hoursApart: null });
+
+  // Only the rules a body names are touched: one set from Gabapentin's side leaves Methimazole's
+  // other rule alone, and one removed leaves the rest.
+  expect(
+    (
+      await put(
+        gabapentin,
+        medication({ drug: "Gabapentin", interactions: [{ medicationId: meloxicam, hoursApart: 2 }] }),
+      )
+    ).status,
+  ).toBe(200);
+  expect((await rules()).Methimazole).toHaveLength(2);
+  expect((await rules()).Gabapentin).toEqual([
+    { medicationId: meloxicam, drug: "Meloxicam", hoursApart: 2 },
+    { medicationId: methimazole, drug: "Methimazole", hoursApart: null },
+  ]);
+  const removal = { medicationId: gabapentin, hoursApart: null, remove: true };
+  expect((await put(meloxicam, medication({ drug: "Meloxicam", interactions: [removal] }))).status).toBe(200);
+  // Removing a rule that is not there changes nothing.
+  expect((await put(meloxicam, medication({ drug: "Meloxicam", interactions: [removal] }))).status).toBe(200);
+  expect((await rules()).Gabapentin).toEqual([{ medicationId: methimazole, drug: "Methimazole", hoursApart: null }]);
   expect(db.select().from(medicationInteractions).all()).toHaveLength(2);
 
   // A rule names another medication of the same pet, once, with whole hours.

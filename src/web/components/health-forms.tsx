@@ -51,23 +51,26 @@ function useHealthForm<F extends Record<string, string>>(
   const queryClient = useQueryClient();
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<Errors>({});
-  // The interaction rules a refused dose breaks; saving again unchanged keeps the dose anyway.
-  const [conflicts, setConflicts] = useState<DoseConflict[]>([]);
+  // The interaction rules a refused dose breaks, with the body that was refused: saving that same
+  // body again keeps the dose anyway, and any other body is checked afresh.
+  const [refused, setRefused] = useState<{ body: string; conflicts: DoseConflict[] } | null>(null);
+  const conflicts = refused?.body === JSON.stringify(toBody(form)) ? refused.conflicts : [];
   const done = () => {
     void queryClient.invalidateQueries({ queryKey: ["pets", petId] });
     void queryClient.invalidateQueries({ queryKey: ["pets"], exact: true });
     onDone();
   };
   const save = useMutation({
-    mutationFn: () => {
-      const body = conflicts.length > 0 ? { ...toBody(form), override: true } : toBody(form);
+    mutationFn: ({ body, override }: { body: object; override: boolean }) => {
+      if (override) body = { ...body, override };
       return existingId ? api(`/${path}/${existingId}`, { method: "PUT", body }) : api(addTo, { method: "POST", body });
     },
     onSuccess: done,
-    onError: (err) => {
+    // The warning belongs to the body that was sent, whatever the form reads by the time the answer comes.
+    onError: (err, { body }) => {
       if (!(err instanceof ApiError)) return;
       setErrors(err.fields);
-      setConflicts(err.conflicts);
+      setRefused({ body: JSON.stringify(body), conflicts: err.conflicts });
     },
   });
   const remove = useMutation({
@@ -80,17 +83,13 @@ function useHealthForm<F extends Record<string, string>>(
     const found = issuesToErrors(schema.safeParse(toBody(form)).error?.issues);
     for (const name of pastOnly) if (form[name] && form[name]! > localToday()) found[name] ??= "Can't be in the future";
     setErrors(found);
-    if (Object.keys(found).length === 0) save.mutate();
+    if (Object.keys(found).length === 0) save.mutate({ body: toBody(form), override: conflicts.length > 0 });
   };
   const field = (name: keyof F & string) => ({
     id: `${id}-${name}`,
     value: form[name],
     invalid: !!errors[name],
-    onChange: (e: { target: { value: string } }) => {
-      // A warning is about the dose as it was sent; a changed one is checked again.
-      setConflicts([]);
-      setForm((f) => ({ ...f, [name]: e.target.value }));
-    },
+    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
     ...(pastOnly.includes(name) && { max: localToday() }),
   });
   const actions = (
@@ -207,10 +206,14 @@ export function MedicationForm({
     ),
   );
   const ruleOf = (medicationId: number): Rule => rules[medicationId] ?? { kind: "none", hours: "" };
-  const setRule = (medicationId: number, rule: Partial<Rule>) =>
+  // Only the rules changed here are sent, so a rule someone else set since this page loaded is left alone.
+  const [changed, setChanged] = useState<number[]>([]);
+  const setRule = (medicationId: number, rule: Partial<Rule>) => {
     setRules((all) => ({ ...all, [medicationId]: { ...ruleOf(medicationId), ...rule } }));
+    setChanged((ids) => (ids.includes(medicationId) ? ids : [...ids, medicationId]));
+  };
   // In the order shown, so a refused rule's error ("interactions.1.hoursApart") finds its row.
-  const ruled = others.filter((m) => ruleOf(m.id).kind !== "none");
+  const ruled = others.filter((m) => changed.includes(m.id));
   const { id, form, setForm, errors, field, submit, actions } = useHealthForm(
     petId,
     "medications",
@@ -244,8 +247,9 @@ export function MedicationForm({
       supplyWarnDays: optionalNumber(supplyWarnDays),
       interactions: ruled.map((m) => {
         const { kind, hours } = ruleOf(m.id);
+        if (kind !== "hours") return { medicationId: m.id, hoursApart: null, remove: kind === "none" };
         // Hours left empty are not a number, so the rule is refused instead of read as "never".
-        return { medicationId: m.id, hoursApart: kind === "never" ? null : hours.trim() ? Number(hours) : NaN };
+        return { medicationId: m.id, hoursApart: hours.trim() ? Number(hours) : NaN };
       }),
     }),
   );
