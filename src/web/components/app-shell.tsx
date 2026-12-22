@@ -1,17 +1,9 @@
-import {
-  CalendarDays,
-  Cat,
-  ChartLine,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PawPrint,
-  Settings,
-  Stethoscope,
-} from "lucide-react";
+import { CalendarDays, ChartLine, PanelLeftClose, PanelLeftOpen, PawPrint, Settings, Stethoscope } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useMe } from "../lib/queries";
 import { cn } from "../lib/utils";
+import { Logo } from "./logo";
 
 const NAV = [
   { href: "/", label: "Pets", icon: PawPrint, section: /^\/(pets(\/|$)|$)/ },
@@ -57,7 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       >
         <div className="flex h-11 items-center gap-2 px-2.5">
-          <Cat className="size-5 shrink-0 text-primary" aria-hidden />
+          <Logo className="size-6 shrink-0" />
           {!rail && <span className="text-base font-bold tracking-tight">Whiskerfile</span>}
         </div>
         <nav className="mt-4 flex flex-1 flex-col gap-1">
@@ -91,7 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 items-center gap-2 border-b border-border px-4 md:hidden">
-          <Cat className="size-5 text-primary" aria-hidden />
+          <Logo className="size-6" />
           <span className="text-base font-bold tracking-tight">Whiskerfile</span>
         </header>
         <main className="@container/main min-w-0 flex-1 p-4 pb-24 md:p-6 md:pb-6 lg:p-8">{children}</main>
