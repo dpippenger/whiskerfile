@@ -67,6 +67,7 @@ Pets, records, labs, trends, health records, PDF reports and AI lab import have 
 3. WHEN a signed-in request names an unknown `/api` path, THE System SHALL answer 404 `{"error":"Not found"}`; without a valid token the same path answers 401 (src/server/app.test.ts for the 401; manual for the 404)
 4. THE System SHALL serve `/healthz`, the manifest icons and the single-page app without checking a token, leaving them to Cloudflare Access at the edge (manual)
 5. THE System SHALL answer invalid JSON bodies with 400 `"Request body must be JSON"` and schema failures with 400 plus a `fields` map keyed by field path (src/server/routes/pets.test.ts, src/server/routes/records.test.ts)
+6. IF a signed-in request other than GET or HEAD carries a `Sec-Fetch-Site` header that is neither `same-origin` nor `none`, THEN THE System SHALL answer 403 and change nothing, because a browser sends the Access cookie with a form posted by any site; a request without the header (a script, or a browser on plain http) SHALL be handled as usual (src/server/app.test.ts)
 
 ### Requirement 4: Signed-in user and display units
 
