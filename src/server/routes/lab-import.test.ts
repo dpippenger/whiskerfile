@@ -48,6 +48,8 @@ test("a document is read into a draft for the form, with the catalog offered to 
   // The reading stops if the request goes away, and the request may wait for the whole reading.
   expect(seen[0]!.signal).toBeInstanceOf(AbortSignal);
   expect(timeouts).toEqual([READ_TIMEOUT_SECONDS + 15]);
+  // Cloudflare answers for the app after 125 seconds; the app's own message has to come first.
+  expect(READ_TIMEOUT_SECONDS + 15).toBeLessThanOrEqual(125);
   // Nothing is saved: not a report, not the document.
   expect(db.select().from(labReports).all()).toEqual([]);
   expect(db.select().from(files).all()).toEqual([]);

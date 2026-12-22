@@ -112,7 +112,7 @@ The spec describes the system as built. Where a criterion is proven by a test, t
 
 1. WHEN `GET /api/files/:id` is called, THE System SHALL answer with the stored bytes, the stored type and `X-Content-Type-Options: nosniff`. (`src/server/routes/files.test.ts`)
 2. THE System SHALL serve Inline_Types as `inline` and every other type as `attachment`. With `?download` it SHALL always serve `attachment`. The filename SHALL be sent as `filename*=UTF-8''<encoded name>`. (`src/server/routes/files.test.ts`)
-3. THE System SHALL send `Cache-Control: private, max-age=31536000, immutable`. (manual)
+3. THE System SHALL send `Cache-Control: private, no-cache` and the content hash with the stored size as `ETag`, and SHALL answer 304 without the bytes WHEN `If-None-Match` names it, so that a browser that kept a file checks before showing it: restoring a backup also restores the id counter, and the same id can then belong to another file. (`src/server/routes/files.test.ts`)
 4. IF the file does not exist, THE System SHALL answer 404. (manual)
 
 ### Requirement 8: Previews for large images

@@ -44,7 +44,7 @@ The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and
 2. THE route SHALL take the document from the multipart field `file`, with the shared upload checks: 413 over 25 MB, 400 without a `file` field, 400 for an empty file (`readUpload`, tested through `/api/files` in `src/server/routes/files.test.ts`).
 3. THE route SHALL identify the type from the file's first bytes, never from its name or declared type, and IF the bytes are not a PDF, JPEG, PNG, WebP or GIF, SHALL answer 400 `"Only PDFs and JPEG, PNG, WebP or GIF images can be read"`. (`lab-import.test.ts`: a `.txt` file and a `.pdf` name with HTML bytes)
 4. IF an image's base64 size, `ceil(bytes / 3) * 4`, exceeds 10 MB, THE route SHALL answer 413 `"This photo is too large to read; try a smaller one"` without calling the Reader. (`lab-import.test.ts`). PDFs have no route-side limit beyond 25 MB.
-5. WHEN a document passes these checks, THE route SHALL raise the request's timeout to 195 seconds (`READ_TIMEOUT_SECONDS + 15`), so that the server allows the whole reading. (`lab-import.test.ts`)
+5. WHEN a document passes these checks, THE route SHALL raise the request's timeout to 125 seconds (`READ_TIMEOUT_SECONDS + 15`), so that the server allows the whole reading and still answers before Cloudflare gives up on it, also at 125 seconds. (`lab-import.test.ts`)
 6. THE route SHALL pass the Reader the bytes, the sniffed type, the Catalog (id, code, name ordered by `sortOrder`) and the request's abort signal. (`lab-import.test.ts`)
 7. WHEN the Reader succeeds, THE route SHALL answer 200 with `draftFromExtraction(extraction, catalog)`. (`lab-import.test.ts`)
 8. THE route SHALL save nothing: no lab report and no file row. (`lab-import.test.ts`)
@@ -63,7 +63,7 @@ The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and
 4. THE request SHALL set `max_tokens` to 16000. (`claude.test.ts`)
 5. THE user message SHALL carry the document first, then the text `"Transcribe this lab report."`: a PDF as a base64 `document` block, an image as a base64 `image` block of its own type. (`claude.test.ts`)
 6. THE system prompt SHALL end with the Catalog, one `CODE — Name` line per test. (`claude.test.ts`)
-7. THE request SHALL use a 180 second timeout (`READ_TIMEOUT_SECONDS`), `maxRetries: 0`, and the caller's abort signal. (`claude.test.ts`: one attempt on failure, 504 on timeout)
+7. THE request SHALL use a 110 second timeout (`READ_TIMEOUT_SECONDS`), `maxRetries: 0`, and the caller's abort signal. (`claude.test.ts`: one attempt on failure, 504 on timeout)
 8. WHEN the API key, model id, beta, fallbacks and output format are used against the live API, THE API SHALL accept the request and return a schema-valid reply. (manual, not yet run)
 
 ### Requirement 4: Transcription rules
@@ -180,7 +180,7 @@ sequenceDiagram
     F-->>B: Stored file, attached in form
     B->>R: POST multipart file
     R->>R: Auth, key check, sniff type, size check
-    R->>C: messages.create, 180 s, no retries
+    R->>C: messages.create, 110 s, no retries
     alt usable reply
         C-->>R: Extraction JSON
         R->>R: draftFromExtraction against Catalog
@@ -215,7 +215,7 @@ flowchart LR
 
 - Use `@anthropic-ai/sdk` and zod's `extractionSchema` as the single source of the output schema; the server and the browser share `src/shared/lab-import.ts`.
 - The route stores nothing and never logs document content or results; only the error name is logged.
-- One API attempt per document; the 180 s reader deadline is the most a reading can take, and the route's 195 s timeout must stay above it.
+- One API attempt per document; the 110 s reader deadline is the most a reading can take, and the route's 125 s timeout must stay above it and no higher than Cloudflare's 125 s limit, past which the reader sees "Request failed (524)" instead of the app's message.
 - The client's declared file type is never trusted on the server; types come from magic bytes.
 - Ranges come only from the document; the form never pre-fills an imported row from earlier results.
 - The printed vet is matched in the browser against the Vet list it already holds; the route never reads or writes `vets`.

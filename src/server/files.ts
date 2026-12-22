@@ -91,16 +91,23 @@ export async function storeUpload(db: Db, dataDir: string, upload: File, userId:
     .get();
 }
 
-/** The response for downloading or viewing a stored file. */
-export function fileResponse(dataDir: string, file: StoredFile, download: boolean): Response {
+/** The response for downloading or viewing a stored file; `?download` forces a download. */
+export function fileResponse(req: Request, dataDir: string, file: StoredFile): Response {
+  const download = new URL(req.url).searchParams.has("download");
   const disposition = download || !isInline(file.mime) ? "attachment" : "inline";
-  return new Response(Bun.file(uploadPath(dataDir, file.sha256)), {
-    headers: {
-      "Content-Type": file.mime,
-      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
-      "X-Content-Type-Options": "nosniff",
-      // A row's bytes never change, so the browser may keep them.
-      "Cache-Control": "private, max-age=31536000, immutable",
-    },
-  });
+  const stored = Bun.file(uploadPath(dataDir, file.sha256));
+  // With the size, so a copy kept while the stored one was cut short is fetched again after a repair.
+  const etag = `"${file.sha256}-${stored.size}"`;
+  const headers = {
+    "Content-Type": file.mime,
+    "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
+    "X-Content-Type-Options": "nosniff",
+    // The browser may keep the bytes but asks before using them: restoring a backup
+    // also restores the id counter, so an id it has seen can become another file.
+    "Cache-Control": "private, no-cache",
+    ETag: etag,
+  };
+  const kept = req.headers.get("If-None-Match")?.split(",") ?? [];
+  if (kept.some((tag) => tag.trim().replace(/^W\//, "") === etag)) return new Response(null, { status: 304, headers });
+  return new Response(stored, { headers });
 }
