@@ -20,6 +20,7 @@ import {
 import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { FileChip, FilePicker, fileRef, storedRef, uploadOriginal, type FileRef } from "./attachments";
 import { cn } from "../lib/utils";
+import { useFields } from "../lib/use-fields";
 import { Button } from "./ui/button";
 import { Field, Input, Select, Textarea } from "./ui/field";
 import { VetPicker } from "./vets";
@@ -128,9 +129,7 @@ export function EntryForm({
   onKindChange?: (kind: "vet" | "home") => void;
   onDone: () => void;
 }) {
-  const id = useId();
   const changed = useRecordsChanged(petId);
-  const [errors, setErrors] = useState<Errors>({});
   // Typed numbers are read in the units the form opened with, even if the preference changes meanwhile.
   const [units] = useState(unitsAtOpen);
   const v = entry?.vitals ?? {};
@@ -148,7 +147,7 @@ export function EntryForm({
       }
     },
   });
-  const [form, setForm] = useState({
+  const { id, form, setForm, errors, setErrors, field } = useFields({
     kind: entry?.kind ?? initialKind,
     date: entry?.date ?? appointment?.date ?? localToday(),
     vetId: String(entry?.vetId ?? appointment?.vetId ?? ""),
@@ -204,12 +203,6 @@ export function EntryForm({
     if (Object.keys(found).length === 0) save.mutate(body, { onSuccess: onDone });
   };
 
-  const field = (name: keyof typeof form, errorKey: string = name) => ({
-    id: `${id}-${name}`,
-    value: form[name],
-    invalid: !!errors[errorKey],
-    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
-  });
   const vital = (name: Vital) => ({ ...field(name, `vitals.${name}`), inputMode: "decimal" as const });
 
   const labels = unitLabel(units);

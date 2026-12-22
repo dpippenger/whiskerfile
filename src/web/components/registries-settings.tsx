@@ -3,8 +3,9 @@ import { ExternalLink, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { ChipRegistry } from "../../server/db/schema";
 import { chipRegistryInput } from "../../shared/pets";
-import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
+import { api, ApiError, issuesToErrors } from "../lib/api";
 import { useRegistries } from "../lib/queries";
+import { useFields } from "../lib/use-fields";
 import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
 import { Dialog } from "./ui/dialog";
@@ -14,12 +15,11 @@ type Editing = ChipRegistry | "new" | null;
 
 function RegistryForm({ registry, onDone }: { registry: ChipRegistry | null; onDone: () => void }) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({
+  const { id, form, errors, setErrors, field } = useFields({
     name: registry?.name ?? "",
     website: registry?.website ?? "",
     phone: registry?.phone ?? "",
   });
-  const [errors, setErrors] = useState<Errors>({});
 
   const changed = () => queryClient.invalidateQueries({ queryKey: ["chip-registries"] });
   const save = useMutation({
@@ -42,22 +42,15 @@ function RegistryForm({ registry, onDone }: { registry: ChipRegistry | null; onD
     if (Object.keys(found).length === 0) save.mutate(undefined, { onSuccess: onDone });
   };
 
-  const field = (name: keyof typeof form) => ({
-    id: `registry-${name}`,
-    value: form[name],
-    invalid: !!errors[name],
-    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
-  });
-
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
-      <Field label="Name" htmlFor="registry-name" error={errors.name}>
+      <Field label="Name" htmlFor={`${id}-name`} error={errors.name}>
         <Input {...field("name")} autoComplete="off" />
       </Field>
-      <Field label="Website" htmlFor="registry-website" error={errors.website}>
+      <Field label="Website" htmlFor={`${id}-website`} error={errors.website}>
         <Input {...field("website")} type="url" placeholder="https://" />
       </Field>
-      <Field label="Phone" htmlFor="registry-phone" error={errors.phone}>
+      <Field label="Phone" htmlFor={`${id}-phone`} error={errors.phone}>
         <Input {...field("phone")} type="tel" />
       </Field>
       {(save.error || remove.error) && !Object.keys(errors).length && (

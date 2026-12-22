@@ -3,8 +3,9 @@ import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { Analyte } from "../../server/db/schema";
 import { ANALYTE_CATEGORIES, analyteInput, CATEGORY_LABEL } from "../../shared/labs";
-import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
+import { api, ApiError, issuesToErrors } from "../lib/api";
 import { useAnalytes } from "../lib/queries";
+import { useFields } from "../lib/use-fields";
 import { DeleteButton } from "./record-forms";
 import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
@@ -13,13 +14,12 @@ import { Field, Input, Select } from "./ui/field";
 
 function AnalyteForm({ analyte, onDone }: { analyte: Analyte | null; onDone: () => void }) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({
+  const { id, form, errors, setErrors, field } = useFields({
     code: analyte?.code ?? "",
     name: analyte?.name ?? "",
     category: analyte?.category ?? "chemistry",
     defaultUnit: analyte?.defaultUnit ?? "",
   });
-  const [errors, setErrors] = useState<Errors>({});
 
   const changed = () => queryClient.invalidateQueries({ queryKey: ["analytes"] });
   const save = useMutation({
@@ -41,27 +41,21 @@ function AnalyteForm({ analyte, onDone }: { analyte: Analyte | null; onDone: () 
     setErrors(found);
     if (Object.keys(found).length === 0) save.mutate(undefined, { onSuccess: onDone });
   };
-  const field = (name: keyof typeof form) => ({
-    id: `analyte-${name}`,
-    value: form[name],
-    invalid: !!errors[name],
-    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
-  });
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Code" htmlFor="analyte-code" error={errors.code} hint="As printed on reports, e.g. CREA">
+        <Field label="Code" htmlFor={`${id}-code`} error={errors.code} hint="As printed on reports, e.g. CREA">
           <Input {...field("code")} autoComplete="off" className="font-mono uppercase" />
         </Field>
-        <Field label="Default unit" htmlFor="analyte-defaultUnit" error={errors.defaultUnit}>
+        <Field label="Default unit" htmlFor={`${id}-defaultUnit`} error={errors.defaultUnit}>
           <Input {...field("defaultUnit")} autoComplete="off" placeholder="mg/dL" />
         </Field>
       </div>
-      <Field label="Name" htmlFor="analyte-name" error={errors.name}>
+      <Field label="Name" htmlFor={`${id}-name`} error={errors.name}>
         <Input {...field("name")} autoComplete="off" />
       </Field>
-      <Field label="Category" htmlFor="analyte-category">
+      <Field label="Category" htmlFor={`${id}-category`}>
         <Select {...field("category")}>
           {ANALYTE_CATEGORIES.map((c) => (
             <option key={c} value={c}>
