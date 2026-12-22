@@ -110,15 +110,18 @@ async function backup({ sqlite, db, dataDir, backupDir }: BackupContext, now: Da
     await rename(partial, target);
     kept = { file, sizeBytes: (await stat(target)).size };
 
-    // Uploads are named by content hash and never change, so copying the ones
-    // the backup lacks is a complete incremental backup.
+    // Uploads are named by content hash and never change, so copying the ones the
+    // backup lacks is a complete incremental backup. A copy shorter than its upload
+    // was made while the upload was damaged, before it was repaired: that one is
+    // replaced. A longer one is not, since then it is the upload that is damaged.
     const uploadsDir = join(dataDir, "uploads");
     const uploadsBackup = join(backupDir, "uploads");
     const have = new Set(await listBackupDir(uploadsBackup));
     for (const name of await listDir(uploadsDir)) {
-      if (have.has(name)) continue;
+      const source = join(uploadsDir, name);
       const dest = join(uploadsBackup, name);
-      await copyFile(join(uploadsDir, name), dest + PARTIAL);
+      if (have.has(name) && (await stat(dest)).size >= (await stat(source)).size) continue;
+      await copyFile(source, dest + PARTIAL);
       await rename(dest + PARTIAL, dest);
     }
 

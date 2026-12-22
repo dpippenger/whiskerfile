@@ -95,6 +95,28 @@ test("half-written files from a cut-off run are never kept or counted", async ()
   expect(await Bun.file(join(dataDir, "uploads", "0a1b2c.partial")).text()).toBe("incoming");
 });
 
+test("an upload repaired after a backup replaces its short copy, and a damaged one never replaces a whole copy", async () => {
+  const root = await mkdtemp(join(tmpdir(), "whiskerfile-backup-"));
+  const dataDir = join(root, "data");
+  const backupDir = join(root, "backups");
+  const { sqlite, db } = openDb(dataDir);
+  const upload = join(dataDir, "uploads", "abc123");
+  const copy = () => Bun.file(join(backupDir, "uploads", "abc123")).text();
+  await mkdir(join(dataDir, "uploads"));
+  const ctx = { sqlite, db, dataDir, backupDir };
+
+  await writeFile(upload, "pho");
+  await runBackup(ctx, new Date("2026-11-18T03:00:00Z"));
+  expect(await copy()).toBe("pho");
+  await writeFile(upload, "photo");
+  expect((await runBackup(ctx, new Date("2026-11-19T03:00:00Z"))).status).toBe("ok");
+  expect(await copy()).toBe("photo");
+
+  await writeFile(upload, "");
+  expect((await runBackup(ctx, new Date("2026-11-20T03:00:00Z"))).status).toBe("ok");
+  expect(await copy()).toBe("photo");
+});
+
 test("a snapshot that fails its integrity check is discarded", async () => {
   const root = await mkdtemp(join(tmpdir(), "whiskerfile-backup-"));
   const { db } = openDb(join(root, "data"));
