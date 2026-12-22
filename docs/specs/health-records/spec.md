@@ -180,7 +180,7 @@ This spec covers the three record types, their validation and API, the Health ta
 1. THE `petAlerts()` function SHALL return as `due` every Latest_Dose with a Due_Status, overdue ones first, each group in vaccine-name order. (`src/web/lib/alerts.test.ts`)
 2. THE `petAlerts()` function SHALL return the pet's latest lab report as `lab` only when it has at least one Flagged_Result, otherwise null. (`src/web/lib/alerts.test.ts`)
 3. WHILE the pet is a Deceased_Pet, THE `petAlerts()` function SHALL return no due vaccines, no due doses, no courses, no low supplies and no lab alert. (`src/web/lib/alerts.test.ts`)
-4. THE dashboard SHALL call `petAlerts()` with Local_Today and, when there is nothing to show, render no alert block. (manual)
+4. THE dashboard SHALL call `petAlerts()` with Local_Today, read again each minute and whenever the tab is shown again, so that a dashboard left open over midnight moves on to the new day (`src/web/routes/doses.test.tsx`), and, when there is nothing to show, render no alert block (manual).
 5. THE dashboard SHALL render due vaccines as a list labelled "Vaccines due", each badge reading "{vaccine} overdue" (danger) or "{vaccine} due {date}" (warning). (manual)
 6. THE dashboard SHALL render the lab alert as "Out of range on the labs of {date}" followed by one badge per Flagged_Result showing code, value as printed, and "High" (danger) or "Low" (warning), with the analyte name as its tooltip. (manual)
 

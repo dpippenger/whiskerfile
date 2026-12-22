@@ -17,7 +17,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import type { Condition, Medication, MedicationDose, MedicationSupply, Pet, Vaccination } from "../../server/db/schema";
 import type { CalendarAppointment } from "../../shared/calendar";
-import { formatAge, formatDate, localToday } from "../../shared/dates";
+import { formatAge, formatDate } from "../../shared/dates";
 import { CHIP_LOOKUP_URL, reproductiveLabel, SEX_LABEL, SPECIES_LABEL } from "../../shared/pets";
 import { telHref } from "../../shared/vets";
 import { Page } from "../components/page";
@@ -355,7 +355,7 @@ function Records({
 export function PetProfile({ id, tab = "timeline", reportId }: { id: number; tab?: ProfileTab; reportId?: number }) {
   const query = usePet(id);
   const vets = useVets();
-  const today = localToday();
+  const today = useLocalToday();
 
   // A non-integer address ("/pets/abc") never loads, so it would render nothing.
   if (query.error || !Number.isInteger(id)) {

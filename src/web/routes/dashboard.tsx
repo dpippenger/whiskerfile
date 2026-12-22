@@ -1,7 +1,7 @@
 import { PawPrint, Plus } from "lucide-react";
 import { Link } from "wouter";
 import type { PetSummary } from "../../server/routes/pets";
-import { formatAge, formatDate, localToday } from "../../shared/dates";
+import { formatAge, formatDate } from "../../shared/dates";
 import { reproductiveLabel, SPECIES_LABEL } from "../../shared/pets";
 import { fromGrams, type Units } from "../../shared/records";
 import { Page } from "../components/page";
@@ -14,6 +14,7 @@ import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
 import { petAlerts } from "../lib/alerts";
 import { usePets } from "../lib/queries";
+import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
 
 const ADD_PET =
@@ -177,7 +178,7 @@ function PetCard({ pet, today, units }: { pet: PetSummary; today: string; units:
 
 export function Dashboard() {
   const pets = usePets();
-  const today = localToday();
+  const today = useLocalToday();
   const units = useUnits();
   // Living pets first; each group stays in name order from the API.
   const sorted = [...(pets.data ?? [])].sort((a, b) => Number(!!a.deceasedOn) - Number(!!b.deceasedOn));

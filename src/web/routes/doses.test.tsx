@@ -289,6 +289,20 @@ test("the dashboard shows how far each course is and ticks off today's doses", a
   expect(screen.doses().at(-1)).toMatchObject({ medicationId: screen.amoxicillin, date: "2026-11-26", notes: null });
 });
 
+test("midnight moves today while the dashboard stays open", async () => {
+  await openCourses("dashboard");
+  const amoxicillin = async () => text((await page.findByText("Amoxicillin")).closest("li")!);
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Mark Amoxicillin as given" }));
+  await rtl.waitFor(async () => expect(await amoxicillin()).toMatch(/Day 4 of 10.*2 of 2 given today/));
+  expect(page.queryByRole("button", { name: "Mark Amoxicillin as given" })).toBeNull();
+
+  // The next morning the app is looked at again, with nothing new recorded.
+  setSystemTime(new Date(2026, 10, 27, 7));
+  rtl.act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(await amoxicillin()).toMatch(/Day 5 of 10.*0 of 2 given today/);
+  expect(page.getByRole("button", { name: "Mark Amoxicillin as given" })).toBeTruthy();
+});
+
 test("the Health tab shows a course's progress, ticks off a dose, and sums up a finished course", async () => {
   await openCourses("health");
   const row = async (drug: string) => text((await page.findByText(drug)).closest("li")!);
