@@ -17,20 +17,12 @@ import {
   type Units,
   type Vital,
 } from "../../shared/records";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { FileChip, FilePicker, fileRef, storedRef, uploadOriginal, type FileRef } from "./attachments";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 import { Field, Input, Select, Textarea } from "./ui/field";
 import { VetPicker } from "./vets";
-
-export type Errors = Record<string, string>;
-
-export function issuesToErrors(issues: { path: PropertyKey[]; message: string }[] = []): Errors {
-  const errors: Errors = {};
-  for (const issue of issues) errors[issue.path.join(".")] ??= issue.message;
-  return errors;
-}
 
 /**
  * Adds an error for each date, time or number of `form` left half typed, or that doesn't exist

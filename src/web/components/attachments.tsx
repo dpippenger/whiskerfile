@@ -6,7 +6,7 @@ import type { LabReportWithResults } from "../../server/routes/labs";
 import type { AttachmentWithFile, PetRecords } from "../../server/routes/records";
 import { formatDate, localToday } from "../../shared/dates";
 import { attachmentInput } from "../../shared/records";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { downsizeImage } from "../lib/image";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
@@ -248,7 +248,7 @@ export function FileForm({
   const [file, setFile] = useState<FileRef | null>(attachment ? fileRef({ ...attachment, label: null }) : null);
   const [label, setLabel] = useState(attachment?.label ?? "");
   const [date, setDate] = useState(attachment?.date ?? localToday());
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Errors>({});
 
   const changed = () => queryClient.invalidateQueries({ queryKey: ["pets", petId] });
   const upload = useMutation({
@@ -275,9 +275,7 @@ export function FileForm({
     e.preventDefault();
     if (upload.isPending) return;
     const body = { fileId: file?.fileId ?? 0, label, date };
-    const found: Record<string, string> = {};
-    for (const issue of attachmentInput.safeParse(body).error?.issues ?? [])
-      found[issue.path.join(".")] ??= issue.message;
+    const found = issuesToErrors(attachmentInput.safeParse(body).error?.issues);
     if (!file) found.fileId = "Choose a file";
     if (date > localToday()) found.date ??= "Can't be in the future";
     setErrors(found);

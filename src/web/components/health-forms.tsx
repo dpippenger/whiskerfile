@@ -20,10 +20,10 @@ import {
   VACCINE_SUGGESTIONS,
 } from "../../shared/health";
 import type { DoseConflict } from "../../shared/interactions";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { ConflictList } from "./mark-given";
 import { Field, Input, Select, Textarea } from "./ui/field";
-import { addUnfinished, FormActions, issuesToErrors, useRecordsChanged, type Errors } from "./record-forms";
+import { addUnfinished, FormActions, useRecordsChanged } from "./record-forms";
 import { VetPicker } from "./vets";
 
 // A dose is only ever edited here; "Mark as given" adds one.

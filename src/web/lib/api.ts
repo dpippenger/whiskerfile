@@ -1,5 +1,15 @@
 import type { DoseConflict } from "../../shared/interactions";
 
+/** Messages for a form's invalid fields, by field name or path ("results.0.unit"). */
+export type Errors = Record<string, string>;
+
+/** What a schema found wrong, as the API reports it: the first message for each path. */
+export function issuesToErrors(issues: { path: PropertyKey[]; message: string }[] = []): Errors {
+  const errors: Errors = {};
+  for (const issue of issues) errors[issue.path.join(".")] ??= issue.message;
+  return errors;
+}
+
 /**
  * An API error; `fields` maps invalid field names to messages on a 400, and
  * `conflicts` lists the interaction rules a refused dose breaks on a 409.
@@ -8,7 +18,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly fields: Record<string, string> = {},
+    readonly fields: Errors = {},
     readonly conflicts: DoseConflict[] = [],
   ) {
     super(message);
@@ -37,7 +47,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
       error?: string;
-      fields?: Record<string, string>;
+      fields?: Errors;
       conflicts?: DoseConflict[];
     } | null;
     throw new ApiError(body?.error ?? `Request failed (${res.status})`, res.status, body?.fields, body?.conflicts);

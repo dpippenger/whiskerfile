@@ -25,7 +25,7 @@ import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Field, Input, Select, Textarea } from "../components/ui/field";
 import { VetPicker } from "../components/vets";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { downsizeImage } from "../lib/image";
 import { useAnalytes, useLabs, usePet, useRecords, useVets } from "../lib/queries";
 import {
@@ -35,7 +35,6 @@ import {
   parseLimit,
   resultsBody,
   rowErrors,
-  type Errors,
   type KeptValue,
   type Row,
 } from "../lib/lab-rows";
@@ -361,9 +360,11 @@ function LabForm({
       fileIds: files.map((f) => f.fileId),
       results: resultsBody(rows),
     };
-    const found: Errors = limitErrors(body.results);
-    for (const issue of labReportInput.safeParse(body).error?.issues ?? [])
-      found[issue.path.join(".")] ??= issue.message;
+    // A limit that isn't a number keeps its own message over the schema's.
+    const found: Errors = {
+      ...issuesToErrors(labReportInput.safeParse(body).error?.issues),
+      ...limitErrors(body.results),
+    };
     if (meta.date > localToday()) found.date ??= "Can't be in the future";
     const mapped = rowErrors(found, rows);
     setErrors(mapped);

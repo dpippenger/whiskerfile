@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { Analyte } from "../../server/db/schema";
 import { ANALYTE_CATEGORIES, analyteInput, CATEGORY_LABEL } from "../../shared/labs";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { useAnalytes } from "../lib/queries";
 import { DeleteButton } from "./record-forms";
 import { Button, EditButton } from "./ui/button";
@@ -19,7 +19,7 @@ function AnalyteForm({ analyte, onDone }: { analyte: Analyte | null; onDone: () 
     category: analyte?.category ?? "chemistry",
     defaultUnit: analyte?.defaultUnit ?? "",
   });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Errors>({});
 
   const changed = () => queryClient.invalidateQueries({ queryKey: ["analytes"] });
   const save = useMutation({
@@ -37,8 +37,7 @@ function AnalyteForm({ analyte, onDone }: { analyte: Analyte | null; onDone: () 
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const found: Record<string, string> = {};
-    for (const issue of analyteInput.safeParse(form).error?.issues ?? []) found[issue.path.join(".")] ??= issue.message;
+    const found = issuesToErrors(analyteInput.safeParse(form).error?.issues);
     setErrors(found);
     if (Object.keys(found).length === 0) save.mutate(undefined, { onSuccess: onDone });
   };

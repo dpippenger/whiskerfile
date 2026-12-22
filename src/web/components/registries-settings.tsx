@@ -3,7 +3,7 @@ import { ExternalLink, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { ChipRegistry } from "../../server/db/schema";
 import { chipRegistryInput } from "../../shared/pets";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { useRegistries } from "../lib/queries";
 import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
@@ -19,7 +19,7 @@ function RegistryForm({ registry, onDone }: { registry: ChipRegistry | null; onD
     website: registry?.website ?? "",
     phone: registry?.phone ?? "",
   });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Errors>({});
 
   const changed = () => queryClient.invalidateQueries({ queryKey: ["chip-registries"] });
   const save = useMutation({
@@ -37,11 +37,9 @@ function RegistryForm({ registry, onDone }: { registry: ChipRegistry | null; onD
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const result = chipRegistryInput.safeParse(form);
-    const found: Record<string, string> = {};
-    for (const issue of result.error?.issues ?? []) found[issue.path.join(".")] ??= issue.message;
+    const found = issuesToErrors(chipRegistryInput.safeParse(form).error?.issues);
     setErrors(found);
-    if (result.success) save.mutate(undefined, { onSuccess: onDone });
+    if (Object.keys(found).length === 0) save.mutate(undefined, { onSuccess: onDone });
   };
 
   const field = (name: keyof typeof form) => ({
