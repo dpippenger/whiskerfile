@@ -19,10 +19,11 @@ import { Badge } from "./ui/badge";
 import { VetLink } from "./vets";
 import { Card } from "./ui/card";
 
+/** The record an edit button opens, as the pet page's dialog takes it. */
 export type Editing =
-  | { type: "entry"; entry: EntryWithVitals }
-  | { type: "weight"; measurement: MeasurementWithAuthor }
-  | { type: "file"; attachment: AttachmentWithFile }
+  | { mode: "entry"; kind: EntryWithVitals["kind"]; entry: EntryWithVitals }
+  | { mode: "weight"; measurement: MeasurementWithAuthor }
+  | { mode: "file"; attachment: AttachmentWithFile }
   | HealthEditing;
 
 function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
@@ -172,7 +173,11 @@ function itemRow(
     case "entry":
       return [
         `e${item.entry.id}`,
-        <EntryCard entry={item.entry} units={units} onEdit={() => onEdit({ type: "entry", entry: item.entry })} />,
+        <EntryCard
+          entry={item.entry}
+          units={units}
+          onEdit={() => onEdit({ mode: "entry", kind: item.entry.kind, entry: item.entry })}
+        />,
       ];
     case "measurement":
       return [
@@ -180,13 +185,13 @@ function itemRow(
         <MeasurementRow
           measurement={item.measurement}
           units={units}
-          onEdit={() => onEdit({ type: "weight", measurement: item.measurement })}
+          onEdit={() => onEdit({ mode: "weight", measurement: item.measurement })}
         />,
       ];
     case "file":
       return [
         `f${item.attachment.id}`,
-        <FileRow attachment={item.attachment} onEdit={() => onEdit({ type: "file", attachment: item.attachment })} />,
+        <FileRow attachment={item.attachment} onEdit={() => onEdit({ mode: "file", attachment: item.attachment })} />,
       ];
     case "lab":
       return [`l${item.report.id}`, <LabReportRow report={item.report} />];
@@ -205,7 +210,7 @@ function itemRow(
           }
           author={v.author}
           label={`Edit ${v.vaccine} of ${formatDate(v.dateGiven)}`}
-          onEdit={() => onEdit({ type: "vaccination", record: v })}
+          onEdit={() => onEdit({ mode: "vaccination", record: v })}
         />,
       ];
     }
@@ -224,7 +229,7 @@ function itemRow(
           detail={medicationDates(m, localToday(), deceasedOn)}
           author={m.author}
           label={`Edit ${m.drug}`}
-          onEdit={() => onEdit({ type: "medication", record: m })}
+          onEdit={() => onEdit({ mode: "medication", record: m })}
         />,
       ];
     }
@@ -243,7 +248,7 @@ function itemRow(
           detail={`${formatDate(c.date)}${c.resolvedOn ? `, resolved ${formatDate(c.resolvedOn)}` : ""}`}
           author={c.author}
           label={`Edit ${c.title}`}
-          onEdit={() => onEdit({ type: "condition", record: c })}
+          onEdit={() => onEdit({ mode: "condition", record: c })}
         />,
       ];
     }

@@ -26,12 +26,12 @@ import { SupplyBadge } from "./supply-badge";
 import { VetLink } from "./vets";
 
 export type HealthEditing =
-  | { type: "vaccination"; record: Vaccination }
-  | { type: "medication"; record: Medication }
-  | { type: "dose"; record: MedicationDose }
+  | { mode: "vaccination"; record: Vaccination }
+  | { mode: "medication"; record: Medication }
+  | { mode: "dose"; record: MedicationDose }
   /** A new refill or count for the medication, or one of its entries to correct. */
-  | { type: "supply"; medication: Medication; record?: MedicationSupply }
-  | { type: "condition"; record: Condition };
+  | { mode: "supply"; medication: Medication; record?: MedicationSupply }
+  | { mode: "condition"; record: Condition };
 
 function DueBadge({ status, dueDate }: { status: DueStatus | null; dueDate: string | null }) {
   if (status === "overdue") return <Badge tone="danger">Overdue since {formatDate(dueDate!)}</Badge>;
@@ -112,7 +112,7 @@ function DoseLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthE
             </div>
             <button
               type="button"
-              onClick={() => onEdit({ type: "dose", record: dose })}
+              onClick={() => onEdit({ mode: "dose", record: dose })}
               aria-label={`Edit ${course.drug} dose of ${formatDate(dose.date)}`}
               className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
             >
@@ -142,7 +142,7 @@ function SupplyLog({ course, onEdit }: { course: Course; onEdit: (editing: Healt
             </p>
             <button
               type="button"
-              onClick={() => onEdit({ type: "supply", medication: course, record: supply })}
+              onClick={() => onEdit({ mode: "supply", medication: course, record: supply })}
               aria-label={`Edit ${course.drug} ${supply.kind} of ${formatDate(supply.date)}`}
               className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
             >
@@ -201,7 +201,7 @@ export function HealthTab({
           <Row
             key={dose.id}
             label={`${dose.vaccine} of ${formatDate(dose.dateGiven)}`}
-            onEdit={() => onEdit({ type: "vaccination", record: dose })}
+            onEdit={() => onEdit({ mode: "vaccination", record: dose })}
           >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-medium">{dose.vaccine}</span>
@@ -223,7 +223,7 @@ export function HealthTab({
                 key={v.id}
                 muted
                 label={`${v.vaccine} of ${formatDate(v.dateGiven)}`}
-                onEdit={() => onEdit({ type: "vaccination", record: v })}
+                onEdit={() => onEdit({ mode: "vaccination", record: v })}
               >
                 <p className="text-xs">
                   Earlier dose · {formatDate(v.dateGiven)}
@@ -261,7 +261,7 @@ export function HealthTab({
             const supply = supplyStatus(m, counted ?? null, today, deceasedOn);
             const supplyTracked = m.amountPerDose != null;
             return (
-              <Row key={m.id} label={m.drug} onEdit={() => onEdit({ type: "medication", record: m })}>
+              <Row key={m.id} label={m.drug} onEdit={() => onEdit({ mode: "medication", record: m })}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium">{m.drug}</span>
                   {stateOf(m) === "upcoming" && <Badge tone="info">Starts {formatDate(m.startDate)}</Badge>}
@@ -317,7 +317,7 @@ export function HealthTab({
                     {supplyTracked && (
                       <Button
                         aria-label={`Update ${m.drug} supply`}
-                        onClick={() => onEdit({ type: "supply", medication: m })}
+                        onClick={() => onEdit({ mode: "supply", medication: m })}
                       >
                         <PackagePlus className="size-4" aria-hidden />
                         Update supply
@@ -334,7 +334,7 @@ export function HealthTab({
 
         <Section title="Conditions" empty="None recorded.">
           {active.map((c) => (
-            <Row key={c.id} label={c.title} onEdit={() => onEdit({ type: "condition", record: c })}>
+            <Row key={c.id} label={c.title} onEdit={() => onEdit({ mode: "condition", record: c })}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium">{c.title}</span>
                 <Badge>{CONDITION_KIND_LABEL[c.kind]}</Badge>
@@ -359,7 +359,7 @@ export function HealthTab({
                     deceasedOn,
                   );
                 return (
-                  <Row key={`m${m.id}`} muted label={m.drug} onEdit={() => onEdit({ type: "medication", record: m })}>
+                  <Row key={`m${m.id}`} muted label={m.drug} onEdit={() => onEdit({ mode: "medication", record: m })}>
                     <p className="text-sm">
                       {m.drug}
                       {m.dose && ` · ${m.dose}`}
@@ -375,7 +375,7 @@ export function HealthTab({
                 );
               }),
               ...resolved.map((c) => (
-                <Row key={`c${c.id}`} muted label={c.title} onEdit={() => onEdit({ type: "condition", record: c })}>
+                <Row key={`c${c.id}`} muted label={c.title} onEdit={() => onEdit({ mode: "condition", record: c })}>
                   <p className="text-sm">{c.title}</p>
                   <p className="text-xs">
                     {CONDITION_KIND_LABEL[c.kind]} · {formatDate(c.date)}

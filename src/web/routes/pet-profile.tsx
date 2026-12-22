@@ -11,11 +11,13 @@ import {
   Scale,
   Stethoscope,
   Syringe,
+  type LucideIcon,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import type { Condition, Medication, MedicationDose, MedicationSupply, Pet, Vaccination } from "../../server/db/schema";
+import type { AttachmentWithFile, EntryWithVitals, MeasurementWithAuthor } from "../../server/routes/records";
 import type { CalendarAppointment } from "../../shared/calendar";
 import { formatAge, formatDate } from "../../shared/dates";
 import { CHIP_LOOKUP_URL, reproductiveLabel, SEX_LABEL, SPECIES_LABEL } from "../../shared/pets";
@@ -30,7 +32,7 @@ import { ReportButton } from "../components/report-dialog";
 import { LabReportView, LabsTab } from "../components/labs";
 import { TrendsTab } from "../components/trends-tab";
 import { EntryForm, WeightForm } from "../components/record-forms";
-import { Timeline, type Editing } from "../components/timeline";
+import { Timeline } from "../components/timeline";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
@@ -106,13 +108,13 @@ type DialogState =
   | {
       mode: "entry";
       kind: "vet" | "home";
-      entry?: Extract<Editing, { type: "entry" }>["entry"];
+      entry?: EntryWithVitals;
       /** The appointment a new visit is being recorded from. */
       appointment?: CalendarAppointment;
     }
   | { mode: "appointment"; appointment?: CalendarAppointment }
-  | { mode: "weight"; measurement?: Extract<Editing, { type: "weight" }>["measurement"] }
-  | { mode: "file"; attachment?: Extract<Editing, { type: "file" }>["attachment"] }
+  | { mode: "weight"; measurement?: MeasurementWithAuthor }
+  | { mode: "file"; attachment?: AttachmentWithFile }
   | { mode: "vaccination"; record?: Vaccination }
   | { mode: "medication"; record?: Medication }
   | { mode: "dose"; record: MedicationDose }
@@ -120,29 +122,33 @@ type DialogState =
   | { mode: "condition"; record?: Condition }
   | null;
 
-const CHOICES = [
+/** What "Add record" offers and the form each opens; lab results have a page of their own. */
+const CHOICES: { dialog: DialogState; label: string; hint: string; icon: LucideIcon }[] = [
   {
-    mode: "entry",
-    kind: "vet",
+    dialog: { mode: "entry", kind: "vet" },
     label: "Vet visit",
     hint: "Findings, vitals and notes from the clinic",
     icon: Stethoscope,
   },
-  { mode: "entry", kind: "home", label: "Home exam", hint: "Your own check at home", icon: House },
-  { mode: "appointment", kind: "vet", label: "Appointment", hint: "A visit that is booked", icon: CalendarClock },
-  { mode: "weight", kind: "vet", label: "Weight", hint: "A quick weigh-in", icon: Scale },
+  { dialog: { mode: "entry", kind: "home" }, label: "Home exam", hint: "Your own check at home", icon: House },
+  { dialog: { mode: "appointment" }, label: "Appointment", hint: "A visit that is booked", icon: CalendarClock },
+  { dialog: { mode: "weight" }, label: "Weight", hint: "A quick weigh-in", icon: Scale },
+  { dialog: null, label: "Lab results", hint: "Blood work or urinalysis from a report", icon: FlaskConical },
   {
-    mode: "labs",
-    kind: "vet",
-    label: "Lab results",
-    hint: "Blood work or urinalysis from a report",
-    icon: FlaskConical,
+    dialog: { mode: "vaccination" },
+    label: "Vaccination",
+    hint: "A dose and when the next is due",
+    icon: Syringe,
   },
-  { mode: "vaccination", kind: "vet", label: "Vaccination", hint: "A dose and when the next is due", icon: Syringe },
-  { mode: "medication", kind: "vet", label: "Medication", hint: "A drug, its dose and how often", icon: Pill },
-  { mode: "condition", kind: "vet", label: "Condition", hint: "A diagnosis, allergy or procedure", icon: HeartPulse },
-  { mode: "file", kind: "vet", label: "File", hint: "A document on its own, such as adoption papers", icon: FileText },
-] as const;
+  { dialog: { mode: "medication" }, label: "Medication", hint: "A drug, its dose and how often", icon: Pill },
+  { dialog: { mode: "condition" }, label: "Condition", hint: "A diagnosis, allergy or procedure", icon: HeartPulse },
+  {
+    dialog: { mode: "file" },
+    label: "File",
+    hint: "A document on its own, such as adoption papers",
+    icon: FileText,
+  },
+];
 
 function dialogTitle(state: Exclude<DialogState, null>): string {
   if (state.mode === "choose") return "Add record";
@@ -159,21 +165,8 @@ function dialogTitle(state: Exclude<DialogState, null>): string {
 }
 
 /** The record tabs and the add/edit dialog for one pet. */
-function Records({
-  petId,
-  name,
-  color,
-  tab,
-  reportId,
-  deceasedOn,
-}: {
-  petId: number;
-  name: string;
-  color: string;
-  tab: ProfileTab;
-  reportId?: number;
-  deceasedOn: string | null;
-}) {
+function Records({ pet, tab, reportId }: { pet: Pet; tab: ProfileTab; reportId?: number }) {
+  const petId = pet.id;
   const records = useRecords(petId);
   const health = useHealth(petId);
   const labs = useLabs(petId);
@@ -188,19 +181,6 @@ function Records({
     setDialog(null);
     void queryClient.invalidateQueries({ queryKey: ["calendar"] });
   };
-
-  const edit = (editing: Editing) =>
-    setDialog(
-      editing.type === "entry"
-        ? { mode: "entry", kind: editing.entry.kind, entry: editing.entry }
-        : editing.type === "weight"
-          ? { mode: "weight", measurement: editing.measurement }
-          : editing.type === "file"
-            ? { mode: "file", attachment: editing.attachment }
-            : editing.type === "supply"
-              ? { mode: "supply", medication: editing.medication, record: editing.record }
-              : ({ mode: editing.type, record: editing.record } as DialogState),
-    );
 
   const error = records.error ?? weights.error ?? labs.error ?? health.error;
   const report = reportId ? labs.data?.find((r) => r.id === reportId) : undefined;
@@ -234,7 +214,7 @@ function Records({
       {tab === "timeline" && (
         <PetAppointments
           petId={petId}
-          deceasedOn={deceasedOn}
+          deceasedOn={pet.deceasedOn}
           today={today}
           onOpen={(appointment) => setDialog({ mode: "appointment", appointment })}
         />
@@ -245,19 +225,19 @@ function Records({
           labs={labs.data}
           health={health.data}
           units={units}
-          deceasedOn={deceasedOn}
-          onEdit={edit}
+          deceasedOn={pet.deceasedOn}
+          onEdit={setDialog}
         />
       )}
       {records.data && weights.data && tab === "weight" && (
-        <WeightTab weights={weights.data} records={records.data} units={units} color={color} />
+        <WeightTab weights={weights.data} records={records.data} units={units} color={pet.chartColor} />
       )}
       {labs.data && tab === "labs" && !reportId && <LabsTab petId={petId} reports={labs.data} />}
       {health.data && tab === "health" && (
-        <HealthTab petId={petId} health={health.data} deceasedOn={deceasedOn} onEdit={edit} />
+        <HealthTab petId={petId} health={health.data} deceasedOn={pet.deceasedOn} onEdit={setDialog} />
       )}
       {labs.data && weights.data && tab === "trends" && (
-        <TrendsTab reports={labs.data} weights={weights.data} units={units} color={color} />
+        <TrendsTab reports={labs.data} weights={weights.data} units={units} color={pet.chartColor} />
       )}
       {labs.data &&
         records.data &&
@@ -277,7 +257,7 @@ function Records({
         <FilesTab
           records={records.data}
           labs={labs.data ?? []}
-          onEdit={(attachment) => edit({ type: "file", attachment })}
+          onEdit={(attachment) => setDialog({ mode: "file", attachment })}
         />
       )}
 
@@ -289,15 +269,11 @@ function Records({
       >
         {dialog?.mode === "choose" && (
           <div className="grid gap-2 sm:grid-cols-2">
-            {CHOICES.map(({ mode, kind, label, hint, icon: Icon }) => (
+            {CHOICES.map(({ dialog: choice, label, hint, icon: Icon }) => (
               <button
                 key={label}
                 type="button"
-                onClick={() =>
-                  mode === "labs"
-                    ? navigate(`/pets/${petId}/labs/new`)
-                    : setDialog(mode === "entry" ? { mode, kind } : { mode })
-                }
+                onClick={() => (choice ? setDialog(choice) : navigate(`/pets/${petId}/labs/new`))}
                 className="flex min-h-16 items-center gap-4 rounded-xl border border-border bg-card px-4 text-left transition hover:border-border-strong hover:bg-card-hover"
               >
                 <Icon className="size-5 shrink-0 text-primary" aria-hidden />
@@ -323,7 +299,7 @@ function Records({
         )}
         {dialog?.mode === "appointment" && (
           <AppointmentForm
-            pets={[{ id: petId, name, chartColor: color, deceasedOn }]}
+            pets={[pet]}
             appointment={dialog.appointment}
             today={today}
             onDone={close}
@@ -447,14 +423,7 @@ export function PetProfile({ id, tab = "timeline", reportId }: { id: number; tab
               <p className="whitespace-pre-wrap">{pet.notes}</p>
             </Card>
           )}
-          <Records
-            petId={pet.id}
-            name={pet.name}
-            color={pet.chartColor}
-            tab={tab}
-            reportId={reportId}
-            deceasedOn={pet.deceasedOn}
-          />
+          <Records pet={pet} tab={tab} reportId={reportId} />
         </div>
       </div>
     </Page>
