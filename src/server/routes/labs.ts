@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, max } from "drizzle-orm";
+import { asc, desc, eq, inArray, isNotNull, max } from "drizzle-orm";
 import type { z } from "zod";
 import { analyteInput, labReportInput, parseLabValue } from "../../shared/labs";
 import type { Db } from "../db";
@@ -6,7 +6,6 @@ import {
   analytes,
   attachments,
   entries,
-  files,
   labReports,
   labResults,
   users,
@@ -16,7 +15,13 @@ import {
 } from "../db/schema";
 import { deleteById, error, idParam, parseJson, petParam, type AppContext, type Authed } from "../http";
 import { unknownVet } from "./vets";
-import { alreadyAttached, unknownFileError, unknownFiles, type AttachmentWithFile } from "./records";
+import {
+  attachmentsWithFiles,
+  syncAttachments,
+  unknownFileError,
+  unknownFiles,
+  type AttachmentWithFile,
+} from "./records";
 
 export type LabResultRow = LabResult & Pick<Analyte, "code" | "name" | "category" | "sortOrder">;
 export type LabReportWithResults = LabReport & {
@@ -109,19 +114,8 @@ function saveReport(db: Db, petId: number, userId: number, input: Input, existin
           .run();
     }
 
-    tx.update(attachments).set({ date: report.date }).where(eq(attachments.labReportId, report.id)).run();
-    if (fileIds) {
-      const keep = new Set(fileIds);
-      const attached = tx.select().from(attachments).where(eq(attachments.labReportId, report.id)).all();
-      for (const a of attached) if (!keep.has(a.fileId)) tx.delete(attachments).where(eq(attachments.id, a.id)).run();
-      const have = new Set(attached.map((a) => a.fileId));
-      for (const fileId of keep) {
-        if (have.has(fileId) || alreadyAttached(tx, fileId, eq(attachments.labReportId, report.id))) continue;
-        tx.insert(attachments)
-          .values({ petId, labReportId: report.id, fileId, date: report.date, createdBy: userId, createdAt: now })
-          .run();
-      }
-    }
+    const added = { petId, date: report.date, createdBy: userId, createdAt: now };
+    syncAttachments(tx, { labReportId: report.id }, added, fileIds);
     return report;
   });
 }
@@ -149,32 +143,14 @@ export function petLabReports(db: Db, petId: number): LabReportWithResults[] {
     .where(eq(labReports.petId, petId))
     .orderBy(asc(analytes.sortOrder), asc(analytes.id))
     .all();
-  const docs = db
-    .select({
-      a: attachments,
-      author: users.name,
-      file: {
-        mime: files.mime,
-        sizeBytes: files.sizeBytes,
-        originalName: files.originalName,
-        previewId: files.previewId,
-      },
-    })
-    .from(attachments)
-    .innerJoin(users, eq(users.id, attachments.createdBy))
-    .innerJoin(files, eq(files.id, attachments.fileId))
-    .where(and(eq(attachments.petId, petId), isNotNull(attachments.labReportId)))
-    .orderBy(asc(attachments.id))
-    .all();
+  const docs = attachmentsWithFiles(db, petId, isNotNull(attachments.labReportId), asc(attachments.id));
   return rows.map(({ report, author }) => ({
     ...report,
     author,
     results: results
       .filter((r) => r.result.reportId === report.id)
       .map(({ result, ...analyte }) => ({ ...result, ...analyte })),
-    attachments: docs
-      .filter((d) => d.a.labReportId === report.id)
-      .map(({ a, author, file }) => ({ ...a, author, file })),
+    attachments: docs.filter((d) => d.labReportId === report.id),
   }));
 }
 

@@ -54,7 +54,7 @@ export function unknownFiles(db: Db, ids: number[]): number[] {
  * Whether a record already carries this document under another row: the same
  * bytes and name, uploaded again after the first upload was attached.
  */
-export function alreadyAttached(db: Pick<Db, "select">, fileId: number, record: SQL): boolean {
+function alreadyAttached(db: Pick<Db, "select">, fileId: number, record: SQL): boolean {
   const twin = alias(files, "twin");
   return !!db
     .select({ id: attachments.id })
@@ -63,6 +63,60 @@ export function alreadyAttached(db: Pick<Db, "select">, fileId: number, record: 
     .innerJoin(twin, and(eq(twin.sha256, files.sha256), eq(twin.originalName, files.originalName)))
     .where(and(record, eq(twin.id, fileId)))
     .get();
+}
+
+/**
+ * Makes a visit's or lab report's attachments the given files, in the
+ * caller's transaction. All of them take the record's date; omitting
+ * `fileIds` changes nothing else.
+ */
+export function syncAttachments(
+  tx: Pick<Db, "select" | "insert" | "update" | "delete">,
+  owner: { entryId: number } | { labReportId: number },
+  added: Pick<Attachment, "petId" | "date" | "createdBy" | "createdAt">,
+  fileIds: number[] | undefined,
+) {
+  const record =
+    "entryId" in owner ? eq(attachments.entryId, owner.entryId) : eq(attachments.labReportId, owner.labReportId);
+  tx.update(attachments).set({ date: added.date }).where(record).run();
+  if (!fileIds) return;
+  const wanted = new Set(fileIds);
+  const attached = tx.select().from(attachments).where(record).all();
+  for (const a of attached) if (!wanted.has(a.fileId)) tx.delete(attachments).where(eq(attachments.id, a.id)).run();
+  const have = new Set(attached.map((a) => a.fileId));
+  for (const fileId of wanted) {
+    if (have.has(fileId) || alreadyAttached(tx, fileId, record)) continue;
+    tx.insert(attachments)
+      .values({ ...added, ...owner, fileId })
+      .run();
+  }
+}
+
+/** A pet's attachments, or those that match `where`, with their files and who added each. */
+export function attachmentsWithFiles(
+  db: Db,
+  petId: number,
+  where: SQL | undefined,
+  ...order: SQL[]
+): AttachmentWithFile[] {
+  return db
+    .select({
+      a: attachments,
+      author: users.name,
+      file: {
+        mime: files.mime,
+        sizeBytes: files.sizeBytes,
+        originalName: files.originalName,
+        previewId: files.previewId,
+      },
+    })
+    .from(attachments)
+    .innerJoin(users, eq(users.id, attachments.createdBy))
+    .innerJoin(files, eq(files.id, attachments.fileId))
+    .where(and(eq(attachments.petId, petId), where))
+    .orderBy(...order)
+    .all()
+    .map(({ a, author, file }) => ({ ...a, author, file }));
 }
 
 export const unknownFileError = (field: "fileId" | "fileIds") =>
@@ -140,26 +194,8 @@ function saveEntry(
       }
     }
 
-    tx.update(attachments).set({ date: entry.date }).where(eq(attachments.entryId, entry.id)).run();
-    if (fileIds) {
-      const wanted = new Set(fileIds);
-      const attached = tx.select().from(attachments).where(eq(attachments.entryId, entry.id)).all();
-      for (const a of attached) if (!wanted.has(a.fileId)) tx.delete(attachments).where(eq(attachments.id, a.id)).run();
-      const have = new Set(attached.map((a) => a.fileId));
-      for (const fileId of wanted) {
-        if (have.has(fileId) || alreadyAttached(tx, fileId, eq(attachments.entryId, entry.id))) continue;
-        tx.insert(attachments)
-          .values({
-            petId: entry.petId,
-            entryId: entry.id,
-            fileId,
-            date: entry.date,
-            createdBy: userId,
-            createdAt: now,
-          })
-          .run();
-      }
-    }
+    const added = { petId: entry.petId, date: entry.date, createdBy: userId, createdAt: now };
+    syncAttachments(tx, { entryId: entry.id }, added, fileIds);
     return entry;
   });
 }
@@ -183,24 +219,7 @@ export function recordRoutes({ db }: AppContext, authed: Authed) {
       .orderBy(desc(measurements.date), desc(measurements.id))
       .all();
 
-    const filed: AttachmentWithFile[] = db
-      .select({
-        a: attachments,
-        author: authorName,
-        file: {
-          mime: files.mime,
-          sizeBytes: files.sizeBytes,
-          originalName: files.originalName,
-          previewId: files.previewId,
-        },
-      })
-      .from(attachments)
-      .innerJoin(users, eq(users.id, attachments.createdBy))
-      .innerJoin(files, eq(files.id, attachments.fileId))
-      .where(eq(attachments.petId, petId))
-      .orderBy(desc(attachments.date), desc(attachments.id))
-      .all()
-      .map(({ a, author, file }) => ({ ...a, author, file }));
+    const filed = attachmentsWithFiles(db, petId, undefined, desc(attachments.date), desc(attachments.id));
 
     const vitalsByEntry = new Map<number, Partial<Record<Vital, number>>>();
     for (const { m } of readings) {
