@@ -5,7 +5,7 @@ import { appointmentInput, type CalendarAppointment, type CalendarPet } from "..
 import { formatDate, formatTime } from "../../shared/dates";
 import { api, ApiError } from "../lib/api";
 import { useCalendar } from "../lib/queries";
-import { FormActions, issuesToErrors, type Errors } from "./record-forms";
+import { addUnfinished, FormActions, issuesToErrors, type Errors } from "./record-forms";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -64,18 +64,20 @@ export function AppointmentForm({
   });
 
   /** The form as the schema reads it, or nothing (with each failing field marked) when it is invalid. */
-  const valid = () => {
+  const valid = (element: HTMLFormElement | null) => {
     const result = appointmentInput.safeParse(body());
-    setErrors(issuesToErrors(result.error?.issues));
-    return result.data;
+    const found = issuesToErrors(result.error?.issues);
+    addUnfinished(found, element, id);
+    setErrors(found);
+    return Object.keys(found).length === 0 ? result.data : undefined;
   };
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (valid()) save.mutate();
+    if (valid(e.currentTarget)) save.mutate();
   };
   // The visit is filled in from the form as it stands, not as last saved.
-  const recordVisit = (booked: CalendarAppointment) => {
-    const typed = valid();
+  const recordVisit = (booked: CalendarAppointment, element: HTMLFormElement | null) => {
+    const typed = valid(element);
     if (typed) onRecordVisit({ ...booked, ...typed });
   };
   const field = (name: keyof typeof form) => ({
@@ -90,7 +92,7 @@ export function AppointmentForm({
       {appointment && form.date <= today && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background-secondary px-3 py-2">
           <p className="text-foreground-secondary">Has this visit happened?</p>
-          <Button onClick={() => recordVisit(appointment)}>
+          <Button onClick={(e) => recordVisit(appointment, e.currentTarget.form)}>
             <Stethoscope className="size-4" aria-hidden />
             Record the visit
           </Button>

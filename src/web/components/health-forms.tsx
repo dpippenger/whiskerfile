@@ -23,7 +23,7 @@ import type { DoseConflict } from "../../shared/interactions";
 import { api, ApiError } from "../lib/api";
 import { ConflictList } from "./mark-given";
 import { Field, Input, Select, Textarea } from "./ui/field";
-import { FormActions, issuesToErrors, type Errors } from "./record-forms";
+import { addUnfinished, FormActions, issuesToErrors, type Errors } from "./record-forms";
 import { VetPicker } from "./vets";
 
 // A dose is only ever edited here; "Mark as given" adds one.
@@ -78,10 +78,11 @@ function useHealthForm<F extends Record<string, string>>(
     onSuccess: done,
   });
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const found = issuesToErrors(schema.safeParse(toBody(form)).error?.issues);
     for (const name of pastOnly) if (form[name] && form[name]! > localToday()) found[name] ??= "Can't be in the future";
+    addUnfinished(found, e.currentTarget, id);
     setErrors(found);
     if (Object.keys(found).length === 0) save.mutate({ body: toBody(form), override: conflicts.length > 0 });
   };
@@ -296,13 +297,13 @@ export function MedicationForm({
         <Field
           label="Course length"
           htmlFor={`${id}-length`}
-          error={badLength === null ? undefined : `Use a whole number of days from 1 to ${MAX_COURSE_DAYS}`}
+          error={badLength === null ? errors.length : `Use a whole number of days from 1 to ${MAX_COURSE_DAYS}`}
           hint="In days, counting the first. Sets the stop date."
         >
           <Input
             id={`${id}-length`}
             value={length}
-            invalid={badLength !== null}
+            invalid={badLength !== null || !!errors.length}
             onChange={(e) => setLength(e.target.value)}
             type="number"
             inputMode="numeric"

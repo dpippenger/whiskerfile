@@ -32,6 +32,20 @@ export function issuesToErrors(issues: { path: PropertyKey[]; message: string }[
   return errors;
 }
 
+/**
+ * Adds an error for each date, time or number of `form` left half typed, or that doesn't exist
+ * (Feb 30). The browser gives such an input an empty value, so without this an optional field would
+ * be saved as if it had been left empty. An input's id is `id`, a dash and its field's name; an error
+ * the field already has stays.
+ */
+export function addUnfinished(errors: Errors, form: HTMLFormElement | null, id: string) {
+  for (const input of form?.elements ?? []) {
+    if (input instanceof HTMLInputElement && input.validity.badInput) {
+      errors[input.id.replace(`${id}-`, "")] ??= `Finish or clear this ${input.type}`;
+    }
+  }
+}
+
 /** Refreshes everything that shows a pet's records after a change. */
 function useRecordsChanged(petId: number) {
   const queryClient = useQueryClient();

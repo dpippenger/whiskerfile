@@ -17,6 +17,7 @@ import {
 } from "../../shared/pets";
 import { Page } from "../components/page";
 import { PetPhoto } from "../components/pet-photo";
+import { addUnfinished } from "../components/record-forms";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog } from "../components/ui/dialog";
@@ -225,7 +226,7 @@ function PetForm({ pet }: { pet?: Pet }) {
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (upload.isPending) return;
     const body = {
@@ -239,6 +240,7 @@ function PetForm({ pet }: { pet?: Pet }) {
     for (const issue of result.error?.issues ?? []) found[issue.path.join(".")] ??= issue.message;
     if (form.dob && form.dob > today) found.dob ??= "Can't be in the future";
     if (form.deceasedOn && form.deceasedOn > today) found.deceasedOn ??= "Can't be in the future";
+    addUnfinished(found, e.currentTarget, id);
     setErrors(found);
     if (Object.keys(found).length === 0) save.mutate(body);
   };

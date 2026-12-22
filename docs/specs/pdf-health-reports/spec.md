@@ -173,6 +173,7 @@ Integration points owned by other specs: pet profiles (pet fields, photo and its
 4. WHILE the request is pending, THE Report_Dialog SHALL label the submit button "Preparing…", disable Cancel and submit, and ignore backdrop clicks; closing with the header close button or Escape cancels the request, so no download finishes behind a closed dialog. (manual)
 5. IF the request fails, THE Report_Dialog SHALL highlight the From or To field the server names and say "Check the highlighted fields."; when the server names neither (such as `today` or `weightUnit` from an old client), or on any other failure, it SHALL show the server's error message (such as the 503 message); reopening the dialog SHALL clear the error. (manual)
 6. THE Report_Dialog SHALL fill the screen on phone widths, stack its date inputs and buttons there, and set them side by side from the `sm` breakpoint. (manual)
+7. IF From or To is half typed or doesn't exist, THEN THE Report_Dialog SHALL mark it "Finish or clear this date" and request nothing, rather than report on every record. (`src/web/routes/forms.test.tsx`)
 
 ## Diagrams
 
