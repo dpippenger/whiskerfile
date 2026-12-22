@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { Analyte } from "../../server/db/schema";
 import { ANALYTE_CATEGORIES, analyteInput, CATEGORY_LABEL } from "../../shared/labs";
 import { api, ApiError } from "../lib/api";
 import { useAnalytes } from "../lib/queries";
 import { DeleteButton } from "./record-forms";
-import { Button } from "./ui/button";
+import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
 import { Dialog } from "./ui/dialog";
 import { Field, Input, Select } from "./ui/field";
@@ -124,14 +124,7 @@ export function CatalogSettings() {
                   <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">{a.code}</span>
                   <span className="min-w-0 flex-1 truncate">{a.name}</span>
                   <span className="hidden text-xs text-muted-foreground sm:inline">{a.defaultUnit}</span>
-                  <button
-                    type="button"
-                    onClick={() => setEditing(a)}
-                    aria-label={`Edit ${a.name}`}
-                    className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
-                  >
-                    <Pencil className="size-4" aria-hidden />
-                  </button>
+                  <EditButton label={`Edit ${a.name}`} onClick={() => setEditing(a)} />
                 </li>
               ))}
             </ul>

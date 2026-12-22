@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Pencil, Plus } from "lucide-react";
+import { ExternalLink, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { ChipRegistry } from "../../server/db/schema";
 import { chipRegistryInput } from "../../shared/pets";
 import { api, ApiError } from "../lib/api";
 import { useRegistries } from "../lib/queries";
-import { Button } from "./ui/button";
+import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
 import { Dialog } from "./ui/dialog";
 import { Field, Input } from "./ui/field";
@@ -133,14 +133,7 @@ export function RegistriesSettings() {
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setEditing(registry)}
-              aria-label={`Edit ${registry.name}`}
-              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
-            >
-              <Pencil className="size-4" aria-hidden />
-            </button>
+            <EditButton label={`Edit ${registry.name}`} onClick={() => setEditing(registry)} />
           </li>
         ))}
       </ul>

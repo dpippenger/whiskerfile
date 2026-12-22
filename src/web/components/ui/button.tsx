@@ -1,3 +1,4 @@
+import { Pencil } from "lucide-react";
 import type { ButtonHTMLAttributes } from "react";
 import { cn } from "../../lib/utils";
 
@@ -20,5 +21,27 @@ export function Button({ variant = "secondary", className, ...props }: Props) {
       )}
       {...props}
     />
+  );
+}
+
+/** A pencil that opens a record for editing; `label` names the record for screen readers. */
+export function EditButton({
+  label,
+  onClick,
+  iconClassName = "size-4",
+}: {
+  label: string;
+  onClick: () => void;
+  iconClassName?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
+    >
+      <Pencil className={iconClassName} aria-hidden />
+    </button>
   );
 }

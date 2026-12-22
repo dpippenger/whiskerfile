@@ -1,4 +1,4 @@
-import { FileText, HeartPulse, House, Pencil, Pill, Scale, Stethoscope, Syringe } from "lucide-react";
+import { FileText, HeartPulse, House, Pill, Scale, Stethoscope, Syringe } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PetHealth } from "../../server/routes/health";
 import type { LabReportWithResults } from "../../server/routes/labs";
@@ -16,6 +16,7 @@ import type { HealthEditing } from "./health-tab";
 import { LabReportRow } from "./labs";
 import { medicationDates, timelineItems, type TimelineItem } from "../lib/timeline-items";
 import { Badge } from "./ui/badge";
+import { EditButton } from "./ui/button";
 import { VetLink } from "./vets";
 import { Card } from "./ui/card";
 
@@ -25,19 +26,6 @@ export type Editing =
   | { mode: "weight"; measurement: MeasurementWithAuthor }
   | { mode: "file"; attachment: AttachmentWithFile }
   | HealthEditing;
-
-function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
-    >
-      <Pencil className="size-4" aria-hidden />
-    </button>
-  );
-}
 
 function EntryCard({ entry, units, onEdit }: { entry: EntryWithVitals; units: Units; onEdit: () => void }) {
   const Icon = entry.kind === "vet" ? Stethoscope : House;
