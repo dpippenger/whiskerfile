@@ -1,4 +1,5 @@
-import { and, asc, between, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import type { CalendarData } from "../../shared/calendar";
 import { addDays } from "../../shared/dates";
 import {
   conditionInput,
@@ -44,16 +45,16 @@ export type PetHealth = {
 };
 
 /** The day a medication was last given: the latest date in its dose log, null with none. For a select from `medications`. */
-export const lastDose = sql<
-  string | null
->`(select max(date) from medication_doses where medication_id = medications.id)`.as("lastDose");
+const lastDose = sql<string | null>`(select max(date) from medication_doses where medication_id = medications.id)`.as(
+  "lastDose",
+);
 
 /**
  * The date of every dose logged for each medication that has doses per day,
  * oldest first, by medication id: what the browser counts a day's doses and a
  * course's missed doses from.
  */
-export function dailyDoseDates(db: Db): Map<number, string[]> {
+function dailyDoseDates(db: Db): Map<number, string[]> {
   const dates = new Map<number, string[]>();
   const rows = db
     .select({ medicationId: medicationDoses.medicationId, date: medicationDoses.date })
@@ -74,7 +75,7 @@ export function dailyDoseDates(db: Db): Map<number, string[]> {
  * The latest refill or count of each medication, by medication id: the
  * quantity and day the browser estimates the run-out date from.
  */
-export function latestSupplies(db: Db): Map<number, SupplyCount> {
+function latestSupplies(db: Db): Map<number, SupplyCount> {
   const latest = new Map<number, SupplyCount>();
   const rows = db
     .select({
@@ -87,6 +88,36 @@ export function latestSupplies(db: Db): Map<number, SupplyCount> {
     .all();
   for (const { medicationId, ...supply } of rows) latest.set(medicationId, supply);
   return latest;
+}
+
+/**
+ * Every medication that repeats, has an end date or has doses per day, with
+ * what the browser works its due dates out from. The dashboard and the
+ * calendar both read these.
+ */
+export function scheduledMedications(db: Db, ...order: SQL[]): CalendarData["medications"] {
+  const doseDates = dailyDoseDates(db);
+  const supplies = latestSupplies(db);
+  return db
+    .select({
+      id: medications.id,
+      petId: medications.petId,
+      drug: medications.drug,
+      startDate: medications.startDate,
+      endDate: medications.endDate,
+      repeatEvery: medications.repeatEvery,
+      repeatUnit: medications.repeatUnit,
+      dosesPerDay: medications.dosesPerDay,
+      amountPerDose: medications.amountPerDose,
+      refillsRemaining: medications.refillsRemaining,
+      supplyWarnDays: medications.supplyWarnDays,
+      lastDose,
+    })
+    .from(medications)
+    .where(or(isNotNull(medications.repeatEvery), isNotNull(medications.endDate), isNotNull(medications.dosesPerDay)))
+    .orderBy(...order)
+    .all()
+    .map((m) => ({ ...m, doseDates: doseDates.get(m.id) ?? [], supply: supplies.get(m.id) ?? null }));
 }
 
 /**

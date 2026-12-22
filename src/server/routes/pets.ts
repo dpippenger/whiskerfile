@@ -1,4 +1,5 @@
-import { asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import type { CalendarData } from "../../shared/calendar";
 import { flagResult, type Flag } from "../../shared/labs";
 import { nextChartColor, petInput } from "../../shared/pets";
 import {
@@ -9,14 +10,12 @@ import {
   medications,
   pets,
   vaccinations,
-  type Medication,
   type Pet,
   type Vaccination,
 } from "../db/schema";
 import { IMAGE_TYPES } from "../files";
 import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
-import type { SupplyCount } from "../../shared/supply";
-import { dailyDoseDates, lastDose, latestSupplies } from "./health";
+import { scheduledMedications } from "./health";
 import { unknownVet } from "./vets";
 import type { z } from "zod";
 
@@ -35,24 +34,7 @@ export type PetSummary = Pet & {
   weights: { date: string; value: number }[];
   lastVetVisit: string | null;
   vaccinations: Pick<Vaccination, "id" | "vaccine" | "dateGiven" | "dueDate">[];
-  medications: (Pick<
-    Medication,
-    | "id"
-    | "drug"
-    | "startDate"
-    | "endDate"
-    | "repeatEvery"
-    | "repeatUnit"
-    | "dosesPerDay"
-    | "amountPerDose"
-    | "refillsRemaining"
-    | "supplyWarnDays"
-  > & {
-    lastDose: string | null;
-    doseDates: string[];
-    /** The latest refill or count, null with none. */
-    supply: SupplyCount | null;
-  })[];
+  medications: Omit<CalendarData["medications"][number], "petId">[];
   latestLab: { id: number; date: string; flagged: FlaggedResult[] } | null;
 };
 
@@ -79,27 +61,7 @@ export function petRoutes({ db }: AppContext, authed: Authed) {
       .from(vaccinations)
       .orderBy(desc(vaccinations.dateGiven), desc(vaccinations.id))
       .all();
-    const doseDates = dailyDoseDates(db);
-    const supplies = latestSupplies(db);
-    const courses = db
-      .select({
-        petId: medications.petId,
-        id: medications.id,
-        drug: medications.drug,
-        startDate: medications.startDate,
-        endDate: medications.endDate,
-        repeatEvery: medications.repeatEvery,
-        repeatUnit: medications.repeatUnit,
-        dosesPerDay: medications.dosesPerDay,
-        amountPerDose: medications.amountPerDose,
-        refillsRemaining: medications.refillsRemaining,
-        supplyWarnDays: medications.supplyWarnDays,
-        lastDose,
-      })
-      .from(medications)
-      .where(or(isNotNull(medications.repeatEvery), isNotNull(medications.endDate), isNotNull(medications.dosesPerDay)))
-      .orderBy(asc(sql`${medications.drug} collate nocase`), asc(medications.id))
-      .all();
+    const courses = scheduledMedications(db, asc(sql`${medications.drug} collate nocase`), asc(medications.id));
     const latestLabs = db.all<{ petId: number; id: number; date: string }>(sql`
       select pet_id as petId, id, date from (
         select pet_id, id, date, row_number() over (partition by pet_id order by date desc, id desc) as n
@@ -150,13 +112,7 @@ export function petRoutes({ db }: AppContext, authed: Authed) {
             weights: weights.filter((w) => w.petId === pet.id).map(({ date, value }) => ({ date, value })),
             lastVetVisit: visits.find((v) => v.petId === pet.id)?.date ?? null,
             vaccinations: doses.filter((d) => d.petId === pet.id).map(({ petId: _, ...dose }) => dose),
-            medications: courses
-              .filter((m) => m.petId === pet.id)
-              .map(({ petId: _, ...m }) => ({
-                ...m,
-                doseDates: doseDates.get(m.id) ?? [],
-                supply: supplies.get(m.id) ?? null,
-              })),
+            medications: courses.filter((m) => m.petId === pet.id).map(({ petId: _, ...m }) => m),
             latestLab: lab ? { id: lab.id, date: lab.date, flagged: flagged(lab.id) } : null,
           };
         })
