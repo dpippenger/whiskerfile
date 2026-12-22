@@ -31,6 +31,7 @@
 
 ### Development
 
+- A new logo, a cat-shaped file with one ear folded like a page corner, is the app icon (browser tab, Home Screen and notifications) and sits beside the name in the app. The README opens with a banner and shows screenshots of the dashboard, a lab report, trend charts, the calendar and the phone layout, taken from the sample data.
 - Pull requests are gated by CI: formatting, lint (`bun lint`), type check, tests, unused code (knip), migration drift, commit messages, a dependency audit, and a smoke test of the built image, which prints a real report. `make check` and `make ci` run the same checks locally, and git hooks format and lint staged files, check commit messages (commitlint) and run `make check` before a push. Dependabot proposes dependency updates weekly.
 - Bun 1.5 and TypeScript 7.1. `bun lint` is part of the Bun release now, so the pinned canary build and its install script are gone.
 - Tests: the lab form's document reading (attach, fill, notice, failures) runs in a DOM (happy-dom) against the in-process API; `scripts/read-lab.ts`, the image scaling, the API client and upload previews, the rest of the PDF report page and several refusal paths are now covered too.
