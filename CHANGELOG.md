@@ -17,6 +17,10 @@
 
 ### Fixed
 
+- Dashboard: left open past midnight, it moves on to the new day instead of still showing yesterday's doses as given today.
+- Forms: a date, time or number left half typed, or a date that doesn't exist, is pointed out instead of being saved as empty. A failed refresh no longer replaces the page and loses the form being filled in. A form closes once the page shows what it saved, so opening the record again can't bring the old values back, and a save that finishes after its form was cancelled leaves the next form open.
+- Medications: **Mark as given** without a connection says so at once, instead of logging the dose later with the time the connection came back.
+- Security: a change sent by a page on another site is refused, even from a browser that is signed in.
 - Pets: an address that isn't a pet number shows "Pet not found" instead of a blank page; a pet under a week old shows its age in days; the pet list sorts names without regard to case; a chip registry saved without a chip number shows on the Details card; deleting a registry that pets still use shows the "in use" message even after earlier form errors.
 - Files: uploading a file again under a new name, or by another household member, keeps that name and uploader. The API no longer deletes a visit's files or a lab report's documents through the standalone-file route, and refuses a preview for an image small enough to be its own.
 - Records: standalone readings are weights only, and a reading's kind is fixed once recorded. Switching a visit to a home exam warns that the clinic and vet will be removed, and the dialog title follows the kind chosen.
