@@ -15,7 +15,7 @@ import {
   type Previous,
 } from "../../shared/labs";
 import { cn } from "../lib/utils";
-import { FileChip, fileRef } from "./attachments";
+import { FileChips, fileRef } from "./attachments";
 import { Badge } from "./ui/badge";
 import { Card } from "./ui/card";
 import { VetLink } from "./vets";
@@ -173,15 +173,7 @@ export function LabReportView({
           </div>
         </dl>
         {report.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{report.notes}</p>}
-        {report.attachments.length > 0 && (
-          <ul className="flex flex-wrap gap-2">
-            {report.attachments.map((a) => (
-              <li key={a.id} className="max-w-full">
-                <FileChip file={fileRef(a)} />
-              </li>
-            ))}
-          </ul>
-        )}
+        <FileChips files={report.attachments.map(fileRef)} />
       </Card>
 
       {ANALYTE_CATEGORIES.map((category) => {

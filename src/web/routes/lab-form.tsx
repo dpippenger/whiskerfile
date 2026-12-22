@@ -17,7 +17,7 @@ import {
   prefillFor,
 } from "../../shared/labs";
 import { matchPrintedVet, vetLabel } from "../../shared/vets";
-import { FileChip, FilePicker, fileRef, storedRef, uploadOriginal, type FileRef } from "../components/attachments";
+import { FileChips, FilePicker, storedRef, uploadOriginal, useAttachedFiles } from "../components/attachments";
 import { Page } from "../components/page";
 import { DeleteButton, useRecordsChanged } from "../components/record-forms";
 import { Badge } from "../components/ui/badge";
@@ -219,21 +219,12 @@ function LabForm({
       refHigh: limitText(r.refHigh),
     })),
   );
-  const [files, setFiles] = useState<FileRef[]>(() => (report?.attachments ?? []).map(fileRef));
+  const { files, setFiles, attach, upload } = useAttachedFiles(report?.attachments);
   // Report details the reader has changed, which a document's reading never replaces.
   const touched = useRef(new Set<string>());
   const [imported, setImported] = useState<Imported | null>(null);
   const others = reports.filter((r) => r.id !== report?.id);
   const byId = new Map(analytes.map((a) => [a.id, a]));
-
-  const upload = useMutation({
-    mutationFn: async (picked: File[]) => {
-      for (const file of picked) {
-        const stored = await uploadOriginal(file);
-        setFiles((list) => (list.some((f) => f.fileId === stored.id) ? list : [...list, storedRef(stored)]));
-      }
-    },
-  });
 
   /**
    * Attaches a document as the report's original and fills the form from
@@ -245,9 +236,8 @@ function LabForm({
       // Prepare the copy to read first: a file that can't be read is refused
       // before anything is uploaded or attached.
       const payload = await readPayload(file);
-      const stored = await uploadOriginal(file);
-      const attached = storedRef(stored);
-      setFiles((list) => (list.some((f) => f.fileId === stored.id) ? list : [...list, attached]));
+      const attached = storedRef(await uploadOriginal(file));
+      attach(attached);
       try {
         return await readDocument(payload);
       } catch (err) {
@@ -436,15 +426,7 @@ function LabForm({
         </Field>
         <div className="flex flex-col gap-1.5 sm:col-span-2">
           <span className="text-xs font-medium text-foreground-secondary">Original report</span>
-          {files.length > 0 && (
-            <ul className="flex flex-wrap gap-2">
-              {files.map((f) => (
-                <li key={f.fileId} className="max-w-full">
-                  <FileChip file={f} onRemove={() => setFiles((list) => list.filter((x) => x.fileId !== f.fileId))} />
-                </li>
-              ))}
-            </ul>
-          )}
+          <FileChips files={files} onRemove={(fileId) => setFiles((list) => list.filter((f) => f.fileId !== fileId))} />
           <FilePicker
             onPick={(picked) => upload.mutate(picked)}
             busy={upload.isPending}

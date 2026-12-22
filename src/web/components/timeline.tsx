@@ -11,7 +11,7 @@ import type {
 import { formatDate, localToday } from "../../shared/dates";
 import { CONDITION_KIND_LABEL } from "../../shared/health";
 import { ENTRY_KIND_LABEL, formatVital, VITAL_LABEL, VITALS, type Units } from "../../shared/records";
-import { FileChip, fileRef } from "./attachments";
+import { FileChip, FileChips, fileRef } from "./attachments";
 import type { HealthEditing } from "./health-tab";
 import { LabReportRow } from "./labs";
 import { medicationDates, timelineItems, type TimelineItem } from "../lib/timeline-items";
@@ -62,15 +62,7 @@ function EntryCard({ entry, units, onEdit }: { entry: EntryWithVitals; units: Un
         </dl>
       )}
       {entry.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{entry.notes}</p>}
-      {entry.attachments.length > 0 && (
-        <ul className="flex flex-wrap gap-2">
-          {entry.attachments.map((a) => (
-            <li key={a.id} className="max-w-full">
-              <FileChip file={fileRef(a)} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <FileChips files={entry.attachments.map(fileRef)} />
       <p className="text-xs text-muted-foreground">Added by {entry.author}</p>
     </Card>
   );

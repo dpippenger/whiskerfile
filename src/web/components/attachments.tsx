@@ -165,6 +165,34 @@ export function FileChip({ file, onRemove }: { file: FileRef; onRemove?: () => v
   );
 }
 
+/** A row of file chips, each removable when `onRemove` is given; nothing when there are none. */
+export function FileChips({ files, onRemove }: { files: FileRef[]; onRemove?: (fileId: number) => void }) {
+  if (files.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {files.map((file) => (
+        <li key={file.fileId} className="max-w-full">
+          <FileChip file={file} onRemove={onRemove && (() => onRemove(file.fileId))} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The files attached to a record being edited, starting from those it has; a file is attached once. */
+export function useAttachedFiles(saved: AttachmentWithFile[] = []) {
+  const [files, setFiles] = useState(() => saved.map(fileRef));
+  const attach = (file: FileRef) =>
+    setFiles((list) => (list.some((f) => f.fileId === file.fileId) ? list : [...list, file]));
+  // Picked files upload one after another; the record can't be saved until all are stored.
+  const upload = useMutation({
+    mutationFn: async (picked: File[]) => {
+      for (const file of picked) attach(storedRef(await uploadOriginal(file)));
+    },
+  });
+  return { files, setFiles, attach, upload };
+}
+
 /** Every file kept for a pet, from visits and on its own, newest first. */
 export function FilesTab({
   records,
