@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { addDays, addInterval, daysBetween, isClockTime, isFutureDate, isIsoDate } from "./dates";
+import { addDays, addInterval, daysBetween } from "./dates";
+import { date, optionalDate, optionalText, optionalTime, pastDate, pastOptionalDate } from "./fields";
 import { vetIdInput } from "./vets";
 
 // Vaccinations, medications and conditions. Due dates are typed from the
@@ -8,31 +9,14 @@ import { vetIdInput } from "./vets";
 // entered and the last dose they logged, never from a built-in schedule.
 // A course's progress and its missed doses are counted from its own start and
 // stop dates and the doses per day the household entered.
+// A day that has already happened (a dose given, a condition seen or resolved)
+// is a past date. A vaccine's next due date and a medication's dates may be in
+// the future.
 
-const date = z.string().refine(isIsoDate, "Use a valid date");
-const optionalDate = z
-  .string()
-  .refine((s) => s === "" || isIsoDate(s), "Use a valid date")
-  .transform((s) => s || null)
-  .nullable();
-// A day that has already happened (a dose given, a condition seen or resolved).
-// A vaccine's next due date and a medication's dates may be in the future.
-const noFuture = (s: string) => !isIsoDate(s) || !isFutureDate(s);
-const pastDate = date.refine(noFuture, "Can't be in the future");
-const pastOptionalDate = z
-  .string()
-  .refine((s) => s === "" || isIsoDate(s), "Use a valid date")
-  .refine(noFuture, "Can't be in the future")
-  .transform((s) => s || null)
-  .nullable();
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .transform((s) => s || null)
-    .nullable();
 const required = (max: number, message: string) => z.string().trim().min(1, message).max(max);
+/** A whole number from `min` to `max`, or null when left empty; anything else gets `message`. */
+const wholeNumber = (min: number, max: number, message: string) =>
+  z.number(message).int(message).min(min, message).max(max, message).nullable();
 
 export const vaccinationInput = z
   .object({
@@ -72,7 +56,7 @@ const threeDecimals = (n: number) => Math.abs(n * 1000 - Math.round(n * 1000)) <
  */
 const interactionInput = z.object({
   medicationId: z.number().int().positive(),
-  hoursApart: z.number(HOURS_APART).int(HOURS_APART).min(1, HOURS_APART).max(MAX_HOURS_APART, HOURS_APART).nullable(),
+  hoursApart: wholeNumber(1, MAX_HOURS_APART, HOURS_APART),
   remove: z.boolean().default(false),
 });
 
@@ -86,22 +70,10 @@ export const medicationInput = z
     reason: optionalText(120),
     notes: optionalText(2000),
     // Given every `repeatEvery` days, weeks or months; both empty for a medication that doesn't repeat.
-    repeatEvery: z
-      .number(REPEAT_COUNT)
-      .int(REPEAT_COUNT)
-      .min(1, REPEAT_COUNT)
-      .max(999, REPEAT_COUNT)
-      .nullable()
-      .default(null),
+    repeatEvery: wholeNumber(1, 999, REPEAT_COUNT).default(null),
     repeatUnit: z.enum(REPEAT_UNITS).nullable().default(null),
     // How many doses a day the vet or the label says; empty when each day's doses are not ticked off.
-    dosesPerDay: z
-      .number(DOSES_PER_DAY)
-      .int(DOSES_PER_DAY)
-      .min(1, DOSES_PER_DAY)
-      .max(24, DOSES_PER_DAY)
-      .nullable()
-      .default(null),
+    dosesPerDay: wholeNumber(1, 24, DOSES_PER_DAY).default(null),
     // Units used each dose (tablets, ml) as the label says, such as 0.5; empty when the supply is not tracked.
     amountPerDose: z
       .number(AMOUNT)
@@ -110,9 +82,9 @@ export const medicationInput = z
       .refine(threeDecimals, AMOUNT)
       .nullable()
       .default(null),
-    refillsRemaining: z.number(REFILLS).int(REFILLS).min(0, REFILLS).max(99, REFILLS).nullable().default(null),
+    refillsRemaining: wholeNumber(0, 99, REFILLS).default(null),
     // How many days before the supply runs out it counts as low; empty for no warning.
-    supplyWarnDays: z.number(WARN_DAYS).int(WARN_DAYS).min(1, WARN_DAYS).max(365, WARN_DAYS).nullable().default(null),
+    supplyWarnDays: wholeNumber(1, 365, WARN_DAYS).default(null),
     // The rules to set or remove, one for each medication named; every other rule stays as it is.
     interactions: z
       .array(interactionInput)
@@ -146,12 +118,7 @@ export const medicationInput = z
  */
 export const medicationDoseInput = z.object({
   date: pastDate,
-  time: z
-    .string()
-    .refine((s) => s === "" || isClockTime(s), "Use a valid time")
-    .transform((s) => s || null)
-    .nullable()
-    .default(null),
+  time: optionalTime.default(null),
   notes: optionalText(2000),
   override: z.boolean().default(false),
 });

@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { ZodType } from "zod";
 import type { Condition, Medication, MedicationDose, MedicationSupply, Vaccination } from "../../server/db/schema";
 import type { PetHealth } from "../../server/routes/health";
@@ -20,10 +20,11 @@ import {
   VACCINE_SUGGESTIONS,
 } from "../../shared/health";
 import type { DoseConflict } from "../../shared/interactions";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors } from "../lib/api";
+import { useFields } from "../lib/use-fields";
 import { ConflictList } from "./mark-given";
 import { Field, Input, Select, Textarea } from "./ui/field";
-import { addUnfinished, FormActions, issuesToErrors, useRecordsChanged, type Errors } from "./record-forms";
+import { addUnfinished, FormActions, useRecordsChanged } from "./record-forms";
 import { VetPicker } from "./vets";
 
 // A dose is only ever edited here; "Mark as given" adds one.
@@ -47,10 +48,8 @@ function useHealthForm<F extends Record<string, string>>(
   toBody: (form: F) => object = (form) => form,
   addTo = `/pets/${petId}/${path}`,
 ) {
-  const id = useId();
+  const { id, form, setForm, errors, setErrors, field: typedField } = useFields(initial);
   const changed = useRecordsChanged(petId);
-  const [form, setForm] = useState(initial);
-  const [errors, setErrors] = useState<Errors>({});
   // The interaction rules a refused dose breaks, with the body that was refused: saving that same
   // body again keeps the dose anyway, and any other body is checked afresh.
   const [refused, setRefused] = useState<{ body: string; conflicts: DoseConflict[] } | null>(null);
@@ -83,10 +82,7 @@ function useHealthForm<F extends Record<string, string>>(
       save.mutate({ body: toBody(form), override: conflicts.length > 0 }, { onSuccess: onDone });
   };
   const field = (name: keyof F & string) => ({
-    id: `${id}-${name}`,
-    value: form[name],
-    invalid: !!errors[name],
-    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
+    ...typedField(name),
     ...(pastOnly.includes(name) && { max: localToday() }),
   });
   const actions = (

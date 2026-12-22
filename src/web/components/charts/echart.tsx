@@ -14,13 +14,10 @@ echarts.use([LineChart, GridComponent, TooltipComponent, DataZoomSliderComponent
 export function EChart({
   option,
   className,
-  animation,
   label,
 }: {
-  option: object;
+  option: echarts.EChartsCoreOption;
   className?: string;
-  /** Overrides the option's own `animation` only when given. */
-  animation?: boolean;
   label: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -40,8 +37,8 @@ export function EChart({
   }, []);
 
   useEffect(() => {
-    chart.current?.setOption({ ...option, ...(animation !== undefined && { animation }) }, { notMerge: true });
-  }, [option, animation]);
+    chart.current?.setOption(option, { notMerge: true });
+  }, [option]);
 
   return <div ref={container} role="img" aria-label={label} className={className} />;
 }

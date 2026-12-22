@@ -17,8 +17,17 @@ import { usePets } from "../lib/queries";
 import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
 
-const ADD_PET =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-foreground px-4 text-sm font-medium text-background transition duration-200 hover:-translate-y-px hover:shadow-lg md:min-h-9";
+const addPet = (
+  <Link
+    href="/pets/new"
+    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-foreground px-4 text-sm font-medium text-background transition duration-200 hover:-translate-y-px hover:shadow-lg md:min-h-9"
+  >
+    <Plus className="size-4" aria-hidden />
+    Add pet
+  </Link>
+);
+
+type PetAlerts = ReturnType<typeof petAlerts>;
 
 function WeightLine({ pet, units }: { pet: PetSummary; units: Units }) {
   const values = pet.weights.map((w) => fromGrams(w.value, units.weight));
@@ -50,8 +59,7 @@ function WeightLine({ pet, units }: { pet: PetSummary; units: Units }) {
  * Vaccines overdue or due soon, medications whose supply is low or has run
  * out, then the results outside their range on the latest lab report.
  */
-function Alerts({ pet, today }: { pet: PetSummary; today: string }) {
-  const { due, supplies, lab } = petAlerts(pet, today);
+function Alerts({ due, supplies, lab }: Pick<PetAlerts, "due" | "supplies" | "lab">) {
   if (due.length === 0 && supplies.length === 0 && !lab) return null;
   return (
     <div className="space-y-2 border-t border-border pt-3">
@@ -100,8 +108,7 @@ function Alerts({ pet, today }: { pet: PetSummary; today: string }) {
  * Repeating medications whose next dose is overdue or due soon, each with
  * "Mark as given". Outside the card's link, so the button is not inside it.
  */
-function DosesDue({ pet, today }: { pet: PetSummary; today: string }) {
-  const { doses } = petAlerts(pet, today);
+function DosesDue({ petId, doses }: { petId: number; doses: PetAlerts["doses"] }) {
   if (doses.length === 0) return null;
   return (
     <ul aria-label="Medications due" className="space-y-2 border-t border-border px-4 py-3">
@@ -110,7 +117,7 @@ function DosesDue({ pet, today }: { pet: PetSummary; today: string }) {
           <Badge tone={status === "overdue" ? "danger" : "warning"}>
             {medication.drug} {status === "overdue" ? "overdue" : `due ${formatDate(dueDate)}`}
           </Badge>
-          <MarkGiven petId={pet.id} medicationId={medication.id} drug={medication.drug} />
+          <MarkGiven petId={petId} medicationId={medication.id} drug={medication.drug} />
         </li>
       ))}
     </ul>
@@ -122,8 +129,7 @@ function DosesDue({ pet, today }: { pet: PetSummary; today: string }) {
  * far the course is, today's doses with "Mark as given" until they are all
  * given, and doses missed. Outside the card's link, as the doses due are.
  */
-function Courses({ pet, today }: { pet: PetSummary; today: string }) {
-  const { courses } = petAlerts(pet, today);
+function Courses({ petId, courses }: { petId: number; courses: PetAlerts["courses"] }) {
   if (courses.length === 0) return null;
   return (
     <ul aria-label="Medications in progress" className="space-y-2 border-t border-border px-4 py-3">
@@ -134,7 +140,7 @@ function Courses({ pet, today }: { pet: PetSummary; today: string }) {
             <CourseBadges {...status} />
           </span>
           {status.doses && status.doses.given < status.doses.perDay && (
-            <MarkGiven petId={pet.id} medicationId={medication.id} drug={medication.drug} />
+            <MarkGiven petId={petId} medicationId={medication.id} drug={medication.drug} />
           )}
         </li>
       ))}
@@ -144,6 +150,7 @@ function Courses({ pet, today }: { pet: PetSummary; today: string }) {
 
 function PetCard({ pet, today, units }: { pet: PetSummary; today: string; units: Units }) {
   const age = pet.dob ? formatAge(pet.dob, pet.deceasedOn ?? today, pet.dobEstimated) : null;
+  const { due, supplies, lab, doses, courses } = petAlerts(pet, today);
   const kind = [SPECIES_LABEL[pet.species], pet.breed].filter(Boolean).join(" · ");
   return (
     <div className="flex flex-col rounded-xl border border-border bg-card transition duration-200 hover:border-border-strong hover:bg-card-hover">
@@ -167,11 +174,11 @@ function PetCard({ pet, today, units }: { pet: PetSummary; today: string; units:
             )}
           </div>
         </div>
-        <Alerts pet={pet} today={today} />
+        <Alerts due={due} supplies={supplies} lab={lab} />
         <WeightLine pet={pet} units={units} />
       </Link>
-      <DosesDue pet={pet} today={today} />
-      <Courses pet={pet} today={today} />
+      <DosesDue petId={pet.id} doses={doses} />
+      <Courses petId={pet.id} courses={courses} />
     </div>
   );
 }
@@ -184,27 +191,14 @@ export function Dashboard() {
   const sorted = [...(pets.data ?? [])].sort((a, b) => Number(!!a.deceasedOn) - Number(!!b.deceasedOn));
 
   return (
-    <Page
-      title="Pets"
-      actions={
-        !!pets.data?.length && (
-          <Link href="/pets/new" className={ADD_PET}>
-            <Plus className="size-4" aria-hidden />
-            Add pet
-          </Link>
-        )
-      }
-    >
+    <Page title="Pets" actions={!!pets.data?.length && addPet}>
       {pets.error && <p className="text-danger">{pets.error.message}</p>}
       {pets.data?.length === 0 && (
         <Card className="flex flex-col items-center gap-3 py-16 text-center">
           <PawPrint className="size-8 text-muted-foreground" aria-hidden />
           <p className="text-base font-semibold">No pets yet</p>
           <p className="max-w-sm text-muted-foreground">Add your first pet to start keeping their records.</p>
-          <Link href="/pets/new" className={ADD_PET}>
-            <Plus className="size-4" aria-hidden />
-            Add pet
-          </Link>
+          {addPet}
         </Card>
       )}
       {/* Columns follow the content width, not the viewport, so the sidebar can't squeeze them. */}

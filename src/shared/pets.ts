@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isFutureDate, isIsoDate } from "./dates";
+import { optionalText, pastOptionalDate } from "./fields";
 
 export const SPECIES = ["cat", "dog", "rabbit", "ferret", "bird", "reptile", "other"] as const;
 export const SEXES = ["female", "male", "unknown"] as const;
@@ -42,23 +42,6 @@ export function nextChartColor(inUse: string[]): (typeof CHART_COLORS)[number] {
   return CHART_COLORS[counts.indexOf(Math.min(...counts))]!;
 }
 
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .transform((s) => s || null)
-    .nullable();
-
-// Birth and passing dates have already happened; the Pet_Form refuses anything
-// after the user's local today first.
-const optionalDate = z
-  .string()
-  .refine((s) => s === "" || isIsoDate(s), "Use a valid date")
-  .refine((s) => !isIsoDate(s) || !isFutureDate(s), "Can't be in the future")
-  .transform((s) => s || null)
-  .nullable();
-
 export const petInput = z
   .object({
     name: z.string().trim().min(1, "Name is required").max(80),
@@ -66,7 +49,8 @@ export const petInput = z
     breed: optionalText(80),
     sex: z.enum(SEXES),
     reproductive: z.enum(REPRODUCTIVE),
-    dob: optionalDate,
+    // Birth and passing dates have already happened.
+    dob: pastOptionalDate,
     dobEstimated: z.boolean(),
     coatColor: optionalText(80),
     eyeColor: optionalText(40),
@@ -78,7 +62,7 @@ export const petInput = z
     // The pet's usual vet.
     vetId: z.number().int().positive().nullable(),
     notes: optionalText(4000),
-    deceasedOn: optionalDate,
+    deceasedOn: pastOptionalDate,
   })
   .refine((p) => !p.dob || !p.deceasedOn || p.deceasedOn >= p.dob, {
     path: ["deceasedOn"],
@@ -96,13 +80,7 @@ export function isWebAddress(value: string): boolean {
 
 export const chipRegistryInput = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
-  website: z
-    .string()
-    .trim()
-    .max(200)
-    .refine((s) => s === "" || isWebAddress(s), "Use a full https:// address")
-    .transform((s) => s || null)
-    .nullable(),
+  website: optionalText(200, [isWebAddress, "Use a full https:// address"]),
   phone: optionalText(40),
 });
 

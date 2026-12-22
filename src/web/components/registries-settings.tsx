@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Pencil, Plus } from "lucide-react";
+import { ExternalLink, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { ChipRegistry } from "../../server/db/schema";
 import { chipRegistryInput } from "../../shared/pets";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors } from "../lib/api";
 import { useRegistries } from "../lib/queries";
-import { Button } from "./ui/button";
+import { useFields } from "../lib/use-fields";
+import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
 import { Dialog } from "./ui/dialog";
 import { Field, Input } from "./ui/field";
@@ -14,12 +15,11 @@ type Editing = ChipRegistry | "new" | null;
 
 function RegistryForm({ registry, onDone }: { registry: ChipRegistry | null; onDone: () => void }) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({
+  const { id, form, errors, setErrors, field } = useFields({
     name: registry?.name ?? "",
     website: registry?.website ?? "",
     phone: registry?.phone ?? "",
   });
-  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const changed = () => queryClient.invalidateQueries({ queryKey: ["chip-registries"] });
   const save = useMutation({
@@ -37,29 +37,20 @@ function RegistryForm({ registry, onDone }: { registry: ChipRegistry | null; onD
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const result = chipRegistryInput.safeParse(form);
-    const found: Record<string, string> = {};
-    for (const issue of result.error?.issues ?? []) found[issue.path.join(".")] ??= issue.message;
+    const found = issuesToErrors(chipRegistryInput.safeParse(form).error?.issues);
     setErrors(found);
-    if (result.success) save.mutate(undefined, { onSuccess: onDone });
+    if (Object.keys(found).length === 0) save.mutate(undefined, { onSuccess: onDone });
   };
-
-  const field = (name: keyof typeof form) => ({
-    id: `registry-${name}`,
-    value: form[name],
-    invalid: !!errors[name],
-    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
-  });
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
-      <Field label="Name" htmlFor="registry-name" error={errors.name}>
+      <Field label="Name" htmlFor={`${id}-name`} error={errors.name}>
         <Input {...field("name")} autoComplete="off" />
       </Field>
-      <Field label="Website" htmlFor="registry-website" error={errors.website}>
+      <Field label="Website" htmlFor={`${id}-website`} error={errors.website}>
         <Input {...field("website")} type="url" placeholder="https://" />
       </Field>
-      <Field label="Phone" htmlFor="registry-phone" error={errors.phone}>
+      <Field label="Phone" htmlFor={`${id}-phone`} error={errors.phone}>
         <Input {...field("phone")} type="tel" />
       </Field>
       {(save.error || remove.error) && !Object.keys(errors).length && (
@@ -133,14 +124,7 @@ export function RegistriesSettings() {
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setEditing(registry)}
-              aria-label={`Edit ${registry.name}`}
-              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
-            >
-              <Pencil className="size-4" aria-hidden />
-            </button>
+            <EditButton label={`Edit ${registry.name}`} onClick={() => setEditing(registry)} />
           </li>
         ))}
       </ul>
@@ -149,13 +133,7 @@ export function RegistriesSettings() {
         onClose={() => setEditing(null)}
         title={editing === "new" ? "Add registry" : "Edit registry"}
       >
-        {editing !== null && (
-          <RegistryForm
-            key={editing === "new" ? "new" : editing.id}
-            registry={editing === "new" ? null : editing}
-            onDone={() => setEditing(null)}
-          />
-        )}
+        <RegistryForm registry={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
       </Dialog>
     </Card>
   );

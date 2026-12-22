@@ -4,6 +4,7 @@ import { formatDate } from "../../shared/dates";
 import { CONDITION_KIND_LABEL } from "../../shared/health";
 import { formatRange, LAB_SOURCE_LABEL } from "../../shared/labs";
 import { reproductiveLabel, SEX_LABEL, SPECIES_LABEL } from "../../shared/pets";
+import { escapeHtml } from "../../shared/trend-options";
 import type { ReportModel } from "./model";
 
 /** What the page embeds besides the model: charts already drawn, fonts and the photo as data URLs. */
@@ -62,13 +63,30 @@ const Chart = ({ svg, className }: { svg: string; className: string }) => (
   <div className={className} dangerouslySetInnerHTML={{ __html: svg }} />
 );
 
-/** Fixed column widths, so every table of a kind lines up with the others. */
-const Cols = ({ widths }: { widths: number[] }) => (
-  <colgroup>
-    {widths.map((w, i) => (
-      <col key={i} style={{ width: `${w}%` }} />
-    ))}
-  </colgroup>
+/** Column headings with fixed widths in percent, so every table of a kind lines up with the others. */
+const Table = ({ columns, children }: { columns: [heading: string, width: number][]; children: ReactNode }) => (
+  <table>
+    <colgroup>
+      {columns.map(([, width], i) => (
+        <col key={i} style={{ width: `${width}%` }} />
+      ))}
+    </colgroup>
+    <thead>
+      <tr>
+        {columns.map(([heading], i) => (
+          <th key={i}>{heading}</th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>{children}</tbody>
+  </table>
+);
+
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <>
+    <dt>{label}</dt>
+    <dd>{children}</dd>
+  </>
 );
 
 /** A record's notes, as typed, under its name. */
@@ -105,33 +123,15 @@ function Report({ m, assets }: { m: ReportModel; assets: ReportAssets }) {
             </dd>
             <dt>Born</dt>
             <dd>{pet.dob ? `${pet.dobEstimated ? "About " : ""}${formatDate(pet.dob)}` : "Unknown"}</dd>
-            {pet.coatColor && (
-              <>
-                <dt>Coat</dt>
-                <dd>{pet.coatColor}</dd>
-              </>
-            )}
-            {pet.eyeColor && (
-              <>
-                <dt>Eyes</dt>
-                <dd>{pet.eyeColor}</dd>
-              </>
-            )}
+            {pet.coatColor && <Fact label="Coat">{pet.coatColor}</Fact>}
+            {pet.eyeColor && <Fact label="Eyes">{pet.eyeColor}</Fact>}
             {pet.microchip && (
-              <>
-                <dt>Microchip</dt>
-                <dd>
-                  <span className="mono">{pet.microchip}</span>
-                  {pet.registry && ` (${pet.registry})`}
-                </dd>
-              </>
+              <Fact label="Microchip">
+                <span className="mono">{pet.microchip}</span>
+                {pet.registry && ` (${pet.registry})`}
+              </Fact>
             )}
-            {pet.deceasedOn && (
-              <>
-                <dt>Passed away</dt>
-                <dd>{formatDate(pet.deceasedOn)}</dd>
-              </>
-            )}
+            {pet.deceasedOn && <Fact label="Passed away">{formatDate(pet.deceasedOn)}</Fact>}
             <dt>Records</dt>
             <dd>{period(m)}</dd>
           </dl>
@@ -193,34 +193,30 @@ function Report({ m, assets }: { m: ReportModel; assets: ReportAssets }) {
               {formatDate(r.date)} <span className="muted">· {r.lab ?? LAB_SOURCE_LABEL[r.source]}</span>
               {r.accession && <span className="muted"> · {r.accession}</span>}
             </h3>
-            <table>
-              <Cols widths={[38, 16, 14, 20, 12]} />
-              <thead>
-                <tr>
-                  <th>Test</th>
-                  <th>Result</th>
-                  <th>Unit</th>
-                  <th>Range</th>
-                  <th />
+            <Table
+              columns={[
+                ["Test", 38],
+                ["Result", 16],
+                ["Unit", 14],
+                ["Range", 20],
+                ["", 12],
+              ]}
+            >
+              {r.results.map((x) => (
+                <tr key={x.id}>
+                  <td>
+                    {x.name}
+                    {x.code !== x.name && <span className="muted"> · {x.code}</span>}
+                  </td>
+                  <td className={`mono ${x.flag === "high" || x.flag === "low" ? x.flag : ""}`}>{x.valueText}</td>
+                  <td>{x.unit}</td>
+                  <td className="mono">{formatRange(x.refLow, x.refHigh)}</td>
+                  <td>
+                    <Flag flag={x.flag} />
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {r.results.map((x) => (
-                  <tr key={x.id}>
-                    <td>
-                      {x.name}
-                      {x.code !== x.name && <span className="muted"> · {x.code}</span>}
-                    </td>
-                    <td className={`mono ${x.flag === "high" || x.flag === "low" ? x.flag : ""}`}>{x.valueText}</td>
-                    <td>{x.unit}</td>
-                    <td className="mono">{formatRange(x.refLow, x.refHigh)}</td>
-                    <td>
-                      <Flag flag={x.flag} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            </Table>
             {r.notes && <p className="notes">{r.notes}</p>}
           </div>
         ))}
@@ -230,40 +226,36 @@ function Report({ m, assets }: { m: ReportModel; assets: ReportAssets }) {
         {m.vaccinations.length === 0 ? (
           <p className="muted">None recorded.</p>
         ) : (
-          <table>
-            <Cols widths={[26, 16, 24, 22, 12]} />
-            <thead>
-              <tr>
-                <th>Vaccine</th>
-                <th>Given</th>
-                <th>Next due</th>
-                <th>Vet</th>
-                <th>Lot</th>
+          <Table
+            columns={[
+              ["Vaccine", 26],
+              ["Given", 16],
+              ["Next due", 24],
+              ["Vet", 22],
+              ["Lot", 12],
+            ]}
+          >
+            {m.vaccinations.map((v) => (
+              <tr key={v.id}>
+                <td>
+                  {v.vaccine}
+                  <Note text={v.notes} />
+                </td>
+                <td>{formatDate(v.dateGiven)}</td>
+                <td>
+                  {v.dueDate && v.latest ? (
+                    formatDate(v.dueDate)
+                  ) : v.dueDate ? (
+                    <span className="muted">Superseded</span>
+                  ) : null}
+                  {v.status === "overdue" && <span className="high"> · Overdue</span>}
+                  {v.status === "due-soon" && <span className="low"> · Due soon</span>}
+                </td>
+                <td>{v.vet}</td>
+                <td className="mono">{v.lot}</td>
               </tr>
-            </thead>
-            <tbody>
-              {m.vaccinations.map((v) => (
-                <tr key={v.id}>
-                  <td>
-                    {v.vaccine}
-                    <Note text={v.notes} />
-                  </td>
-                  <td>{formatDate(v.dateGiven)}</td>
-                  <td>
-                    {v.dueDate && v.latest ? (
-                      formatDate(v.dueDate)
-                    ) : v.dueDate ? (
-                      <span className="muted">Superseded</span>
-                    ) : null}
-                    {v.status === "overdue" && <span className="high"> · Overdue</span>}
-                    {v.status === "due-soon" && <span className="low"> · Due soon</span>}
-                  </td>
-                  <td>{v.vet}</td>
-                  <td className="mono">{v.lot}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            ))}
+          </Table>
         )}
       </Section>
 
@@ -271,35 +263,31 @@ function Report({ m, assets }: { m: ReportModel; assets: ReportAssets }) {
         {m.medications.length === 0 ? (
           <p className="muted">None recorded.</p>
         ) : (
-          <table>
-            <Cols widths={[30, 22, 28, 20]} />
-            <thead>
-              <tr>
-                <th>Medication</th>
-                <th>Dose</th>
-                <th>Dates</th>
-                <th>Reason</th>
+          <Table
+            columns={[
+              ["Medication", 30],
+              ["Dose", 22],
+              ["Dates", 28],
+              ["Reason", 20],
+            ]}
+          >
+            {m.medications.map((med) => (
+              <tr key={med.id}>
+                <td>
+                  {med.drug}
+                  {med.state === "current" && <span className="muted"> · current</span>}
+                  {med.state === "upcoming" && <span className="muted"> · not started</span>}
+                  <Note text={med.notes} />
+                </td>
+                <td>{[med.dose, med.frequency].filter(Boolean).join(", ")}</td>
+                <td>
+                  {formatDate(med.startDate)}
+                  {med.endDate ? ` to ${formatDate(med.endDate)}` : " onwards"}
+                </td>
+                <td>{med.reason}</td>
               </tr>
-            </thead>
-            <tbody>
-              {m.medications.map((med) => (
-                <tr key={med.id}>
-                  <td>
-                    {med.drug}
-                    {med.state === "current" && <span className="muted"> · current</span>}
-                    {med.state === "upcoming" && <span className="muted"> · not started</span>}
-                    <Note text={med.notes} />
-                  </td>
-                  <td>{[med.dose, med.frequency].filter(Boolean).join(", ")}</td>
-                  <td>
-                    {formatDate(med.startDate)}
-                    {med.endDate ? ` to ${formatDate(med.endDate)}` : " onwards"}
-                  </td>
-                  <td>{med.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            ))}
+          </Table>
         )}
       </Section>
 
@@ -307,32 +295,28 @@ function Report({ m, assets }: { m: ReportModel; assets: ReportAssets }) {
         {m.conditions.length === 0 ? (
           <p className="muted">None recorded.</p>
         ) : (
-          <table>
-            <Cols widths={[30, 14, 26, 30]} />
-            <thead>
-              <tr>
-                <th>Condition</th>
-                <th>Type</th>
-                <th>Dates</th>
-                <th>Notes</th>
+          <Table
+            columns={[
+              ["Condition", 30],
+              ["Type", 14],
+              ["Dates", 26],
+              ["Notes", 30],
+            ]}
+          >
+            {m.conditions.map((c) => (
+              <tr key={c.id}>
+                <td>{c.title}</td>
+                <td>{CONDITION_KIND_LABEL[c.kind]}</td>
+                <td>
+                  {formatDate(c.date)}
+                  {c.resolvedOn ? ` to ${formatDate(c.resolvedOn)}` : " · ongoing"}
+                </td>
+                <td className="notes" style={{ marginTop: 0 }}>
+                  {c.notes}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {m.conditions.map((c) => (
-                <tr key={c.id}>
-                  <td>{c.title}</td>
-                  <td>{CONDITION_KIND_LABEL[c.kind]}</td>
-                  <td>
-                    {formatDate(c.date)}
-                    {c.resolvedOn ? ` to ${formatDate(c.resolvedOn)}` : " · ongoing"}
-                  </td>
-                  <td className="notes" style={{ marginTop: 0 }}>
-                    {c.notes}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            ))}
+          </Table>
         )}
       </Section>
 
@@ -350,8 +334,5 @@ export function reportHtml(m: ReportModel, assets: ReportAssets): string {
   const title = `${m.pet.name}: health report`;
   // Everything is inline; the policy stops the page from loading anything else, file or network.
   const policy = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>${escape(title)}</title><style>${css(assets.fonts)}</style></head><body>${body}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>${escapeHtml(title)}</title><style>${css(assets.fonts)}</style></head><body>${body}</body></html>`;
 }
-
-const escape = (text: string) =>
-  text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

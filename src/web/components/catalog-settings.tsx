@@ -1,25 +1,25 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { Analyte } from "../../server/db/schema";
 import { ANALYTE_CATEGORIES, analyteInput, CATEGORY_LABEL } from "../../shared/labs";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors } from "../lib/api";
 import { useAnalytes } from "../lib/queries";
+import { useFields } from "../lib/use-fields";
 import { DeleteButton } from "./record-forms";
-import { Button } from "./ui/button";
+import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
 import { Dialog } from "./ui/dialog";
 import { Field, Input, Select } from "./ui/field";
 
 function AnalyteForm({ analyte, onDone }: { analyte: Analyte | null; onDone: () => void }) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({
+  const { id, form, errors, setErrors, field } = useFields({
     code: analyte?.code ?? "",
     name: analyte?.name ?? "",
     category: analyte?.category ?? "chemistry",
     defaultUnit: analyte?.defaultUnit ?? "",
   });
-  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const changed = () => queryClient.invalidateQueries({ queryKey: ["analytes"] });
   const save = useMutation({
@@ -37,32 +37,25 @@ function AnalyteForm({ analyte, onDone }: { analyte: Analyte | null; onDone: () 
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const found: Record<string, string> = {};
-    for (const issue of analyteInput.safeParse(form).error?.issues ?? []) found[issue.path.join(".")] ??= issue.message;
+    const found = issuesToErrors(analyteInput.safeParse(form).error?.issues);
     setErrors(found);
     if (Object.keys(found).length === 0) save.mutate(undefined, { onSuccess: onDone });
   };
-  const field = (name: keyof typeof form) => ({
-    id: `analyte-${name}`,
-    value: form[name],
-    invalid: !!errors[name],
-    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
-  });
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Code" htmlFor="analyte-code" error={errors.code} hint="As printed on reports, e.g. CREA">
+        <Field label="Code" htmlFor={`${id}-code`} error={errors.code} hint="As printed on reports, e.g. CREA">
           <Input {...field("code")} autoComplete="off" className="font-mono uppercase" />
         </Field>
-        <Field label="Default unit" htmlFor="analyte-defaultUnit" error={errors.defaultUnit}>
+        <Field label="Default unit" htmlFor={`${id}-defaultUnit`} error={errors.defaultUnit}>
           <Input {...field("defaultUnit")} autoComplete="off" placeholder="mg/dL" />
         </Field>
       </div>
-      <Field label="Name" htmlFor="analyte-name" error={errors.name}>
+      <Field label="Name" htmlFor={`${id}-name`} error={errors.name}>
         <Input {...field("name")} autoComplete="off" />
       </Field>
-      <Field label="Category" htmlFor="analyte-category">
+      <Field label="Category" htmlFor={`${id}-category`}>
         <Select {...field("category")}>
           {ANALYTE_CATEGORIES.map((c) => (
             <option key={c} value={c}>
@@ -124,14 +117,7 @@ export function CatalogSettings() {
                   <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">{a.code}</span>
                   <span className="min-w-0 flex-1 truncate">{a.name}</span>
                   <span className="hidden text-xs text-muted-foreground sm:inline">{a.defaultUnit}</span>
-                  <button
-                    type="button"
-                    onClick={() => setEditing(a)}
-                    aria-label={`Edit ${a.name}`}
-                    className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
-                  >
-                    <Pencil className="size-4" aria-hidden />
-                  </button>
+                  <EditButton label={`Edit ${a.name}`} onClick={() => setEditing(a)} />
                 </li>
               ))}
             </ul>
@@ -143,13 +129,7 @@ export function CatalogSettings() {
         onClose={() => setEditing(null)}
         title={editing === "new" ? "Add test" : "Edit test"}
       >
-        {editing !== null && (
-          <AnalyteForm
-            key={editing === "new" ? "new" : editing.id}
-            analyte={editing === "new" ? null : editing}
-            onDone={() => setEditing(null)}
-          />
-        )}
+        <AnalyteForm analyte={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
       </Dialog>
     </Card>
   );

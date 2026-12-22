@@ -15,14 +15,12 @@ import {
   type Previous,
 } from "../../shared/labs";
 import { cn } from "../lib/utils";
-import { FileChip, fileRef } from "./attachments";
+import { FileChips, fileRef } from "./attachments";
 import { Badge } from "./ui/badge";
 import { Card } from "./ui/card";
 import { VetLink } from "./vets";
 
-const flagOf = (r: LabResultRow) => flagResult(r);
-
-function FlagBadge({ flag }: { flag: Flag | null }) {
+export function FlagBadge({ flag }: { flag: Flag | null }) {
   if (flag === "high") return <Badge tone="danger">High</Badge>;
   if (flag === "low") return <Badge tone="warning">Low</Badge>;
   return null;
@@ -33,7 +31,7 @@ function FlagBadge({ flag }: { flag: Flag | null }) {
  * checked and found in range (a result without a range or a number can't be).
  */
 function flagCounts(report: LabReportWithResults) {
-  const flags = report.results.map(flagOf);
+  const flags = report.results.map((r) => flagResult(r));
   return {
     high: flags.filter((f) => f === "high").length,
     low: flags.filter((f) => f === "low").length,
@@ -49,7 +47,7 @@ function flagCounts(report: LabReportWithResults) {
 export function RangeBar({ result }: { result: LabResultRow }) {
   const position = rangePosition(result.value, result.refLow, result.refHigh);
   if (position == null) return null;
-  const flag = flagOf(result);
+  const flag = flagResult(result);
   return (
     <div className="relative h-2 w-full min-w-20 rounded-full bg-white/5" aria-hidden>
       <div className="absolute inset-y-0 left-[20%] w-[60%] rounded-full bg-success/20" />
@@ -173,15 +171,7 @@ export function LabReportView({
           </div>
         </dl>
         {report.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{report.notes}</p>}
-        {report.attachments.length > 0 && (
-          <ul className="flex flex-wrap gap-2">
-            {report.attachments.map((a) => (
-              <li key={a.id} className="max-w-full">
-                <FileChip file={fileRef(a)} />
-              </li>
-            ))}
-          </ul>
-        )}
+        <FileChips files={report.attachments.map(fileRef)} />
       </Card>
 
       {ANALYTE_CATEGORIES.map((category) => {
@@ -207,7 +197,7 @@ export function LabReportView({
               </thead>
               <tbody className="divide-y divide-border">
                 {rows.map((r) => {
-                  const flag = flagOf(r);
+                  const flag = flagResult(r);
                   const range = formatRange(r.refLow, r.refHigh);
                   return (
                     <tr key={r.id} className={cn(flag && flag !== "normal" && "bg-white/[0.02]")}>

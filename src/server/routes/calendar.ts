@@ -1,9 +1,9 @@
-import { asc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { appointmentInput, type CalendarData } from "../../shared/calendar";
 import type { Db } from "../db";
 import { appointments, medications, pets, vaccinations } from "../db/schema";
-import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
-import { dailyDoseDates, lastDose, latestSupplies } from "./health";
+import { deleteById, error, idParam, parseJson, petParam, type AppContext, type Authed } from "../http";
+import { scheduledMedications } from "./health";
 import { unknownVet } from "./vets";
 
 /**
@@ -12,8 +12,6 @@ import { unknownVet } from "./vets";
  * here reads the server's clock. The daily reminders read the same rows.
  */
 export function calendarData(db: Db): CalendarData {
-  const doseDates = dailyDoseDates(db);
-  const supplies = latestSupplies(db);
   return {
     pets: db
       .select({ id: pets.id, name: pets.name, chartColor: pets.chartColor, deceasedOn: pets.deceasedOn })
@@ -31,26 +29,7 @@ export function calendarData(db: Db): CalendarData {
       .from(vaccinations)
       .orderBy(asc(vaccinations.id))
       .all(),
-    medications: db
-      .select({
-        id: medications.id,
-        petId: medications.petId,
-        drug: medications.drug,
-        startDate: medications.startDate,
-        endDate: medications.endDate,
-        repeatEvery: medications.repeatEvery,
-        repeatUnit: medications.repeatUnit,
-        dosesPerDay: medications.dosesPerDay,
-        amountPerDose: medications.amountPerDose,
-        refillsRemaining: medications.refillsRemaining,
-        supplyWarnDays: medications.supplyWarnDays,
-        lastDose,
-      })
-      .from(medications)
-      .where(or(isNotNull(medications.endDate), isNotNull(medications.repeatEvery), isNotNull(medications.dosesPerDay)))
-      .orderBy(asc(medications.id))
-      .all()
-      .map((m) => ({ ...m, doseDates: doseDates.get(m.id) ?? [], supply: supplies.get(m.id) ?? null })),
+    medications: scheduledMedications(db, asc(medications.id)),
     appointments: db
       .select({
         id: appointments.id,
@@ -73,10 +52,8 @@ export function calendarRoutes({ db }: AppContext, authed: Authed) {
 
     "/api/pets/:id/appointments": {
       POST: authed<"/api/pets/:id/appointments">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !db.select({ id: pets.id }).from(pets).where(eq(pets.id, petId)).get()) {
-          return error(404, "Pet not found");
-        }
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, appointmentInput);
         if ("response" in parsed) return parsed.response;
         const badVet = unknownVet(db, parsed.data.vetId);
@@ -108,11 +85,9 @@ export function calendarRoutes({ db }: AppContext, authed: Authed) {
           .get();
         return row ? Response.json(row) : error(404, "Appointment not found");
       }),
-      DELETE: authed<"/api/appointments/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(appointments).where(eq(appointments.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Appointment not found");
-      }),
+      DELETE: authed<"/api/appointments/:id">((req) =>
+        deleteById(db, appointments, req.params.id, "Appointment not found"),
+      ),
     },
   };
 }

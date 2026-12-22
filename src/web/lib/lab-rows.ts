@@ -1,9 +1,9 @@
 import type { DraftResult } from "../../shared/lab-import";
 import { parseLabValue } from "../../shared/labs";
+import type { Errors } from "./api";
 
 /** One test's row on the lab entry form, as typed. */
 export type Row = { key: number; analyteId: number; valueText: string; unit: string; refLow: string; refHigh: string };
-export type Errors = Record<string, string>;
 
 const SIGNED = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
 

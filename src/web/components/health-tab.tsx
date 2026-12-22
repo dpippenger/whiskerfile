@@ -1,4 +1,4 @@
-import { PackagePlus, Pencil } from "lucide-react";
+import { PackagePlus } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Condition, Medication, MedicationDose, MedicationSupply, Vaccination } from "../../server/db/schema";
 import type { PetHealth } from "../../server/routes/health";
@@ -18,7 +18,7 @@ import {
 import { doseWhen, ruleLabel } from "../../shared/interactions";
 import { supplyStatus } from "../../shared/supply";
 import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
+import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
 import { CourseBadges } from "./course-badges";
 import { MarkGiven } from "./mark-given";
@@ -26,12 +26,12 @@ import { SupplyBadge } from "./supply-badge";
 import { VetLink } from "./vets";
 
 export type HealthEditing =
-  | { type: "vaccination"; record: Vaccination }
-  | { type: "medication"; record: Medication }
-  | { type: "dose"; record: MedicationDose }
+  | { mode: "vaccination"; record: Vaccination }
+  | { mode: "medication"; record: Medication }
+  | { mode: "dose"; record: MedicationDose }
   /** A new refill or count for the medication, or one of its entries to correct. */
-  | { type: "supply"; medication: Medication; record?: MedicationSupply }
-  | { type: "condition"; record: Condition };
+  | { mode: "supply"; medication: Medication; record?: MedicationSupply }
+  | { mode: "condition"; record: Condition };
 
 function DueBadge({ status, dueDate }: { status: DueStatus | null; dueDate: string | null }) {
   if (status === "overdue") return <Badge tone="danger">Overdue since {formatDate(dueDate!)}</Badge>;
@@ -54,14 +54,7 @@ function Row({
   return (
     <li className={muted ? "flex items-center gap-3 py-2 text-muted-foreground" : "flex items-center gap-3 py-2"}>
       <div className="min-w-0 flex-1">{children}</div>
-      <button
-        type="button"
-        onClick={onEdit}
-        aria-label={`Edit ${label}`}
-        className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
-      >
-        <Pencil className="size-4" aria-hidden />
-      </button>
+      <EditButton label={`Edit ${label}`} onClick={onEdit} />
     </li>
   );
 }
@@ -93,65 +86,60 @@ function Footnote({ notes, author }: { notes: string | null; author: string }) {
 
 type Course = PetHealth["medications"][number];
 
-/** Every dose logged for a medication, newest first, each open to correction; closed until asked for. */
-function DoseLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthEditing) => void }) {
-  if (course.doses.length === 0) return null;
+/** A medication's logged entries, counted in the title; closed until asked for, and nothing with none. */
+function Log({ title, children }: { title: string; children: ReactNode[] }) {
+  if (children.length === 0) return null;
   return (
     <details className="mt-1">
       <summary className="flex min-h-11 cursor-pointer items-center text-xs text-muted-foreground hover:text-foreground md:min-h-9">
-        Doses given ({course.doses.length})
+        {title} ({children.length})
       </summary>
-      <ul>
-        {course.doses.map((dose) => (
-          <li key={dose.id} className="flex items-center gap-3">
-            <div className="min-w-0 flex-1 text-xs">
-              <p>
-                {doseWhen(dose)} <span className="text-muted-foreground">· {dose.author}</span>
-              </p>
-              {dose.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{dose.notes}</p>}
-            </div>
-            <button
-              type="button"
-              onClick={() => onEdit({ type: "dose", record: dose })}
-              aria-label={`Edit ${course.drug} dose of ${formatDate(dose.date)}`}
-              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
-            >
-              <Pencil className="size-3.5" aria-hidden />
-            </button>
-          </li>
-        ))}
-      </ul>
+      <ul>{children}</ul>
     </details>
   );
 }
 
-/** Every refill and count of a medication's supply, newest first, each open to correction; closed until asked for. */
-function SupplyLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthEditing) => void }) {
-  if (course.supplies.length === 0) return null;
+/** Every dose logged for a medication, newest first, each open to correction. */
+function DoseLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthEditing) => void }) {
   return (
-    <details className="mt-1">
-      <summary className="flex min-h-11 cursor-pointer items-center text-xs text-muted-foreground hover:text-foreground md:min-h-9">
-        Refills and counts ({course.supplies.length})
-      </summary>
-      <ul>
-        {course.supplies.map((supply) => (
-          <li key={supply.id} className="flex items-center gap-3">
-            <p className="min-w-0 flex-1 text-xs">
-              {supply.kind === "refill" ? "Refill" : "Count"} · {supply.quantity} on hand · {formatDate(supply.date)}{" "}
-              <span className="text-muted-foreground">· {supply.author}</span>
+    <Log title="Doses given">
+      {course.doses.map((dose) => (
+        <li key={dose.id} className="flex items-center gap-3">
+          <div className="min-w-0 flex-1 text-xs">
+            <p>
+              {doseWhen(dose)} <span className="text-muted-foreground">· {dose.author}</span>
             </p>
-            <button
-              type="button"
-              onClick={() => onEdit({ type: "supply", medication: course, record: supply })}
-              aria-label={`Edit ${course.drug} ${supply.kind} of ${formatDate(supply.date)}`}
-              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
-            >
-              <Pencil className="size-3.5" aria-hidden />
-            </button>
-          </li>
-        ))}
-      </ul>
-    </details>
+            {dose.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{dose.notes}</p>}
+          </div>
+          <EditButton
+            label={`Edit ${course.drug} dose of ${formatDate(dose.date)}`}
+            onClick={() => onEdit({ mode: "dose", record: dose })}
+            iconClassName="size-3.5"
+          />
+        </li>
+      ))}
+    </Log>
+  );
+}
+
+/** Every refill and count of a medication's supply, newest first, each open to correction. */
+function SupplyLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthEditing) => void }) {
+  return (
+    <Log title="Refills and counts">
+      {course.supplies.map((supply) => (
+        <li key={supply.id} className="flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-xs">
+            {supply.kind === "refill" ? "Refill" : "Count"} · {supply.quantity} on hand · {formatDate(supply.date)}{" "}
+            <span className="text-muted-foreground">· {supply.author}</span>
+          </p>
+          <EditButton
+            label={`Edit ${course.drug} ${supply.kind} of ${formatDate(supply.date)}`}
+            onClick={() => onEdit({ mode: "supply", medication: course, record: supply })}
+            iconClassName="size-3.5"
+          />
+        </li>
+      ))}
+    </Log>
   );
 }
 
@@ -201,7 +189,7 @@ export function HealthTab({
           <Row
             key={dose.id}
             label={`${dose.vaccine} of ${formatDate(dose.dateGiven)}`}
-            onEdit={() => onEdit({ type: "vaccination", record: dose })}
+            onEdit={() => onEdit({ mode: "vaccination", record: dose })}
           >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-medium">{dose.vaccine}</span>
@@ -223,7 +211,7 @@ export function HealthTab({
                 key={v.id}
                 muted
                 label={`${v.vaccine} of ${formatDate(v.dateGiven)}`}
-                onEdit={() => onEdit({ type: "vaccination", record: v })}
+                onEdit={() => onEdit({ mode: "vaccination", record: v })}
               >
                 <p className="text-xs">
                   Earlier dose · {formatDate(v.dateGiven)}
@@ -261,7 +249,7 @@ export function HealthTab({
             const supply = supplyStatus(m, counted ?? null, today, deceasedOn);
             const supplyTracked = m.amountPerDose != null;
             return (
-              <Row key={m.id} label={m.drug} onEdit={() => onEdit({ type: "medication", record: m })}>
+              <Row key={m.id} label={m.drug} onEdit={() => onEdit({ mode: "medication", record: m })}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium">{m.drug}</span>
                   {stateOf(m) === "upcoming" && <Badge tone="info">Starts {formatDate(m.startDate)}</Badge>}
@@ -317,7 +305,7 @@ export function HealthTab({
                     {supplyTracked && (
                       <Button
                         aria-label={`Update ${m.drug} supply`}
-                        onClick={() => onEdit({ type: "supply", medication: m })}
+                        onClick={() => onEdit({ mode: "supply", medication: m })}
                       >
                         <PackagePlus className="size-4" aria-hidden />
                         Update supply
@@ -334,7 +322,7 @@ export function HealthTab({
 
         <Section title="Conditions" empty="None recorded.">
           {active.map((c) => (
-            <Row key={c.id} label={c.title} onEdit={() => onEdit({ type: "condition", record: c })}>
+            <Row key={c.id} label={c.title} onEdit={() => onEdit({ mode: "condition", record: c })}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium">{c.title}</span>
                 <Badge>{CONDITION_KIND_LABEL[c.kind]}</Badge>
@@ -359,7 +347,7 @@ export function HealthTab({
                     deceasedOn,
                   );
                 return (
-                  <Row key={`m${m.id}`} muted label={m.drug} onEdit={() => onEdit({ type: "medication", record: m })}>
+                  <Row key={`m${m.id}`} muted label={m.drug} onEdit={() => onEdit({ mode: "medication", record: m })}>
                     <p className="text-sm">
                       {m.drug}
                       {m.dose && ` · ${m.dose}`}
@@ -375,7 +363,7 @@ export function HealthTab({
                 );
               }),
               ...resolved.map((c) => (
-                <Row key={`c${c.id}`} muted label={c.title} onEdit={() => onEdit({ type: "condition", record: c })}>
+                <Row key={`c${c.id}`} muted label={c.title} onEdit={() => onEdit({ mode: "condition", record: c })}>
                   <p className="text-sm">{c.title}</p>
                   <p className="text-xs">
                     {CONDITION_KIND_LABEL[c.kind]} · {formatDate(c.date)}

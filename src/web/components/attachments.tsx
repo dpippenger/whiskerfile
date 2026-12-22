@@ -6,7 +6,7 @@ import type { LabReportWithResults } from "../../server/routes/labs";
 import type { AttachmentWithFile, PetRecords } from "../../server/routes/records";
 import { formatDate, localToday } from "../../shared/dates";
 import { attachmentInput } from "../../shared/records";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { downsizeImage } from "../lib/image";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
@@ -165,6 +165,34 @@ export function FileChip({ file, onRemove }: { file: FileRef; onRemove?: () => v
   );
 }
 
+/** A row of file chips, each removable when `onRemove` is given; nothing when there are none. */
+export function FileChips({ files, onRemove }: { files: FileRef[]; onRemove?: (fileId: number) => void }) {
+  if (files.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {files.map((file) => (
+        <li key={file.fileId} className="max-w-full">
+          <FileChip file={file} onRemove={onRemove && (() => onRemove(file.fileId))} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The files attached to a record being edited, starting from those it has; a file is attached once. */
+export function useAttachedFiles(saved: AttachmentWithFile[] = []) {
+  const [files, setFiles] = useState(() => saved.map(fileRef));
+  const attach = (file: FileRef) =>
+    setFiles((list) => (list.some((f) => f.fileId === file.fileId) ? list : [...list, file]));
+  // Picked files upload one after another; the record can't be saved until all are stored.
+  const upload = useMutation({
+    mutationFn: async (picked: File[]) => {
+      for (const file of picked) attach(storedRef(await uploadOriginal(file)));
+    },
+  });
+  return { files, setFiles, attach, upload };
+}
+
 /** Every file kept for a pet, from visits and on its own, newest first. */
 export function FilesTab({
   records,
@@ -248,7 +276,7 @@ export function FileForm({
   const [file, setFile] = useState<FileRef | null>(attachment ? fileRef({ ...attachment, label: null }) : null);
   const [label, setLabel] = useState(attachment?.label ?? "");
   const [date, setDate] = useState(attachment?.date ?? localToday());
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Errors>({});
 
   const changed = () => queryClient.invalidateQueries({ queryKey: ["pets", petId] });
   const upload = useMutation({
@@ -275,9 +303,7 @@ export function FileForm({
     e.preventDefault();
     if (upload.isPending) return;
     const body = { fileId: file?.fileId ?? 0, label, date };
-    const found: Record<string, string> = {};
-    for (const issue of attachmentInput.safeParse(body).error?.issues ?? [])
-      found[issue.path.join(".")] ??= issue.message;
+    const found = issuesToErrors(attachmentInput.safeParse(body).error?.issues);
     if (!file) found.fileId = "Choose a file";
     if (date > localToday()) found.date ??= "Can't be in the future";
     setErrors(found);

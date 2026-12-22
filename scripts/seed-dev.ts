@@ -2,10 +2,11 @@
 // Usage: bun run seed:dev [base URL, default http://localhost:3000]
 
 import { deflateSync } from "node:zlib";
+import { addDays, localToday } from "../src/shared/dates";
 
 const base = process.argv[2] ?? "http://localhost:3000";
 
-async function call<T>(path: string, method: string, body: unknown): Promise<T> {
+async function call<T>(path: string, method: string, body?: unknown): Promise<T> {
   const init: RequestInit =
     body instanceof FormData
       ? { method, body }
@@ -42,31 +43,15 @@ function gradientPng(
   new DataView(header.buffer).setUint32(0, size);
   new DataView(header.buffer).setUint32(4, size);
   header.set([8, 2, 0, 0, 0], 8); // 8-bit RGB
-  const parts = [
+  return Buffer.concat([
     new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", header),
     chunk("IDAT", deflateSync(raw)),
     chunk("IEND", new Uint8Array()),
-  ];
-  const png = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let offset = 0;
-  for (const p of parts) {
-    png.set(p, offset);
-    offset += p.length;
-  }
-  return png;
+  ]);
 }
 
-async function photo(name: string, from: [number, number, number], to: [number, number, number]) {
-  const form = new FormData();
-  form.append("file", new File([gradientPng(320, from, to)], `${name}.png`));
-  return (await call<{ id: number }>("/files", "POST", form)).id;
-}
-
-const registries = (await (await fetch(new URL("/api/chip-registries", base))).json()) as {
-  id: number;
-  name: string;
-}[];
+const registries = await call<{ id: number; name: string }[]>("/chip-registries", "GET");
 const registry = (name: string) => registries.find((r) => r.name === name)?.id ?? null;
 
 // One vet with contact details (the phone number is from the fictional 555-01xx range).
@@ -112,7 +97,7 @@ const pets = [
     microchip: "985112345678903",
     chipRegistryId: registry("HomeAgain"),
     vetId: northside,
-    photoFileId: await photo("miso", [217, 119, 6], [30, 27, 75]),
+    photoFileId: await upload(gradientPng(320, [217, 119, 6], [30, 27, 75]), "miso.png"),
     notes: "Hyperthyroid since 2023. Eats a renal diet.\nHates the carrier; spray Feliway 15 minutes before vet trips.",
   },
   {
@@ -126,7 +111,7 @@ const pets = [
     dobEstimated: true,
     coatColor: "Brown tabby",
     eyeColor: "Amber",
-    photoFileId: await photo("reggie", [120, 72, 40], [12, 74, 110]),
+    photoFileId: await upload(gradientPng(320, [120, 72, 40], [12, 74, 110]), "reggie.png"),
   },
   {
     ...blank,
@@ -138,7 +123,7 @@ const pets = [
     dob: "2025-09-20",
     microchip: "900215004123456",
     chipRegistryId: registry("AKC Reunite"),
-    photoFileId: await photo("biscuit", [250, 204, 21], [190, 24, 93]),
+    photoFileId: await upload(gradientPng(320, [250, 204, 21], [190, 24, 93]), "biscuit.png"),
   },
   {
     ...blank,
@@ -159,12 +144,8 @@ for (const pet of pets) {
 
 // A year of history for the first two pets: monthly weigh-ins, a few vet
 // visits and home exams. Dates are relative to today.
-const daysAgo = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-const ids = (await (await fetch(new URL("/api/pets", base))).json()) as { id: number; name: string }[];
+const daysAgo = (n: number) => addDays(localToday(), -n);
+const ids = await call<{ id: number; name: string }[]>("/pets", "GET");
 const idOf = (name: string) => ids.find((p) => p.name === name)!.id;
 
 const history: [string, number, number][] = [
@@ -252,11 +233,9 @@ console.log("Added a year of weights and visits");
 
 // Two lab reports for Miso, linked to her vet visits. The reference ranges
 // below are made up for trying the UI; they are not medical guidance.
-const analytes = (await (await fetch(new URL("/api/analytes", base))).json()) as { id: number; code: string }[];
+const analytes = await call<{ id: number; code: string }[]>("/analytes", "GET");
 const misoVisits = (
-  (await (await fetch(new URL(`/api/pets/${misoId}/records`, base))).json()) as {
-    entries: { id: number; kind: string; date: string }[];
-  }
+  await call<{ entries: { id: number; kind: string; date: string }[] }>(`/pets/${misoId}/records`, "GET")
 ).entries.filter((e) => e.kind === "vet");
 type Row = [code: string, value: string, unit: string | null, low: number | null, high: number | null];
 const results = (rows: Row[]) =>
