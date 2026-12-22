@@ -2,7 +2,8 @@
 # and Cloudflare Access decides who may use it.
 services:
   app:
-    build: .
+    # Published by .github/workflows/release.yml when a version is tagged.
+    image: ghcr.io/dpippenger/whiskerfile:latest
     restart: unless-stopped
     # Must own ./data and the backup folder on the host.
     user: "${APP_UID:-1000}:${APP_GID:-1000}"

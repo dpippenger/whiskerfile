@@ -1,0 +1,70 @@
+name: Release
+
+# A version tag (v1.2.3) publishes the image compose.yaml runs, as
+# ghcr.io/<owner>/whiskerfile:1.2.3 and :latest, for amd64 and arm64.
+on:
+  push:
+    tags: ["v*"]
+
+# One release at a time, so two tags can't race for `latest`.
+concurrency:
+  group: release
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  # Each architecture builds on a runner of its own kind, so the smoke test
+  # boots the very image that is pushed, Chromium included.
+  build:
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: docker build -t "$IMAGE:${GITHUB_REF_NAME#v}-$ARCH" .
+      - run: .github/scripts/image-smoke.sh "$IMAGE:${GITHUB_REF_NAME#v}-$ARCH"
+      - name: Push the image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          docker push "$IMAGE:${GITHUB_REF_NAME#v}-$ARCH"
+
+  # Joins the two images under the version and `latest`, so each host pulls
+  # the one for its own architecture.
+  publish:
+    timeout-minutes: 5
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Tag the version and latest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:latest" \
+            "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
