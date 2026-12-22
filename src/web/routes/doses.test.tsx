@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { medicationDoses, medications, medicationSupplies } from "../../server/db/schema";
@@ -529,6 +529,28 @@ test("a dose marked as given carries the time, which everyone sees and which can
 
   // A dose logged before times were kept reads as a day alone.
   expect(text(page.getByText("Bravecto").closest("li")!)).toMatch(/Doses given \(1\)Oct 20, 2026 · a/);
+});
+
+test("a dose marked without a connection is refused at once, not logged later with the wrong time", async () => {
+  const { post, miso, doses } = await start();
+  await post(`/api/pets/${miso}/medications`, course("Methimazole"));
+  show("health", miso);
+  const mark = await page.findByRole("button", { name: "Mark Methimazole as given" });
+  const connected = globalThis.fetch;
+  globalThis.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as unknown as typeof fetch;
+  onlineManager.setOnline(false);
+  try {
+    rtl.fireEvent.click(mark);
+    expect((await page.findByRole("alert")).textContent).toBe("Failed to fetch");
+  } finally {
+    globalThis.fetch = connected;
+    onlineManager.setOnline(true);
+  }
+  expect(doses()).toEqual([]);
+  // Tapped again later, it is that tap's time.
+  setSystemTime(new Date(2026, 10, 26, 12, 3));
+  rtl.fireEvent.click(mark);
+  await rtl.waitFor(() => expect(doses()).toMatchObject([{ date: "2026-11-26", time: "12:03" }]));
 });
 
 test("interaction rules are set on the medication form, shown from both sides, and warn before a dose", async () => {

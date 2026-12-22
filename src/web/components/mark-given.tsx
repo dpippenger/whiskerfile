@@ -39,11 +39,10 @@ export function MarkGiven({
   const queryClient = useQueryClient();
   const [conflicts, setConflicts] = useState<DoseConflict[]>([]);
   const log = useMutation({
-    mutationFn: (override: boolean) =>
-      api(`/medications/${medicationId}/doses`, {
-        method: "POST",
-        body: { date: localToday(), time: localTime(), notes: null, override },
-      }),
+    mutationFn: (body: { date: string; time: string; override: boolean }) =>
+      api(`/medications/${medicationId}/doses`, { method: "POST", body: { ...body, notes: null } }),
+    // Without a connection it fails at once and says so, rather than being sent unseen hours later.
+    networkMode: "always",
     onError: (err) => setConflicts(err instanceof ApiError ? err.conflicts : []),
     onSuccess: () => {
       setConflicts([]);
@@ -54,13 +53,15 @@ export function MarkGiven({
       ]);
     },
   });
+  // The time is that of the tap, however long the request takes.
+  const give = (override: boolean) => log.mutate({ date: localToday(), time: localTime(), override });
   if (conflicts.length > 0) {
     return (
       <div role="alert" className={cn("w-full space-y-2 rounded-lg border border-warning/40 p-3", className)}>
         <p className="text-sm font-medium">{drug} was not marked as given</p>
         <ConflictList conflicts={conflicts} />
         <div className="flex flex-wrap gap-2">
-          <Button aria-label={`Give ${drug} anyway`} disabled={log.isPending} onClick={() => log.mutate(true)}>
+          <Button aria-label={`Give ${drug} anyway`} disabled={log.isPending} onClick={() => give(true)}>
             <Check className="size-4" aria-hidden />
             Give anyway
           </Button>
@@ -81,7 +82,7 @@ export function MarkGiven({
   }
   return (
     <span className={cn("inline-flex flex-wrap items-center gap-2", className)}>
-      <Button aria-label={`Mark ${drug} as given`} disabled={log.isPending} onClick={() => log.mutate(false)}>
+      <Button aria-label={`Mark ${drug} as given`} disabled={log.isPending} onClick={() => give(false)}>
         <Check className="size-4" aria-hidden />
         Mark as given
       </Button>
