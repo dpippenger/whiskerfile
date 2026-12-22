@@ -55,20 +55,17 @@ export function VetForm({
       vet
         ? api<Vet>(`/vets/${vet.id}`, { method: "PUT", body: form })
         : api<Vet>("/vets", { method: "POST", body: form }),
-    onSuccess: async (saved) => {
-      // The list is fresh before the caller selects or shows the saved vet.
-      await queryClient.invalidateQueries({ queryKey: ["vets"] });
-      onDone(saved);
-    },
+    // The list is fresh before the caller selects or shows the saved vet.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["vets"] }),
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
   const remove = useMutation({
     mutationFn: () => api(`/vets/${vet!.id}`, { method: "DELETE" }),
+    // Not waited for: the vet's own page would show it as missing before it is left.
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["vets"] });
       // Every record that named the vet has lost its link.
       void queryClient.invalidateQueries({ queryKey: ["pets"] });
-      (onDeleted ?? onDone)();
     },
   });
 
@@ -78,7 +75,7 @@ export function VetForm({
     e.stopPropagation();
     const found = issuesToErrors(vetInput.safeParse(form).error?.issues);
     setErrors(found);
-    if (Object.keys(found).length === 0) save.mutate();
+    if (Object.keys(found).length === 0) save.mutate(undefined, { onSuccess: (saved) => onDone(saved) });
   };
   const field = (name: keyof typeof form) => ({
     id: `${id}-${name}`,
@@ -115,7 +112,7 @@ export function VetForm({
       <FormActions
         onCancel={() => onDone()}
         saving={save.isPending}
-        onDelete={vet ? () => remove.mutate() : undefined}
+        onDelete={vet ? () => remove.mutate(undefined, { onSuccess: () => (onDeleted ?? onDone)() }) : undefined}
         deleting={remove.isPending}
         error={
           Object.keys(errors).length ? "Check the highlighted fields." : (save.error?.message ?? remove.error?.message)

@@ -21,21 +21,18 @@ function RegistryForm({ registry, onDone }: { registry: ChipRegistry | null; onD
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const done = () => {
-    void queryClient.invalidateQueries({ queryKey: ["chip-registries"] });
-    onDone();
-  };
+  const changed = () => queryClient.invalidateQueries({ queryKey: ["chip-registries"] });
   const save = useMutation({
     mutationFn: () =>
       registry
         ? api(`/chip-registries/${registry.id}`, { method: "PUT", body: form })
         : api("/chip-registries", { method: "POST", body: form }),
-    onSuccess: done,
+    onSuccess: changed,
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
   const remove = useMutation({
     mutationFn: () => api(`/chip-registries/${registry!.id}`, { method: "DELETE" }),
-    onSuccess: done,
+    onSuccess: changed,
   });
 
   const submit = (e: FormEvent) => {
@@ -44,7 +41,7 @@ function RegistryForm({ registry, onDone }: { registry: ChipRegistry | null; onD
     const found: Record<string, string> = {};
     for (const issue of result.error?.issues ?? []) found[issue.path.join(".")] ??= issue.message;
     setErrors(found);
-    if (result.success) save.mutate();
+    if (result.success) save.mutate(undefined, { onSuccess: onDone });
   };
 
   const field = (name: keyof typeof form) => ({
@@ -77,7 +74,7 @@ function RegistryForm({ registry, onDone }: { registry: ChipRegistry | null; onD
             onClick={() => {
               save.reset();
               setErrors({});
-              remove.mutate();
+              remove.mutate(undefined, { onSuccess: onDone });
             }}
             disabled={remove.isPending}
           >

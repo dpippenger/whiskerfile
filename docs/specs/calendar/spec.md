@@ -105,7 +105,7 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 2. THE form on the Calendar screen SHALL offer the living pets, pre-selected to the filtered pet if there is one, a date pre-filled with Local_Today, an optional time, a vet picker (vets spec, Requirement 6), a reason and notes. WHEN editing, THE pet SHALL be shown but not changeable. (manual)
 3. WHEN the user saves, THE form SHALL validate with the `appointmentInput` schema the server uses and mark each failing field, with "Check the highlighted fields." beside the actions; field errors the server returns SHALL be shown the same way (manual). IF the date or time is half typed, THEN THE form SHALL mark it and save nothing, rather than store it as empty. (`src/web/routes/forms.test.tsx`)
 4. WHEN editing, THE form SHALL offer Delete with a second, confirming press. (manual)
-5. WHEN a save or delete succeeds, THE dialog SHALL close. WHEN the dialog closes for any reason, a cancel included, THE screen SHALL refetch Calendar_Data, so that an Appointment another device has already recorded or deleted stops being listed. (`src/web/routes/calendar.test.tsx`)
+5. WHEN a save or delete succeeds, THE dialog SHALL close once Calendar_Data has been refetched, unless it was cancelled meanwhile. WHEN the dialog closes for any reason, a cancel included, THE screen SHALL refetch Calendar_Data, so that an Appointment another device has already recorded or deleted stops being listed. (`src/web/routes/calendar.test.tsx`)
 
 ### Requirement 7: Turning an appointment into a vet visit
 

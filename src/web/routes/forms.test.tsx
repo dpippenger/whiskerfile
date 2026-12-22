@@ -104,8 +104,20 @@ async function start() {
   const requests: string[] = [];
   /** While set, reading a pet or vet itself fails as it does without a connection. */
   const network = { down: false };
-  globalThis.fetch = ((path: string, init?: RequestInit) => {
-    requests.push(`${init?.method ?? "GET"} ${path}`);
+  /** Keeps requests that start with `request` waiting; the function it returns lets them through. */
+  const hold = (request: string) => {
+    const gate = Promise.withResolvers<void>();
+    held = { request, open: gate.promise };
+    return () => {
+      held = null;
+      gate.resolve();
+    };
+  };
+  let held: { request: string; open: Promise<void> } | null = null;
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
+    requests.push(request);
+    if (held && request.startsWith(held.request)) await held.open;
     if (network.down && /^\/api\/(pets|vets)\/\d+$/.test(path)) return Promise.reject(new TypeError("Failed to fetch"));
     return api.call(path, {
       method: init?.method,
@@ -115,7 +127,7 @@ async function start() {
   const miso = await post("/api/pets", MISO);
   /** The requests that write, or that ask for a report. */
   const sent = () => requests.filter((r) => !r.startsWith("GET") || r.includes("report.pdf"));
-  return { ...api, post, miso, sent, network };
+  return { ...api, post, miso, requests, sent, network, hold };
 }
 
 function show(path: string, screen: ReactNode) {
@@ -295,6 +307,56 @@ test("a vet being edited survives a failed refetch", async () => {
   const screen = show(`/vets/${vet}`, <VetPage id={vet} />);
   rtl.fireEvent.click(await page.findByRole("button", { name: "Edit" }));
   await typeThroughAnOutage(api, screen, () => dialog("Edit vet").getByLabelText("Notes"));
+});
+
+test("a saved visit stays open until the page has it, so opening it again starts from what was saved", async () => {
+  const { post, miso, requests, hold } = await start();
+  const visit = { kind: "vet", date: "2026-11-20", vetId: null, reason: "Recheck", notes: "", vitals: {}, fileIds: [] };
+  await post(`/api/pets/${miso}/entries`, visit);
+  show(`/pets/${miso}`, <PetProfile id={miso} />);
+  const edit = await page.findByRole("button", { name: /^Edit vet visit of/ });
+  rtl.fireEvent.click(edit);
+  rtl.fireEvent.change(dialog("Edit vet visit").getByLabelText("Notes"), { target: { value: "Heart murmur" } });
+  const read = `GET /api/pets/${miso}/records`;
+  const before = requests.filter((r) => r === read).length;
+  const release = hold(read);
+  rtl.fireEvent.click(dialog("Edit vet visit").getByRole("button", { name: "Save" }));
+  await rtl.waitFor(() => expect(requests.filter((r) => r === read)).toHaveLength(before + 1));
+  expect(dialog("Edit vet visit").getByRole("button", { name: "Saving…" })).toHaveProperty("disabled", true);
+  release();
+  await rtl.waitFor(() => expect(page.queryByRole("dialog", { name: "Edit vet visit" })).toBeNull());
+  rtl.fireEvent.click(page.getByRole("button", { name: /^Edit vet visit of/ }));
+  expect(dialog("Edit vet visit").getByLabelText("Notes")).toHaveProperty("value", "Heart murmur");
+});
+
+test("a save that finishes after its form was cancelled leaves the next form open", async () => {
+  const { miso, requests, hold } = await start();
+  show(`/pets/${miso}`, <PetProfile id={miso} />);
+  const add = async (choice: RegExp) => {
+    rtl.fireEvent.click(await page.findByRole("button", { name: "Add record" }));
+    rtl.fireEvent.click(dialog("Add record").getByRole("button", { name: choice }));
+  };
+  const read = `GET /api/pets/${miso}/records`;
+  for (const [choice, title, label, value, path] of [
+    [/^Weight/, "Add weight", /^Weight/, "9", "measurements"],
+    [/^Vaccination/, "Add vaccination", "Vaccine", "Rabies", "vaccinations"],
+  ] as const) {
+    await add(choice);
+    rtl.fireEvent.change(dialog(title).getByLabelText(label), { target: { value } });
+    const before = requests.filter((r) => r === read).length;
+    const release = hold(`POST /api/pets/${miso}/${path}`);
+    rtl.fireEvent.click(dialog(title).getByRole("button", { name: "Save" }));
+    await rtl.waitFor(() => expect(requests).toContain(`POST /api/pets/${miso}/${path}`));
+    rtl.fireEvent.click(dialog(title).getByRole("button", { name: "Cancel" }));
+    await add(/^Home exam/);
+    rtl.fireEvent.change(dialog("Add home exam").getByLabelText("Notes"), { target: { value: "Limping" } });
+    release();
+    // Saved, and the page has read itself again.
+    await rtl.waitFor(() => expect(requests.filter((r) => r === read)).toHaveLength(before + 1));
+    await rtl.act(async () => {});
+    expect(dialog("Add home exam").getByLabelText("Notes")).toHaveProperty("value", "Limping");
+    rtl.fireEvent.click(dialog("Add home exam").getByRole("button", { name: "Cancel" }));
+  }
 });
 
 test("a pet or vet that can't be read at all shows only why", async () => {

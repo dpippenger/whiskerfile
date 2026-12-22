@@ -181,7 +181,7 @@ The spec describes the system as built. Where a criterion is proven by a test, t
 6. THE weight form SHALL require a weight. The file form SHALL require a file and fill the label from the file name without its extension. WHEN a form opens for a new record, its date SHALL default to today. (manual)
 7. WHEN deleting an Entry or a weigh-in, THE web app SHALL require a second click on "Confirm delete". A Standalone_File's "Remove" SHALL act on one click. (manual)
 8. WHILE at phone widths, THE dialog SHALL fill the screen with Save pinned to its bottom edge. (manual)
-9. WHEN a record is saved or deleted, THE web app SHALL refresh the pet's queries. (manual)
+9. WHEN a record is saved or deleted, THE web app SHALL refresh the pet's queries, and close the form only once they are fresh, so that the record opened again starts from what was saved. IF the form was cancelled meanwhile, THEN a form opened since SHALL stay open. (`src/web/routes/forms.test.tsx`)
 
 ## Diagrams
 

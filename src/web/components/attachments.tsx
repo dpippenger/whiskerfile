@@ -250,10 +250,7 @@ export function FileForm({
   const [date, setDate] = useState(attachment?.date ?? localToday());
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const done = () => {
-    void queryClient.invalidateQueries({ queryKey: ["pets", petId] });
-    onDone();
-  };
+  const changed = () => queryClient.invalidateQueries({ queryKey: ["pets", petId] });
   const upload = useMutation({
     mutationFn: uploadOriginal,
     onSuccess: (stored) => {
@@ -266,12 +263,12 @@ export function FileForm({
       attachment
         ? api(`/attachments/${attachment.id}`, { method: "PUT", body })
         : api(`/pets/${petId}/attachments`, { method: "POST", body }),
-    onSuccess: done,
+    onSuccess: changed,
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
   const remove = useMutation({
     mutationFn: () => api(`/attachments/${attachment!.id}`, { method: "DELETE" }),
-    onSuccess: done,
+    onSuccess: changed,
   });
 
   const submit = (e: FormEvent) => {
@@ -284,7 +281,7 @@ export function FileForm({
     if (!file) found.fileId = "Choose a file";
     if (date > localToday()) found.date ??= "Can't be in the future";
     setErrors(found);
-    if (Object.keys(found).length === 0) save.mutate(attachment ? { label, date } : body);
+    if (Object.keys(found).length === 0) save.mutate(attachment ? { label, date } : body, { onSuccess: onDone });
   };
 
   return (
@@ -322,7 +319,12 @@ export function FileForm({
       )}
       <div className="flex flex-wrap items-center gap-2 max-md:sticky max-md:-bottom-4 max-md:-mx-4 max-md:border-t max-md:border-border max-md:bg-elevated max-md:px-4 max-md:py-3">
         {attachment && (
-          <Button variant="ghost" className="text-danger" onClick={() => remove.mutate()} disabled={remove.isPending}>
+          <Button
+            variant="ghost"
+            className="text-danger"
+            onClick={() => remove.mutate(undefined, { onSuccess: onDone })}
+            disabled={remove.isPending}
+          >
             Remove
           </Button>
         )}

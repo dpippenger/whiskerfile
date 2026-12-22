@@ -169,7 +169,7 @@ This spec covers the three record types, their validation and API, the Health ta
 5. IF a vaccination's date given, or a condition's date or resolved date, is after Local_Today, THEN THE form SHALL refuse it with "Can't be in the future" (a stricter bound than the shared schema's own tomorrow-in-UTC one), and those date inputs SHALL carry `max` = Local_Today. (manual)
 6. THE medication form SHALL accept start and end dates in the future, so a course can be entered ahead of time. (manual)
 7. WHEN editing, THE form SHALL offer Delete, which turns into "Confirm delete" on the first press, deletes on the second, and disarms when it loses focus. (manual)
-8. WHEN a save or delete succeeds, THE form SHALL refresh the pet's cached queries and the pet list, then close. (manual)
+8. WHEN a save or delete succeeds, THE form SHALL refresh the pet's cached queries and the pet list, wait for them, then close. IF the form was cancelled meanwhile, THEN a form opened since SHALL stay open. (`src/web/routes/forms.test.tsx`)
 9. IF an optional date, time or number is half typed or doesn't exist when the user saves, THEN THE form SHALL mark it "Finish or clear this date" (or time, or number) and save nothing, rather than store it as empty; a required one is refused with its own error. (`src/web/routes/forms.test.tsx`)
 
 ### Requirement 9: Dashboard alerts

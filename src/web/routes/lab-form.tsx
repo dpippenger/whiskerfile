@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Copy, Plus, ScanText, X } from "lucide-react";
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useLocation } from "wouter";
@@ -19,7 +19,7 @@ import {
 import { matchPrintedVet, vetLabel } from "../../shared/vets";
 import { FileChip, FilePicker, fileRef, storedRef, uploadOriginal, type FileRef } from "../components/attachments";
 import { Page } from "../components/page";
-import { DeleteButton } from "../components/record-forms";
+import { DeleteButton, useRecordsChanged } from "../components/record-forms";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
@@ -197,7 +197,7 @@ function LabForm({
 }) {
   const id = useId();
   const [, navigate] = useLocation();
-  const queryClient = useQueryClient();
+  const changed = useRecordsChanged(petId);
   const records = useRecords(petId);
   const grid = useRef<HTMLDivElement>(null);
   const [errors, setErrors] = useState<Errors>({});
@@ -334,29 +334,20 @@ function LabForm({
     target?.select();
   };
 
-  // Waits for the pet's data to refetch before leaving, so the next page never shows the
-  // report as missing or with its old values; the button stays in its saving state meanwhile.
-  const done = async (saved: { id: number }) => {
-    void queryClient.invalidateQueries({ queryKey: ["pets"], exact: true });
-    await queryClient.invalidateQueries({ queryKey: ["pets", petId] });
-    navigate(`/pets/${petId}/labs/${saved.id}`);
-  };
   const save = useMutation({
     mutationFn: (body: object) =>
       report
         ? api<LabReport>(`/labs/${report.id}`, { method: "PUT", body })
         : api<LabReport>(`/pets/${petId}/labs`, { method: "POST", body }),
-    onSuccess: (saved) => done(saved),
+    // Waits for the pet's data to refetch before leaving, so the next page never shows the
+    // report as missing or with its old values; the button stays in its saving state meanwhile.
+    onSuccess: changed,
     onError: (err) => err instanceof ApiError && setErrors(rowErrors(err.fields, rows)),
   });
   const remove = useMutation({
     mutationFn: () => api(`/labs/${report!.id}`, { method: "DELETE" }),
-    // Leave first: the form's report is gone, so waiting here would show it as missing.
-    onSuccess: () => {
-      navigate(`/pets/${petId}/labs`);
-      void queryClient.invalidateQueries({ queryKey: ["pets", petId] });
-      void queryClient.invalidateQueries({ queryKey: ["pets"], exact: true });
-    },
+    // Not waited for: the form's report is gone, so waiting here would show it as missing.
+    onSuccess: () => void changed(),
   });
 
   const submit = (e: FormEvent) => {
@@ -376,7 +367,8 @@ function LabForm({
     if (meta.date > localToday()) found.date ??= "Can't be in the future";
     const mapped = rowErrors(found, rows);
     setErrors(mapped);
-    if (Object.keys(mapped).length === 0) save.mutate(body);
+    if (Object.keys(mapped).length === 0)
+      save.mutate(body, { onSuccess: (saved) => navigate(`/pets/${petId}/labs/${saved.id}`) });
   };
 
   const visits = (records.data?.entries ?? []).filter((e) => e.kind === "vet");
@@ -630,7 +622,12 @@ function LabForm({
       </Card>
 
       <div className="flex flex-wrap items-center gap-2 max-md:sticky max-md:bottom-16 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:border-border max-md:bg-background max-md:px-4 max-md:py-3">
-        {report && <DeleteButton onConfirm={() => remove.mutate()} pending={remove.isPending} />}
+        {report && (
+          <DeleteButton
+            onConfirm={() => remove.mutate(undefined, { onSuccess: () => navigate(`/pets/${petId}/labs`) })}
+            pending={remove.isPending}
+          />
+        )}
         {(save.error || remove.error) && !Object.keys(errors).length && (
           <p className="text-danger">{(save.error ?? remove.error)!.message}</p>
         )}

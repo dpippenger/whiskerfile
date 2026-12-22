@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import type { ZodType } from "zod";
 import type { Condition, Medication, MedicationDose, MedicationSupply, Vaccination } from "../../server/db/schema";
@@ -23,7 +23,7 @@ import type { DoseConflict } from "../../shared/interactions";
 import { api, ApiError } from "../lib/api";
 import { ConflictList } from "./mark-given";
 import { Field, Input, Select, Textarea } from "./ui/field";
-import { addUnfinished, FormActions, issuesToErrors, type Errors } from "./record-forms";
+import { addUnfinished, FormActions, issuesToErrors, useRecordsChanged, type Errors } from "./record-forms";
 import { VetPicker } from "./vets";
 
 // A dose is only ever edited here; "Mark as given" adds one.
@@ -48,24 +48,19 @@ function useHealthForm<F extends Record<string, string>>(
   addTo = `/pets/${petId}/${path}`,
 ) {
   const id = useId();
-  const queryClient = useQueryClient();
+  const changed = useRecordsChanged(petId);
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<Errors>({});
   // The interaction rules a refused dose breaks, with the body that was refused: saving that same
   // body again keeps the dose anyway, and any other body is checked afresh.
   const [refused, setRefused] = useState<{ body: string; conflicts: DoseConflict[] } | null>(null);
   const conflicts = refused?.body === JSON.stringify(toBody(form)) ? refused.conflicts : [];
-  const done = () => {
-    void queryClient.invalidateQueries({ queryKey: ["pets", petId] });
-    void queryClient.invalidateQueries({ queryKey: ["pets"], exact: true });
-    onDone();
-  };
   const save = useMutation({
     mutationFn: ({ body, override }: { body: object; override: boolean }) => {
       if (override) body = { ...body, override };
       return existingId ? api(`/${path}/${existingId}`, { method: "PUT", body }) : api(addTo, { method: "POST", body });
     },
-    onSuccess: done,
+    onSuccess: changed,
     // The warning belongs to the body that was sent, whatever the form reads by the time the answer comes.
     onError: (err, { body }) => {
       if (!(err instanceof ApiError)) return;
@@ -75,7 +70,7 @@ function useHealthForm<F extends Record<string, string>>(
   });
   const remove = useMutation({
     mutationFn: () => api(`/${path}/${existingId}`, { method: "DELETE" }),
-    onSuccess: done,
+    onSuccess: changed,
   });
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -84,7 +79,8 @@ function useHealthForm<F extends Record<string, string>>(
     for (const name of pastOnly) if (form[name] && form[name]! > localToday()) found[name] ??= "Can't be in the future";
     addUnfinished(found, e.currentTarget, id);
     setErrors(found);
-    if (Object.keys(found).length === 0) save.mutate({ body: toBody(form), override: conflicts.length > 0 });
+    if (Object.keys(found).length === 0)
+      save.mutate({ body: toBody(form), override: conflicts.length > 0 }, { onSuccess: onDone });
   };
   const field = (name: keyof F & string) => ({
     id: `${id}-${name}`,
@@ -97,7 +93,7 @@ function useHealthForm<F extends Record<string, string>>(
     <FormActions
       onCancel={onDone}
       saving={save.isPending}
-      onDelete={existingId ? () => remove.mutate() : undefined}
+      onDelete={existingId ? () => remove.mutate(undefined, { onSuccess: onDone }) : undefined}
       deleting={remove.isPending}
       error={
         Object.keys(errors).length ? "Check the highlighted fields." : (save.error?.message ?? remove.error?.message)
