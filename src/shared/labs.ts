@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isFutureDate, isIsoDate } from "./dates";
+import { optionalText, pastDate } from "./fields";
 import { vetIdInput } from "./vets";
 
 // A lab result is kept exactly as printed ("1.20", "<0.5", "Negative"), with
@@ -124,14 +124,6 @@ export function rangePosition(value: number | null, refLow: number | null, refHi
   return Math.min(1, Math.max(0, position));
 }
 
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .transform((s) => s || null)
-    .nullable();
-
 const refLimit = z.number().finite().nullable();
 
 export const labResultInput = z
@@ -150,11 +142,8 @@ export const labResultInput = z
 
 export const labReportInput = z
   .object({
-    // The sample was already taken; the form refuses after the user's local today first.
-    date: z
-      .string()
-      .refine(isIsoDate, "Use a valid date")
-      .refine((s) => !isIsoDate(s) || !isFutureDate(s), "Can't be in the future"),
+    // The sample was already taken.
+    date: pastDate,
     // The vet who ordered the test, if saved.
     vetId: vetIdInput,
     source: z.enum(LAB_SOURCES),

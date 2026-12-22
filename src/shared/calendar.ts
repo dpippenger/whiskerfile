@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isIsoDate } from "./dates";
+import { date, optionalText, optionalTime } from "./fields";
 import { nextDailyDose, nextDoseDue, vaccineStatus, type Repeating } from "./health";
 import { supplyStatus, type Supplied, type SupplyCount } from "./supply";
 import { vetIdInput } from "./vets";
@@ -11,25 +11,11 @@ import { vetIdInput } from "./vets";
 // they counted and the amount they use. Nothing here invents a schedule, and
 // every status comes from the `today` the caller passes (the browser's own).
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .transform((s) => s || null)
-    .nullable();
-
 /** A visit that is booked but has not happened; its day may be past or future. */
 export const appointmentInput = z.object({
-  date: z.string().refine(isIsoDate, "Use a valid date"),
+  date,
   // Clock time at the clinic, "HH:MM"; empty when only the day is known.
-  time: z
-    .string()
-    .refine((s) => s === "" || TIME.test(s), "Use a valid time")
-    .transform((s) => s || null)
-    .nullable(),
+  time: optionalTime,
   vetId: vetIdInput,
   reason: optionalText(200),
   notes: optionalText(2000),
