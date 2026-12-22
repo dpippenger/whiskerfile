@@ -21,7 +21,7 @@ format: node_modules ## Format the code
 format-check: node_modules ## Check formatting, no write
 	bun run format:check
 
-lint: node_modules ## Lint (bun lint from the pinned canary)
+lint: node_modules ## Lint (bun lint)
 	bun run lint
 
 typecheck: node_modules ## Type check

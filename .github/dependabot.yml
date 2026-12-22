@@ -2,8 +2,8 @@ version: 2
 # Every entry pins the commit prefix so the pull requests pass commitlint, and
 # waits a week after a release before proposing it.
 updates:
-  # package.json and bun.lock. .bun-version and .bun-canary-version are not
-  # tracked by any ecosystem and move by hand.
+  # package.json and bun.lock. .bun-version is not tracked by any ecosystem and
+  # moves by hand.
   - package-ecosystem: "bun"
     directory: "/"
     schedule:
