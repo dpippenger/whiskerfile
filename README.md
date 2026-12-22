@@ -37,17 +37,31 @@ You need Docker, a domain on Cloudflare, and a Cloudflare Zero Trust team (the f
 
 1. In Zero Trust, create a tunnel and copy its token. Add a public hostname to it (for example `pets.example.com`) with the service `http://app:3000`.
 2. Create a self-hosted Access application for that hostname. Add Google as a login method and a policy that allows only your household's email addresses. Copy the application's Audience (AUD) tag.
-3. Copy `.env.example` to `.env` and fill in `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` and `TUNNEL_TOKEN`.
+3. Put `compose.yaml` and `.env.example` in a folder on the host (the rest of the repository is not needed). Copy `.env.example` to `.env` and fill in `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` and `TUNNEL_TOKEN`.
 4. Create the data and backup folders yourself, so they belong to you and not to root, then start it:
 
    ```sh
    mkdir -p data backups
-   docker compose up -d --build
+   docker compose up -d
    ```
+
+   Compose pulls the published image, `ghcr.io/dpippenger/whiskerfile:latest`, which exists for amd64 and arm64 hosts.
 
    The app runs as user 1000. If `id -u` prints something else, set `APP_UID` and `APP_GID` in `.env`. A custom `BACKUP_PATH` must exist and be writable by that user.
 
 The app container publishes no port on the host, so the tunnel is the only way in. The app also verifies Cloudflare's signed header on every `/api` request and rejects anything without it; the health check, icons and the app page itself hold no data and are served without one.
+
+## Updates
+
+Each release is published as `ghcr.io/dpippenger/whiskerfile:<version>` and as `latest`. To update, run this in the folder that holds `compose.yaml`; containers are recreated only when their image changed:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+To update automatically, schedule that command daily, shortly after the nightly backup (03:30 with the default `BACKUP_CRON`), so a snapshot always exists from before a release changes the database. On a Synology NAS: Control Panel, Task Scheduler, Create, Scheduled Task, User-defined script, run as `root`, with `cd /volume1/docker/whiskerfile &&` in front of the command.
+
+To stay on one version or go back to one, replace `latest` in `compose.yaml` with the version, such as `1.2.3`. Going back past a release that changed the database also needs the snapshot from before it (see Backups).
 
 ## Health reports
 
@@ -100,6 +114,8 @@ make help  # each check as its own target
 ```
 
 `make image` boots the production image and checks that the front end is bundled and a report prints. CI installs the Bun named in `.bun-version`, which must match the `Dockerfile`.
+
+To release, push a version tag from `main` (`git tag v1.2.3 && git push origin v1.2.3`). The release workflow (`.github/workflows/release.yml`) builds the image for amd64 and arm64, each on a runner of its own kind, smoke tests both, and publishes them as `ghcr.io/dpippenger/whiskerfile:1.2.3` and `latest`. Every `v*` tag moves `latest`.
 
 Lint is `bun lint` with the rules in `.oxlintrc.json`.
 

@@ -146,6 +146,9 @@ Pets, records, labs, trends, health records, PDF reports and AI lab import have 
 4. IF `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` or `TUNNEL_TOKEN` is unset, THE compose file SHALL refuse to start (`:?`) (manual)
 5. THE compose `cloudflared` service SHALL run `tunnel --no-autoupdate run` with `TUNNEL_TOKEN`, reaching the app at `http://app:3000` on the compose network (manual)
 6. THE `.env.example` SHALL list every variable compose reads, with `APP_UID`/`APP_GID` explained (manual)
+7. THE compose `app` service SHALL run the published image `ghcr.io/dpippenger/whiskerfile:latest` and SHALL NOT build one (manual)
+8. WHEN a `v*` tag is pushed, THE release workflow SHALL build the image for `linux/amd64` and `linux/arm64`, smoke test each, and publish them together under the version without its `v` and under `latest` (manual)
+9. THE README SHALL document updating by pulling the image, scheduling that after the nightly backup, and pinning a version (manual)
 
 ### Requirement 10: App shell, tokens and screen widths
 
