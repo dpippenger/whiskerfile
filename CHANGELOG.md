@@ -32,6 +32,9 @@
 - API: dates in the future (later than tomorrow in UTC, to allow for the browser's time zone) are refused for visits, weights, files, lab reports, a pet's birth and passing dates, vaccinations and conditions, as the forms already did.
 - Backups: a backup that fails after its database snapshot is written records the snapshot with the failed run, so it stays listed and downloadable.
 - The server finds its migrations wherever it is started from.
+- Backups: a file that was damaged when it was backed up is copied again once it has been repaired, and a damaged file never replaces a good copy.
+- Files: after a backup is restored, a browser no longer shows an older file it had kept in place of a new one.
+- Lab document import: a reading that takes too long ends with the app's own message, before Cloudflare cuts it off with an error.
 - README: Cloudflare's signed header is checked on every `/api` request, not every request.
 
 ### Development
