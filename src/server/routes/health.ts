@@ -17,7 +17,6 @@ import {
   medicationInteractions,
   medications,
   medicationSupplies,
-  pets,
   users,
   vaccinations,
   type Condition,
@@ -26,7 +25,7 @@ import {
   type MedicationSupply,
   type Vaccination,
 } from "../db/schema";
-import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
+import { deleteById, error, idParam, parseJson, petParam, type AppContext, type Authed } from "../http";
 import { unknownVet } from "./vets";
 
 type WithAuthor<T> = T & { author: string };
@@ -259,8 +258,6 @@ function conflictsFor(db: Db, medicationId: number, at: DoseAt): DoseConflict[] 
 const conflictResponse = (conflicts: DoseConflict[]) =>
   Response.json({ error: "This dose breaks a rule with another medication", conflicts }, { status: 409 });
 
-const petExists = (db: Db, id: number) => !!db.select({ id: pets.id }).from(pets).where(eq(pets.id, id)).get();
-
 /** A pet's vaccinations, medications and conditions, newest first, with who added each. */
 export function petHealth(db: Db, petId: number): PetHealth {
   const doses = db
@@ -324,16 +321,16 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
     // A pet's vaccinations, medications and conditions, newest first.
     "/api/pets/:id/health": {
       GET: authed<"/api/pets/:id/health">((req) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         return Response.json(petHealth(db, petId));
       }),
     },
 
     "/api/pets/:id/vaccinations": {
       POST: authed<"/api/pets/:id/vaccinations">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, vaccinationInput);
         if ("response" in parsed) return parsed.response;
         const badVet = unknownVet(db, parsed.data.vetId);
@@ -357,17 +354,15 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         const row = db.update(vaccinations).set(parsed.data).where(eq(vaccinations.id, id)).returning().get();
         return row ? Response.json(row) : error(404, "Vaccination not found");
       }),
-      DELETE: authed<"/api/vaccinations/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(vaccinations).where(eq(vaccinations.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Vaccination not found");
-      }),
+      DELETE: authed<"/api/vaccinations/:id">((req) =>
+        deleteById(db, vaccinations, req.params.id, "Vaccination not found"),
+      ),
     },
 
     "/api/pets/:id/medications": {
       POST: authed<"/api/pets/:id/medications">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, medicationInput);
         if ("response" in parsed) return parsed.response;
         const { interactions = [], ...fields } = parsed.data;
@@ -402,11 +397,9 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         });
         return row ? Response.json(row) : error(404, "Medication not found");
       }),
-      DELETE: authed<"/api/medications/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(medications).where(eq(medications.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Medication not found");
-      }),
+      DELETE: authed<"/api/medications/:id">((req) =>
+        deleteById(db, medications, req.params.id, "Medication not found"),
+      ),
     },
 
     // The dose log: each dose given, with who logged it. Several on one day are fine.
@@ -447,11 +440,9 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         const row = db.update(medicationDoses).set(dose).where(eq(medicationDoses.id, existing.id)).returning().get();
         return row ? Response.json(row) : error(404, "Dose not found");
       }),
-      DELETE: authed<"/api/medication-doses/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(medicationDoses).where(eq(medicationDoses.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Dose not found");
-      }),
+      DELETE: authed<"/api/medication-doses/:id">((req) =>
+        deleteById(db, medicationDoses, req.params.id, "Dose not found"),
+      ),
     },
 
     // Refills and counts: what was on hand on a day. The latest one is what the run-out estimate starts from.
@@ -498,19 +489,15 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
           .get();
         return row ? Response.json(row) : error(404, "Supply entry not found");
       }),
-      DELETE: authed<"/api/medication-supplies/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id
-          ? db.delete(medicationSupplies).where(eq(medicationSupplies.id, id)).returning().get()
-          : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Supply entry not found");
-      }),
+      DELETE: authed<"/api/medication-supplies/:id">((req) =>
+        deleteById(db, medicationSupplies, req.params.id, "Supply entry not found"),
+      ),
     },
 
     "/api/pets/:id/conditions": {
       POST: authed<"/api/pets/:id/conditions">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, conditionInput);
         if ("response" in parsed) return parsed.response;
         const row = db
@@ -530,11 +517,7 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         const row = db.update(conditions).set(parsed.data).where(eq(conditions.id, id)).returning().get();
         return row ? Response.json(row) : error(404, "Condition not found");
       }),
-      DELETE: authed<"/api/conditions/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(conditions).where(eq(conditions.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Condition not found");
-      }),
+      DELETE: authed<"/api/conditions/:id">((req) => deleteById(db, conditions, req.params.id, "Condition not found")),
     },
   };
 }

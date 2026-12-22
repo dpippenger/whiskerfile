@@ -9,14 +9,13 @@ import {
   files,
   labReports,
   measurements,
-  pets,
   users,
   type Attachment,
   type Entry,
   type Measurement,
   type StoredFile,
 } from "../db/schema";
-import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
+import { deleteById, error, idParam, parseJson, petParam, type AppContext, type Authed } from "../http";
 import { unknownVet } from "./vets";
 import type { z } from "zod";
 
@@ -36,8 +35,6 @@ export type PetRecords = {
   measurements: MeasurementWithAuthor[];
   attachments: AttachmentWithFile[];
 };
-
-const petExists = (db: Db, id: number) => !!db.select({ id: pets.id }).from(pets).where(eq(pets.id, id)).get();
 
 /** Ids from the list that are not stored files. */
 export function unknownFiles(db: Db, ids: number[]): number[] {
@@ -236,8 +233,8 @@ export function recordRoutes({ db }: AppContext, authed: Authed) {
     // Visits, home exams and standalone readings, newest first.
     "/api/pets/:id/records": {
       GET: authed<"/api/pets/:id/records">((req) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         return Response.json(records(petId));
       }),
     },
@@ -245,8 +242,8 @@ export function recordRoutes({ db }: AppContext, authed: Authed) {
     // Every reading of one kind, oldest first, whether taken at a visit or on its own.
     "/api/pets/:id/measurements": {
       GET: authed<"/api/pets/:id/measurements">((req) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const kind = new URL(req.url).searchParams.get("kind");
         if (!VITALS.includes(kind as Vital)) return error(400, `kind must be one of ${VITALS.join(", ")}`);
         return Response.json(
@@ -259,8 +256,8 @@ export function recordRoutes({ db }: AppContext, authed: Authed) {
         );
       }),
       POST: authed<"/api/pets/:id/measurements">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, measurementInput);
         if ("response" in parsed) return parsed.response;
         // Other vitals are recorded with a visit; the app can only edit weights on their own.
@@ -278,8 +275,8 @@ export function recordRoutes({ db }: AppContext, authed: Authed) {
 
     "/api/pets/:id/entries": {
       POST: authed<"/api/pets/:id/entries">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, entryInput);
         if ("response" in parsed) return parsed.response;
         if (unknownFiles(db, parsed.data.fileIds ?? []).length) return unknownFileError("fileIds");
@@ -302,18 +299,14 @@ export function recordRoutes({ db }: AppContext, authed: Authed) {
         if (invalid) return invalid;
         return Response.json(saveEntry(db, existing.petId, user.id, parsed.data, existing.id));
       }),
-      DELETE: authed<"/api/entries/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(entries).where(eq(entries.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Entry not found");
-      }),
+      DELETE: authed<"/api/entries/:id">((req) => deleteById(db, entries, req.params.id, "Entry not found")),
     },
 
     // A file filed under the pet on its own, outside any visit.
     "/api/pets/:id/attachments": {
       POST: authed<"/api/pets/:id/attachments">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(db, petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, attachmentInput);
         if ("response" in parsed) return parsed.response;
         if (unknownFiles(db, [parsed.data.fileId]).length) return unknownFileError("fileId");

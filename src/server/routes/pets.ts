@@ -14,7 +14,7 @@ import {
   type Vaccination,
 } from "../db/schema";
 import { IMAGE_TYPES } from "../files";
-import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
+import { deleteById, error, idParam, parseJson, type AppContext, type Authed } from "../http";
 import { scheduledMedications } from "./health";
 import { unknownVet } from "./vets";
 import type { z } from "zod";
@@ -188,11 +188,7 @@ export function petRoutes({ db }: AppContext, authed: Authed) {
           .get();
         return pet ? Response.json(pet) : error(404, "Pet not found");
       }),
-      DELETE: authed<"/api/pets/:id">((req) => {
-        const id = idParam(req.params.id);
-        const pet = id ? db.delete(pets).where(eq(pets.id, id)).returning().get() : undefined;
-        return pet ? new Response(null, { status: 204 }) : error(404, "Pet not found");
-      }),
+      DELETE: authed<"/api/pets/:id">((req) => deleteById(db, pets, req.params.id, "Pet not found")),
     },
   };
 }

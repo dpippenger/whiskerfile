@@ -2,7 +2,7 @@ import { and, asc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { deviceLabel, reminderPreferencesInput } from "../../shared/reminders";
 import { pushDevices, users, type PushDevice, type User } from "../db/schema";
-import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
+import { deleteById, error, idParam, parseJson, type AppContext, type Authed } from "../http";
 import { PUSH_TIMEOUT_SECONDS } from "../push";
 import { accepted, deliver } from "../reminders";
 
@@ -137,11 +137,9 @@ export function reminderRoutes(ctx: AppContext, authed: Authed) {
     "/api/reminders/devices/:id": {
       // Anyone in the household may remove any device: it is how reminders are
       // stopped for a device that is lost, or whose owner can no longer sign in.
-      DELETE: authed<"/api/reminders/devices/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(pushDevices).where(eq(pushDevices.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Device not found");
-      }),
+      DELETE: authed<"/api/reminders/devices/:id">((req) =>
+        deleteById(db, pushDevices, req.params.id, "Device not found"),
+      ),
     },
 
     "/api/reminders/devices/:id/test": {

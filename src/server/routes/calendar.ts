@@ -2,7 +2,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { appointmentInput, type CalendarData } from "../../shared/calendar";
 import type { Db } from "../db";
 import { appointments, medications, pets, vaccinations } from "../db/schema";
-import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
+import { deleteById, error, idParam, parseJson, petParam, type AppContext, type Authed } from "../http";
 import { scheduledMedications } from "./health";
 import { unknownVet } from "./vets";
 
@@ -52,10 +52,8 @@ export function calendarRoutes({ db }: AppContext, authed: Authed) {
 
     "/api/pets/:id/appointments": {
       POST: authed<"/api/pets/:id/appointments">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !db.select({ id: pets.id }).from(pets).where(eq(pets.id, petId)).get()) {
-          return error(404, "Pet not found");
-        }
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, appointmentInput);
         if ("response" in parsed) return parsed.response;
         const badVet = unknownVet(db, parsed.data.vetId);
@@ -87,11 +85,9 @@ export function calendarRoutes({ db }: AppContext, authed: Authed) {
           .get();
         return row ? Response.json(row) : error(404, "Appointment not found");
       }),
-      DELETE: authed<"/api/appointments/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(appointments).where(eq(appointments.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Appointment not found");
-      }),
+      DELETE: authed<"/api/appointments/:id">((req) =>
+        deleteById(db, appointments, req.params.id, "Appointment not found"),
+      ),
     },
   };
 }

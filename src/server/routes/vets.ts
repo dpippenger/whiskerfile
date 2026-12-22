@@ -2,7 +2,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { vetInput } from "../../shared/vets";
 import type { Db } from "../db";
 import { entries, labReports, pets, vaccinations, vets, type LabReport, type Vet } from "../db/schema";
-import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
+import { deleteById, error, idParam, parseJson, type AppContext, type Authed } from "../http";
 
 /** A vet with everything linked to it, across pets, newest first. */
 export type VetWithRecords = Vet & {
@@ -115,11 +115,7 @@ export function vetRoutes({ db }: AppContext, authed: Authed) {
         return vet ? Response.json(vet) : error(404, "Vet not found");
       }),
       // The records that named the vet stay; their link is cleared (on delete set null).
-      DELETE: authed<"/api/vets/:id">((req) => {
-        const id = idParam(req.params.id);
-        const vet = id ? db.delete(vets).where(eq(vets.id, id)).returning().get() : undefined;
-        return vet ? new Response(null, { status: 204 }) : error(404, "Vet not found");
-      }),
+      DELETE: authed<"/api/vets/:id">((req) => deleteById(db, vets, req.params.id, "Vet not found")),
     },
   };
 }

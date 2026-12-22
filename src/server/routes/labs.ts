@@ -9,13 +9,12 @@ import {
   files,
   labReports,
   labResults,
-  pets,
   users,
   type Analyte,
   type LabReport,
   type LabResult,
 } from "../db/schema";
-import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
+import { deleteById, error, idParam, parseJson, petParam, type AppContext, type Authed } from "../http";
 import { unknownVet } from "./vets";
 import { alreadyAttached, unknownFileError, unknownFiles, type AttachmentWithFile } from "./records";
 
@@ -180,8 +179,6 @@ export function petLabReports(db: Db, petId: number): LabReportWithResults[] {
 }
 
 export function labRoutes({ db }: AppContext, authed: Authed) {
-  const petExists = (id: number) => !!db.select({ id: pets.id }).from(pets).where(eq(pets.id, id)).get();
-
   return {
     "/api/analytes": {
       GET: authed(() =>
@@ -236,13 +233,13 @@ export function labRoutes({ db }: AppContext, authed: Authed) {
 
     "/api/pets/:id/labs": {
       GET: authed<"/api/pets/:id/labs">((req) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         return Response.json(petLabReports(db, petId));
       }),
       POST: authed<"/api/pets/:id/labs">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, labReportInput);
         if ("response" in parsed) return parsed.response;
         const bad = checkReferences(db, petId, parsed.data);
@@ -262,11 +259,7 @@ export function labRoutes({ db }: AppContext, authed: Authed) {
         if (bad) return bad;
         return Response.json(saveReport(db, existing.petId, user.id, parsed.data, existing.id));
       }),
-      DELETE: authed<"/api/labs/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(labReports).where(eq(labReports.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Lab report not found");
-      }),
+      DELETE: authed<"/api/labs/:id">((req) => deleteById(db, labReports, req.params.id, "Lab report not found")),
     },
   };
 }
