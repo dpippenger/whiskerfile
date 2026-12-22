@@ -88,7 +88,7 @@ Visits, lab reports, health records, pet profiles and PDF reports have their own
 3. THE Vet page SHALL show the Vet's name, clinic, phone, email, website, address and notes, omitting what is not set. The phone SHALL be a `tel:` link, the email a `mailto:` link, and the website SHALL open in a new tab. (manual)
 4. THE Vet page SHALL list the Vet's test results, visits and vaccinations, each with its pet's name and date, and the pets it is the Usual_Vet for. A test result SHALL lead to that report, a visit to the pet's timeline, a vaccination to the pet's Health tab, and a pet to its page. A list with nothing in it SHALL be omitted, and with no Linked_Records at all the page SHALL say so. (manual)
 5. THE Vet page SHALL offer **Edit**, opening the Vet form with **Delete**. After a delete THE web app SHALL return to the Vets screen. (manual)
-6. IF the address names no Vet, THE Vet page SHALL say "Vet not found". IF a Vet already shown cannot be read again, THEN THE page SHALL show the error above its content and keep the Vet form if it is open. (`src/web/routes/forms.test.tsx`)
+6. IF the address names no Vet, THE Vet page SHALL say "Vet not found". IF a Vet already shown cannot be read again for any other reason, THEN THE page SHALL show the error above its content and keep the Vet form if it is open. (`src/web/routes/forms.test.tsx`)
 7. THE navigation SHALL offer **Vets** beside Pets, Compare and Settings, in the sidebar and in the phone's bottom tabs. (manual)
 
 ### Requirement 6: Choosing a vet in the forms

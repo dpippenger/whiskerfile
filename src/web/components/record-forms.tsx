@@ -60,6 +60,7 @@ export function useRecordsChanged(petId: number) {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["pets", petId] }),
       queryClient.invalidateQueries({ queryKey: ["pets"], exact: true }),
+      queryClient.invalidateQueries({ queryKey: ["calendar"] }),
     ]);
 }
 

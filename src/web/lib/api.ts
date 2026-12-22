@@ -16,6 +16,14 @@ export class ApiError extends Error {
 }
 
 /**
+ * Whether a page has nothing to show but why: its record was never read, or is gone. After any other
+ * failure to read it again the page stays, with any form being filled in on it.
+ */
+export function unreadable(query: { data: unknown; error: Error | null }): boolean {
+  return query.error !== null && (!query.data || (query.error instanceof ApiError && query.error.status === 404));
+}
+
+/**
  * Calls the JSON API. A plain-object body is sent as JSON, FormData as is.
  * Throws an ApiError carrying the server's message on a non-2xx reply.
  */

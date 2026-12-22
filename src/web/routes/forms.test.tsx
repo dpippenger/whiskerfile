@@ -359,6 +359,47 @@ test("a save that finishes after its form was cancelled leaves the next form ope
   }
 });
 
+test("a visit saved after its form was cancelled still takes its appointment off the calendar", async () => {
+  const { post, miso, requests, hold } = await start();
+  const booked = { date: "2026-11-26", time: "", vetId: null, reason: "Recheck", notes: "" };
+  const id = await post(`/api/pets/${miso}/appointments`, booked);
+  const { refetch } = show(`/calendar?appointment=${id}`, <Calendar />);
+  await page.findByRole("dialog", { name: "Edit appointment" });
+  rtl.fireEvent.click(dialog("Edit appointment").getByRole("button", { name: "Record the visit" }));
+  const release = hold(`POST /api/pets/${miso}/entries`);
+  rtl.fireEvent.click(dialog("Add vet visit").getByRole("button", { name: "Save" }));
+  await rtl.waitFor(() => expect(requests).toContain(`POST /api/pets/${miso}/entries`));
+  rtl.fireEvent.click(dialog("Add vet visit").getByRole("button", { name: "Cancel" }));
+  // What the cancel reads again still has the appointment.
+  await refetch();
+  expect(page.getAllByText(/Recheck/).length).toBeGreaterThan(0);
+  release();
+  await rtl.waitFor(() => expect(page.queryAllByText(/Recheck/)).toEqual([]));
+});
+
+test("a pet or vet deleted meanwhile is not shown from what was read before", async () => {
+  const { post, miso } = await start();
+  const contact = { clinic: "", phone: "", email: "", address: "", website: "", notes: "" };
+  const vet = await post("/api/vets", { name: "Dr. Okafor", ...contact });
+  for (const [path, screen, gone] of [
+    [`/vets/${vet}`, <VetPage key="vet" id={vet} />, "Vet not found"],
+    [`/pets/${miso}/edit`, <EditPet key="edit" id={miso} />, "Pet not found"],
+    [`/pets/${miso}`, <PetProfile key="pet" id={miso} />, "Pet not found"],
+  ] as const) {
+    const { refetch } = show(path, screen);
+    await page.findAllByRole("button");
+    // Read as deleted from here on, whichever screen is open.
+    const read = globalThis.fetch;
+    globalThis.fetch = ((url: string, init?: RequestInit) =>
+      read(url.replace(/^(\/api\/(?:pets|vets)\/)\d+$/, "$199"), init)) as unknown as typeof fetch;
+    await refetch();
+    expect(await page.findByText(gone)).toBeTruthy();
+    expect(page.queryByRole("button")).toBeNull();
+    globalThis.fetch = read;
+    await settled(rtl.cleanup);
+  }
+});
+
 test("a pet or vet that can't be read at all shows only why", async () => {
   await start();
   show("/pets/99", <PetProfile id={99} />);

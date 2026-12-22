@@ -37,6 +37,7 @@ import { Dialog } from "../components/ui/dialog";
 import { WeightTab } from "../components/weight-tab";
 import { Card } from "../components/ui/card";
 import { VetLink } from "../components/vets";
+import { unreadable } from "../lib/api";
 import { useHealth, useLabs, usePet, useRecords, useRegistries, useVets, useWeights } from "../lib/queries";
 import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
@@ -358,8 +359,7 @@ export function PetProfile({ id, tab = "timeline", reportId }: { id: number; tab
   const today = useLocalToday();
 
   // A non-integer address ("/pets/abc") never loads, so it would render nothing.
-  // A failed refetch keeps the page, with any form being filled in on it.
-  if ((query.error && !query.data) || !Number.isInteger(id)) {
+  if (unreadable(query) || !Number.isInteger(id)) {
     return (
       <Page title="Pet">
         <p className="text-danger">{query.error?.message ?? "Pet not found"}</p>

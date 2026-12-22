@@ -9,6 +9,7 @@ import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog } from "../components/ui/dialog";
 import { VetForm } from "../components/vets";
+import { unreadable } from "../lib/api";
 import { useVet, useVets } from "../lib/queries";
 
 const contact = "inline-flex items-center gap-1.5 text-primary hover:underline";
@@ -110,8 +111,7 @@ export function VetPage({ id }: { id: number }) {
   const [editing, setEditing] = useState(false);
 
   // A non-integer address ("/vets/abc") never loads, so it would render nothing.
-  // A failed refetch keeps the page, with any form being filled in on it.
-  if ((query.error && !query.data) || !Number.isInteger(id)) {
+  if (unreadable(query) || !Number.isInteger(id)) {
     return (
       <Page title="Vet">
         <p className="text-danger">{query.error?.message ?? "Vet not found"}</p>

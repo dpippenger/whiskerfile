@@ -23,7 +23,7 @@ import { Card } from "../components/ui/card";
 import { Dialog } from "../components/ui/dialog";
 import { Field, Input, Select, Textarea } from "../components/ui/field";
 import { VetPicker } from "../components/vets";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, unreadable } from "../lib/api";
 import { downsizeImage } from "../lib/image";
 import { usePet, useRegistries } from "../lib/queries";
 import { cn } from "../lib/utils";
@@ -428,8 +428,7 @@ export function NewPet() {
 export function EditPet({ id }: { id: number }) {
   const pet = usePet(id);
   // A non-integer address ("/pets/abc/edit") never loads, so it would render nothing.
-  // A failed refetch keeps the form, with everything typed into it.
-  if ((pet.error && !pet.data) || !Number.isInteger(id)) {
+  if (unreadable(pet) || !Number.isInteger(id)) {
     return <Page title="Edit pet">{<p className="text-danger">{pet.error?.message ?? "Pet not found"}</p>}</Page>;
   }
   if (!pet.data) return null;

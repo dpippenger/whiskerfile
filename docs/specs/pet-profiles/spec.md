@@ -144,7 +144,7 @@ Criteria name the test that proves them. Criteria marked "(manual)" are checked 
 3. THE Details card SHALL list Breed (when set), Sex, Spayed / neutered, Born ("About" before the date for an Estimated_DOB, when set), Passed away (when set), Coat and Eyes (when set), Microchip (Requirement 6.7), and Usual vet (when set: the vet's name as a link to its page, and its phone as a `tel:` link). (manual)
 4. WHERE the pet has notes, THE profile SHALL show them above the records with their line breaks kept. (manual)
 5. WHILE the screen is narrower than the `lg` breakpoint, THE profile SHALL show a small photo with the badges above the records and move the Details card below them; on wider screens the card sits on the left with a large photo. (manual)
-6. IF the address names no pet — an unknown id, or one that is not an integer (`/pets/abc`, `/pets/1.5`) — THE profile and the edit page SHALL show "Pet not found" instead of an empty content area. IF a pet already shown cannot be read again, such as on coming back to the tab without a connection, THEN both pages SHALL show the error above their content and keep any form being filled in. (`src/web/routes/forms.test.tsx`)
+6. IF the address names no pet — an unknown id, or one that is not an integer (`/pets/abc`, `/pets/1.5`) — THE profile and the edit page SHALL show "Pet not found" instead of an empty content area. IF a pet already shown cannot be read again for any other reason, such as on coming back to the tab without a connection, THEN both pages SHALL show the error above their content and keep any form being filled in. (`src/web/routes/forms.test.tsx`)
 
 ### Requirement 10: Dashboard pet list
 
