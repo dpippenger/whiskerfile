@@ -23,15 +23,15 @@
     "@happy-dom/global-registrator": "21.0.4",
     "@testing-library/react": "16.3.3",
     "@types/bun": "latest",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/scheduler": "^0.28.0",
     "bun-plugin-tailwind": "^0.1.2",
     "drizzle-kit": "^0.31.11",
     "husky": "9.1.7",
-    "knip": "6.53.0",
+    "knip": "6.56.0",
     "lint-staged": "17.7.0",
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "scheduler": "^0.28.0"
   },
   "peerDependencies": {
