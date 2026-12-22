@@ -57,11 +57,11 @@ test("images and PDFs are shown inline; anything else, whatever it claims to be,
 });
 
 test("a browser asks before showing the file it kept, and gets it again only when the bytes differ", async () => {
-  const { call, upload, db } = await setup();
+  const { call, upload, db, dataDir } = await setup();
   const { id, sha256 } = (await (await upload(PNG, "old.png")).json()) as { id: number; sha256: string };
   const kept = await call(`/api/files/${id}`);
   const etag = kept.headers.get("etag")!;
-  expect(etag).toBe(`"${sha256}"`);
+  expect(etag).toBe(`"${sha256}-${PNG.length}"`);
   expect(kept.headers.get("cache-control")).toBe("private, no-cache");
 
   const ask = (tag: string) => call(`/api/files/${id}`, { headers: { "If-None-Match": tag } });
@@ -72,6 +72,14 @@ test("a browser asks before showing the file it kept, and gets it again only whe
     expect(same.headers.get("etag")).toBe(etag);
     expect(await same.text()).toBe("");
   }
+
+  // Kept while the stored copy was cut short, it is fetched again once that is repaired.
+  await Bun.write(join(dataDir, "uploads", sha256), PNG.slice(0, 4));
+  const short = (await call(`/api/files/${id}`)).headers.get("etag")!;
+  await upload(PNG, "old.png");
+  const repaired = await ask(short);
+  expect(repaired.status).toBe(200);
+  expect(new Uint8Array(await repaired.arrayBuffer())).toEqual(PNG);
 
   // After a restore the id can belong to another file.
   const other = (await (await upload(JPEG, "new.jpg")).json()) as { id: number; sha256: string };

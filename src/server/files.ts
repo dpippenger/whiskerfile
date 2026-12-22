@@ -95,7 +95,9 @@ export async function storeUpload(db: Db, dataDir: string, upload: File, userId:
 export function fileResponse(req: Request, dataDir: string, file: StoredFile): Response {
   const download = new URL(req.url).searchParams.has("download");
   const disposition = download || !isInline(file.mime) ? "attachment" : "inline";
-  const etag = `"${file.sha256}"`;
+  const stored = Bun.file(uploadPath(dataDir, file.sha256));
+  // With the size, so a copy kept while the stored one was cut short is fetched again after a repair.
+  const etag = `"${file.sha256}-${stored.size}"`;
   const headers = {
     "Content-Type": file.mime,
     "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
@@ -107,5 +109,5 @@ export function fileResponse(req: Request, dataDir: string, file: StoredFile): R
   };
   const kept = req.headers.get("If-None-Match")?.split(",") ?? [];
   if (kept.some((tag) => tag.trim().replace(/^W\//, "") === etag)) return new Response(null, { status: 304, headers });
-  return new Response(Bun.file(uploadPath(dataDir, file.sha256)), { headers });
+  return new Response(stored, { headers });
 }
