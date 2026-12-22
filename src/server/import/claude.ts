@@ -28,10 +28,12 @@ export class ReadLabError extends Error {
 export const MODEL = "claude-opus-5-5";
 
 /**
- * The whole reading's deadline: long enough for a dense multi-page report.
- * There are no retries, so this one bound is the most a reading can take.
+ * The whole reading's deadline. Cloudflare gives up on a reply after 125
+ * seconds, so with the route's 15 on top this is the longest that still lets
+ * the app say what happened. There are no retries, so this one bound is the
+ * most a reading can take.
  */
-export const READ_TIMEOUT_SECONDS = 180;
+export const READ_TIMEOUT_SECONDS = 110;
 
 /** The JSON schema the reply must follow, built once from the zod schema. */
 const OUTPUT_FORMAT = (({ type, schema }) => ({ type, schema }))(betaZodOutputFormat(extractionSchema));
