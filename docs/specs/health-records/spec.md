@@ -169,7 +169,8 @@ This spec covers the three record types, their validation and API, the Health ta
 5. IF a vaccination's date given, or a condition's date or resolved date, is after Local_Today, THEN THE form SHALL refuse it with "Can't be in the future" (a stricter bound than the shared schema's own tomorrow-in-UTC one), and those date inputs SHALL carry `max` = Local_Today. (manual)
 6. THE medication form SHALL accept start and end dates in the future, so a course can be entered ahead of time. (manual)
 7. WHEN editing, THE form SHALL offer Delete, which turns into "Confirm delete" on the first press, deletes on the second, and disarms when it loses focus. (manual)
-8. WHEN a save or delete succeeds, THE form SHALL refresh the pet's cached queries and the pet list, then close. (manual)
+8. WHEN a save or delete succeeds, THE form SHALL refresh the pet's cached queries and the pet list, wait for them, then close. IF the form was cancelled meanwhile, THEN a form opened since SHALL stay open. (`src/web/routes/forms.test.tsx`)
+9. IF an optional date, time or number is half typed or doesn't exist when the user saves, THEN THE form SHALL mark it "Finish or clear this date" (or time, or number) and save nothing, rather than store it as empty; a required one is refused with its own error. (`src/web/routes/forms.test.tsx`)
 
 ### Requirement 9: Dashboard alerts
 
@@ -180,7 +181,7 @@ This spec covers the three record types, their validation and API, the Health ta
 1. THE `petAlerts()` function SHALL return as `due` every Latest_Dose with a Due_Status, overdue ones first, each group in vaccine-name order. (`src/web/lib/alerts.test.ts`)
 2. THE `petAlerts()` function SHALL return the pet's latest lab report as `lab` only when it has at least one Flagged_Result, otherwise null. (`src/web/lib/alerts.test.ts`)
 3. WHILE the pet is a Deceased_Pet, THE `petAlerts()` function SHALL return no due vaccines, no due doses, no courses, no low supplies and no lab alert. (`src/web/lib/alerts.test.ts`)
-4. THE dashboard SHALL call `petAlerts()` with Local_Today and, when there is nothing to show, render no alert block. (manual)
+4. THE dashboard SHALL call `petAlerts()` with Local_Today, read again each minute and whenever the tab is shown again, so that a dashboard left open over midnight moves on to the new day (`src/web/routes/doses.test.tsx`), and, when there is nothing to show, render no alert block (manual).
 5. THE dashboard SHALL render due vaccines as a list labelled "Vaccines due", each badge reading "{vaccine} overdue" (danger) or "{vaccine} due {date}" (warning). (manual)
 6. THE dashboard SHALL render the lab alert as "Out of range on the labs of {date}" followed by one badge per Flagged_Result showing code, value as printed, and "High" (danger) or "Low" (warning), with the analyte name as its tooltip. (manual)
 
@@ -240,7 +241,7 @@ This spec covers the three record types, their validation and API, the Health ta
 
 1. THE medication form SHALL offer "Repeats every" as a number and a unit (days, weeks, months), the number empty unless typed, and SHALL send no Repeat_Interval while the number is empty. (`src/web/routes/doses.test.tsx`)
 2. THE Health tab SHALL show, for a current or upcoming Repeating_Medication, its Next_Dose as "Overdue since {date}" (danger badge), "Due {date}" (warning badge) or "Next due {date}" by Due_Status, and the interval as "Every {n} {unit}s" ("Every month" for one), with "last given {date}" once a dose is logged. (`src/web/routes/doses.test.tsx`)
-3. THE Health tab SHALL offer **Mark as given** on each such course that has a Next_Dose, and the dashboard on each course it lists as due. WHEN it is pressed and no Interaction_Rule is broken (Requirement 18), THE System SHALL log a Given_Dose dated Local_Today, with the browser's clock time as its Dose_Time and no notes, in that one press, and both screens and the Calendar SHALL show the new Next_Dose without a reload. (`src/web/routes/doses.test.tsx`; the Calendar is manual)
+3. THE Health tab SHALL offer **Mark as given** on each such course that has a Next_Dose, and the dashboard on each course it lists as due. WHEN it is pressed and no Interaction_Rule is broken (Requirement 18), THE System SHALL log a Given_Dose dated Local_Today, with the browser's clock time as its Dose_Time and no notes, in that one press; without a connection the press SHALL fail at once with an error and log nothing later; and both screens and the Calendar SHALL show the new Next_Dose without a reload. (`src/web/routes/doses.test.tsx`; the Calendar is manual)
 4. THE Health tab SHALL list a course's Dose_Log under "Doses given ({n})", closed until opened, newest first, each with its date, its Dose_Time when it has one ("{date} at {time}"), author and notes, for current, upcoming and past courses alike, and show nothing for a course with no Given_Dose. (`src/web/routes/doses.test.tsx` for a current course; the rest is manual)
 5. THE Dose_Log SHALL give each Given_Dose an edit button opening a dialog titled "Edit dose" with its date, time and notes, Save, and Delete with a second, confirming press; a date after Local_Today SHALL be refused with "Can't be in the future". (`src/web/routes/doses.test.tsx`)
 6. A course with neither a Repeat_Interval nor Doses_Per_Day SHALL show no Next_Dose and, while it is `current`, **Mark as given** on the Health tab, so that a dose of any medication being given can be logged; it SHALL be offered nowhere else and never withdrawn for the day, there being no number of doses to reach. (`src/web/routes/doses.test.tsx`)

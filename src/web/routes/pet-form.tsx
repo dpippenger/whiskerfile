@@ -17,12 +17,13 @@ import {
 } from "../../shared/pets";
 import { Page } from "../components/page";
 import { PetPhoto } from "../components/pet-photo";
+import { addUnfinished } from "../components/record-forms";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog } from "../components/ui/dialog";
 import { Field, Input, Select, Textarea } from "../components/ui/field";
 import { VetPicker } from "../components/vets";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, unreadable } from "../lib/api";
 import { downsizeImage } from "../lib/image";
 import { usePet, useRegistries } from "../lib/queries";
 import { cn } from "../lib/utils";
@@ -154,7 +155,6 @@ function DeletePet({ pet }: { pet: Pet }) {
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: ["pets", pet.id] });
       void queryClient.invalidateQueries({ queryKey: ["pets"] });
-      navigate("/");
     },
   });
 
@@ -173,7 +173,7 @@ function DeletePet({ pet }: { pet: Pet }) {
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            remove.mutate();
+            remove.mutate(undefined, { onSuccess: () => navigate("/") });
           }}
         >
           <p className="text-foreground-secondary">
@@ -220,12 +220,11 @@ function PetForm({ pet }: { pet?: Pet }) {
     onSuccess: (saved) => {
       queryClient.setQueryData(["pets", saved.id], saved);
       void queryClient.invalidateQueries({ queryKey: ["pets"], exact: true });
-      navigate(`/pets/${saved.id}`);
     },
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (upload.isPending) return;
     const body = {
@@ -239,8 +238,9 @@ function PetForm({ pet }: { pet?: Pet }) {
     for (const issue of result.error?.issues ?? []) found[issue.path.join(".")] ??= issue.message;
     if (form.dob && form.dob > today) found.dob ??= "Can't be in the future";
     if (form.deceasedOn && form.deceasedOn > today) found.deceasedOn ??= "Can't be in the future";
+    addUnfinished(found, e.currentTarget, id);
     setErrors(found);
-    if (Object.keys(found).length === 0) save.mutate(body);
+    if (Object.keys(found).length === 0) save.mutate(body, { onSuccess: (saved) => navigate(`/pets/${saved.id}`) });
   };
 
   const text = (name: keyof FormState) => ({
@@ -428,12 +428,13 @@ export function NewPet() {
 export function EditPet({ id }: { id: number }) {
   const pet = usePet(id);
   // A non-integer address ("/pets/abc/edit") never loads, so it would render nothing.
-  if (pet.error || !Number.isInteger(id)) {
+  if (unreadable(pet) || !Number.isInteger(id)) {
     return <Page title="Edit pet">{<p className="text-danger">{pet.error?.message ?? "Pet not found"}</p>}</Page>;
   }
   if (!pet.data) return null;
   return (
     <Page title={`Edit ${pet.data.name}`}>
+      {pet.error && <p className="text-danger">{pet.error.message}</p>}
       <div className="space-y-4">
         <PetForm pet={pet.data} />
         <DeletePet pet={pet.data} />

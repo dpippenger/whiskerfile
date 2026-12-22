@@ -32,13 +32,36 @@ export function issuesToErrors(issues: { path: PropertyKey[]; message: string }[
   return errors;
 }
 
-/** Refreshes everything that shows a pet's records after a change. */
-function useRecordsChanged(petId: number) {
+/**
+ * Adds an error for each date, time or number of `form` left half typed, or that doesn't exist
+ * (Feb 30). The browser gives such an input an empty value, so without this an optional field would
+ * be saved as if it had been left empty. An input's id is `id`, a dash and its field's name; an error
+ * the field already has stays.
+ */
+export function addUnfinished(errors: Errors, form: HTMLFormElement | null, id: string) {
+  for (const input of form?.elements ?? []) {
+    if (input instanceof HTMLInputElement && input.validity.badInput) {
+      errors[input.id.replace(`${id}-`, "")] ??= `Finish or clear this ${input.type}`;
+    }
+  }
+}
+
+/**
+ * Refreshes everything that shows a pet's records after a change, and resolves once it is fresh.
+ *
+ * Every form awaits this in its mutation's own `onSuccess`, so it closes only when the lists behind
+ * it no longer hold the old record: opened again from one, it would put the old values back. Closing
+ * is passed to `mutate` instead, which skips it when the form has been cancelled meanwhile: by then
+ * another form may be open in the same dialog.
+ */
+export function useRecordsChanged(petId: number) {
   const queryClient = useQueryClient();
-  return () => {
-    void queryClient.invalidateQueries({ queryKey: ["pets", petId] });
-    void queryClient.invalidateQueries({ queryKey: ["pets"], exact: true });
-  };
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["pets", petId] }),
+      queryClient.invalidateQueries({ queryKey: ["pets"], exact: true }),
+      queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+    ]);
 }
 
 /** Delete with a second, explicit confirmation click. */
@@ -151,18 +174,12 @@ export function EntryForm({
       entry
         ? api(`/entries/${entry.id}`, { method: "PUT", body })
         : api(`/pets/${petId}/entries`, { method: "POST", body }),
-    onSuccess: () => {
-      changed();
-      onDone();
-    },
+    onSuccess: changed,
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
   const remove = useMutation({
     mutationFn: () => api(`/entries/${entry!.id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      changed();
-      onDone();
-    },
+    onSuccess: changed,
   });
 
   const submit = (e: FormEvent) => {
@@ -192,7 +209,7 @@ export function EntryForm({
     }
     if (form.date > localToday()) found.date ??= "Can't be in the future";
     setErrors(found);
-    if (Object.keys(found).length === 0) save.mutate(body);
+    if (Object.keys(found).length === 0) save.mutate(body, { onSuccess: onDone });
   };
 
   const field = (name: keyof typeof form, errorKey: string = name) => ({
@@ -319,7 +336,7 @@ export function EntryForm({
       <FormActions
         onCancel={onDone}
         saving={save.isPending || upload.isPending}
-        onDelete={entry ? () => remove.mutate() : undefined}
+        onDelete={entry ? () => remove.mutate(undefined, { onSuccess: onDone }) : undefined}
         deleting={remove.isPending}
         error={
           // No field shows this one: someone else recorded or deleted the appointment meanwhile.
@@ -361,18 +378,12 @@ export function WeightForm({
       measurement
         ? api(`/measurements/${measurement.id}`, { method: "PUT", body })
         : api(`/pets/${petId}/measurements`, { method: "POST", body }),
-    onSuccess: () => {
-      changed();
-      onDone();
-    },
+    onSuccess: changed,
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
   const remove = useMutation({
     mutationFn: () => api(`/measurements/${measurement!.id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      changed();
-      onDone();
-    },
+    onSuccess: changed,
   });
 
   const submit = (e: FormEvent) => {
@@ -384,7 +395,7 @@ export function WeightForm({
     else if (Number.isNaN(value)) found.value = "Enter a number";
     if (date > localToday()) found.date ??= "Can't be in the future";
     setErrors(found);
-    if (Object.keys(found).length === 0) save.mutate(body);
+    if (Object.keys(found).length === 0) save.mutate(body, { onSuccess: onDone });
   };
 
   return (
@@ -415,7 +426,7 @@ export function WeightForm({
       <FormActions
         onCancel={onDone}
         saving={save.isPending}
-        onDelete={measurement ? () => remove.mutate() : undefined}
+        onDelete={measurement ? () => remove.mutate(undefined, { onSuccess: onDone }) : undefined}
         deleting={remove.isPending}
         error={save.error && !Object.keys(errors).length ? save.error.message : remove.error?.message}
       />

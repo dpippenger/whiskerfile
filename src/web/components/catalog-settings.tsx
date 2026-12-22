@@ -21,21 +21,18 @@ function AnalyteForm({ analyte, onDone }: { analyte: Analyte | null; onDone: () 
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const done = () => {
-    void queryClient.invalidateQueries({ queryKey: ["analytes"] });
-    onDone();
-  };
+  const changed = () => queryClient.invalidateQueries({ queryKey: ["analytes"] });
   const save = useMutation({
     mutationFn: () =>
       analyte
         ? api(`/analytes/${analyte.id}`, { method: "PUT", body: form })
         : api("/analytes", { method: "POST", body: form }),
-    onSuccess: done,
+    onSuccess: changed,
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
   const remove = useMutation({
     mutationFn: () => api(`/analytes/${analyte!.id}`, { method: "DELETE" }),
-    onSuccess: done,
+    onSuccess: changed,
   });
 
   const submit = (e: FormEvent) => {
@@ -43,7 +40,7 @@ function AnalyteForm({ analyte, onDone }: { analyte: Analyte | null; onDone: () 
     const found: Record<string, string> = {};
     for (const issue of analyteInput.safeParse(form).error?.issues ?? []) found[issue.path.join(".")] ??= issue.message;
     setErrors(found);
-    if (Object.keys(found).length === 0) save.mutate();
+    if (Object.keys(found).length === 0) save.mutate(undefined, { onSuccess: onDone });
   };
   const field = (name: keyof typeof form) => ({
     id: `analyte-${name}`,
@@ -78,7 +75,9 @@ function AnalyteForm({ analyte, onDone }: { analyte: Analyte | null; onDone: () 
         <p className="text-danger">{(save.error ?? remove.error)!.message}</p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {analyte && <DeleteButton onConfirm={() => remove.mutate()} pending={remove.isPending} />}
+        {analyte && (
+          <DeleteButton onConfirm={() => remove.mutate(undefined, { onSuccess: onDone })} pending={remove.isPending} />
+        )}
         <div className="ml-auto flex gap-2">
           <Button variant="ghost" onClick={onDone}>
             Cancel

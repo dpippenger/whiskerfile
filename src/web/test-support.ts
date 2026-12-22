@@ -49,3 +49,13 @@ export async function settled(unmount: () => void): Promise<void> {
   await new Promise<void>((resolve) => void unstable_scheduleCallback(unstable_IdlePriority, () => resolve()));
   for (const client of clients.splice(0)) client.clear();
 }
+
+/**
+ * Leaves a date, time or number input half typed, or with a date that doesn't
+ * exist, by standing in for what a browser then reports: an empty value and
+ * `badInput`, which happy-dom doesn't model. `badInput: false` is the input
+ * once finished or cleared.
+ */
+export function setBadInput(input: HTMLElement, badInput: boolean) {
+  Object.defineProperty(input, "validity", { value: { badInput }, configurable: true });
+}

@@ -61,6 +61,26 @@ test("a valid token signs in and creates the user once", async () => {
   expect(db.select().from(users).all()).toHaveLength(1);
 });
 
+test("a write sent by another site's page is refused, and the app's own or a script's is not", async () => {
+  const { call } = await setup();
+  // A form on another site can post text that reads as JSON, with the visitor's Access cookie.
+  const add = (site?: string, jwt?: null) =>
+    call("/api/vets", {
+      method: "POST",
+      body: { name: "Dr. Okafor", clinic: "", phone: "", email: "", address: "", website: "", notes: "" },
+      headers: site ? { "Sec-Fetch-Site": site } : {},
+      jwt,
+    });
+  expect((await add("cross-site")).status).toBe(403);
+  expect((await add("same-site")).status).toBe(403);
+  expect((await add("cross-site", null)).status).toBe(401);
+  expect(await (await call("/api/vets")).json()).toEqual([]);
+  expect((await add("same-origin")).status).toBe(201);
+  expect((await add()).status).toBe(201);
+  // Following a link to the app from elsewhere still reads.
+  expect((await call("/api/vets", { headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(200);
+});
+
 test("dev mode signs in a fixed local user without a token", async () => {
   const { db } = openDb(":memory:");
   const user = await createAuthenticator(db, { mode: "dev" })(new Request("http://localhost/api/me"));

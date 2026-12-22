@@ -17,7 +17,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import type { Condition, Medication, MedicationDose, MedicationSupply, Pet, Vaccination } from "../../server/db/schema";
 import type { CalendarAppointment } from "../../shared/calendar";
-import { formatAge, formatDate, localToday } from "../../shared/dates";
+import { formatAge, formatDate } from "../../shared/dates";
 import { CHIP_LOOKUP_URL, reproductiveLabel, SEX_LABEL, SPECIES_LABEL } from "../../shared/pets";
 import { telHref } from "../../shared/vets";
 import { Page } from "../components/page";
@@ -37,6 +37,7 @@ import { Dialog } from "../components/ui/dialog";
 import { WeightTab } from "../components/weight-tab";
 import { Card } from "../components/ui/card";
 import { VetLink } from "../components/vets";
+import { unreadable } from "../lib/api";
 import { useHealth, useLabs, usePet, useRecords, useRegistries, useVets, useWeights } from "../lib/queries";
 import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
@@ -355,10 +356,10 @@ function Records({
 export function PetProfile({ id, tab = "timeline", reportId }: { id: number; tab?: ProfileTab; reportId?: number }) {
   const query = usePet(id);
   const vets = useVets();
-  const today = localToday();
+  const today = useLocalToday();
 
   // A non-integer address ("/pets/abc") never loads, so it would render nothing.
-  if (query.error || !Number.isInteger(id)) {
+  if (unreadable(query) || !Number.isInteger(id)) {
     return (
       <Page title="Pet">
         <p className="text-danger">{query.error?.message ?? "Pet not found"}</p>
@@ -394,6 +395,7 @@ export function PetProfile({ id, tab = "timeline", reportId }: { id: number; tab
         </div>
       }
     >
+      {query.error && <p className="text-danger">{query.error.message}</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(280px,360px)_1fr] lg:items-start">
         {/* Phones: details move below the records, so logging a weight needs no scrolling. */}
         <Card className="space-y-4 max-lg:order-last">

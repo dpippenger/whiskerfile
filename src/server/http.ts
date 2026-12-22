@@ -23,12 +23,28 @@ export type Handler<P extends string> = (
 export const error = (status: number, message: string, fields?: Record<string, string>) =>
   Response.json(fields ? { error: message, fields } : { error: message }, { status });
 
-/** Wraps a handler so it runs only for a signed-in user; everyone else gets 401. */
+/**
+ * Whether another site's page sent this write. The browser adds the visitor's Access cookie to a form
+ * posted from anywhere, so the token alone doesn't show that the user meant it. A request without the
+ * header isn't from a page (a script), or reached the app over plain http.
+ */
+function crossSiteWrite(req: Request): boolean {
+  if (req.method === "GET" || req.method === "HEAD") return false;
+  const site = req.headers.get("Sec-Fetch-Site");
+  return site !== null && site !== "same-origin" && site !== "none";
+}
+
+/**
+ * Wraps a handler so it runs only for a signed-in user; everyone else gets
+ * 401, and a write sent by another site's page gets 403.
+ */
 export function authedWith(authenticate: Authenticate) {
   return <P extends string>(handler: Handler<P>) =>
     async (req: BunRequest<P>, server: Server<undefined>) => {
       const user = await authenticate(req);
-      return user ? handler(req, user, server) : error(401, "Not signed in");
+      if (!user) return error(401, "Not signed in");
+      if (crossSiteWrite(req)) return error(403, "Requests from other sites are refused");
+      return handler(req, user, server);
     };
 }
 

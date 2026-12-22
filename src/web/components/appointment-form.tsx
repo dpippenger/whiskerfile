@@ -1,11 +1,11 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Stethoscope } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { appointmentInput, type CalendarAppointment, type CalendarPet } from "../../shared/calendar";
 import { formatDate, formatTime } from "../../shared/dates";
 import { api, ApiError } from "../lib/api";
 import { useCalendar } from "../lib/queries";
-import { FormActions, issuesToErrors, type Errors } from "./record-forms";
+import { addUnfinished, FormActions, issuesToErrors, type Errors } from "./record-forms";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -50,32 +50,36 @@ export function AppointmentForm({
     notes: form.notes,
   });
 
+  const queryClient = useQueryClient();
+  const changed = () => queryClient.invalidateQueries({ queryKey: ["calendar"] });
   const save = useMutation({
     mutationFn: () =>
       appointment
         ? api(`/appointments/${appointment.id}`, { method: "PUT", body: body() })
         : api(`/pets/${form.petId}/appointments`, { method: "POST", body: body() }),
-    onSuccess: onDone,
+    onSuccess: changed,
     onError: (err) => err instanceof ApiError && setErrors(err.fields),
   });
   const remove = useMutation({
     mutationFn: () => api(`/appointments/${appointment!.id}`, { method: "DELETE" }),
-    onSuccess: onDone,
+    onSuccess: changed,
   });
 
   /** The form as the schema reads it, or nothing (with each failing field marked) when it is invalid. */
-  const valid = () => {
+  const valid = (element: HTMLFormElement | null) => {
     const result = appointmentInput.safeParse(body());
-    setErrors(issuesToErrors(result.error?.issues));
-    return result.data;
+    const found = issuesToErrors(result.error?.issues);
+    addUnfinished(found, element, id);
+    setErrors(found);
+    return Object.keys(found).length === 0 ? result.data : undefined;
   };
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (valid()) save.mutate();
+    if (valid(e.currentTarget)) save.mutate(undefined, { onSuccess: onDone });
   };
   // The visit is filled in from the form as it stands, not as last saved.
-  const recordVisit = (booked: CalendarAppointment) => {
-    const typed = valid();
+  const recordVisit = (booked: CalendarAppointment, element: HTMLFormElement | null) => {
+    const typed = valid(element);
     if (typed) onRecordVisit({ ...booked, ...typed });
   };
   const field = (name: keyof typeof form) => ({
@@ -90,7 +94,7 @@ export function AppointmentForm({
       {appointment && form.date <= today && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background-secondary px-3 py-2">
           <p className="text-foreground-secondary">Has this visit happened?</p>
-          <Button onClick={() => recordVisit(appointment)}>
+          <Button onClick={(e) => recordVisit(appointment, e.currentTarget.form)}>
             <Stethoscope className="size-4" aria-hidden />
             Record the visit
           </Button>
@@ -134,7 +138,7 @@ export function AppointmentForm({
       <FormActions
         onCancel={onDone}
         saving={save.isPending}
-        onDelete={appointment ? () => remove.mutate() : undefined}
+        onDelete={appointment ? () => remove.mutate(undefined, { onSuccess: onDone }) : undefined}
         deleting={remove.isPending}
         error={
           Object.keys(errors).length ? "Check the highlighted fields." : (save.error?.message ?? remove.error?.message)

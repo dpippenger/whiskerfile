@@ -127,7 +127,7 @@ Criteria name the test that proves them. Criteria marked "(manual)" are checked 
 1. THE Pet_Form SHALL group fields into photo, About (name, species, breed, sex, spay/neuter), Birth (date of birth, "The date is an estimate", date of passing), Appearance (coat colour, eye colour, colour in charts), Microchip (chip number, registry), Usual vet and Notes. (manual)
 2. WHEN adding a pet, THE Pet_Form SHALL default species to Cat, sex and spay/neuter to Unknown, and leave the chart colour unset with the hint "Chosen automatically if left unset." (manual)
 3. THE spay/neuter options SHALL be labelled for the selected sex (Requirement 3.2), and the registry list SHALL start with "Not registered / unknown". (manual)
-4. WHEN the form is submitted, THE Pet_Form SHALL validate it with Pet_Input, show the first message beside each bad field and "Check the highlighted fields.", and show the server's field errors the same way. (manual)
+4. WHEN the form is submitted, THE Pet_Form SHALL validate it with Pet_Input, show the first message beside each bad field and "Check the highlighted fields.", and show the server's field errors the same way (manual). IF a date is half typed or doesn't exist, THE Pet_Form SHALL refuse it with "Finish or clear this date" rather than save it as empty. (`src/web/routes/forms.test.tsx`)
 5. IF the date of birth or date of passing is after the browser's local today, THE Pet_Form SHALL refuse it with "Can't be in the future"; both date inputs also set `max` to today. (manual)
 6. WHILE a photo is uploading, THE Pet_Form SHALL not save and SHALL label the submit button "Uploading photo…". (manual)
 7. WHEN the save succeeds, THE Pet_Form SHALL open the pet's profile; Cancel SHALL return to the profile when editing or the dashboard when adding. (manual)
@@ -144,7 +144,7 @@ Criteria name the test that proves them. Criteria marked "(manual)" are checked 
 3. THE Details card SHALL list Breed (when set), Sex, Spayed / neutered, Born ("About" before the date for an Estimated_DOB, when set), Passed away (when set), Coat and Eyes (when set), Microchip (Requirement 6.7), and Usual vet (when set: the vet's name as a link to its page, and its phone as a `tel:` link). (manual)
 4. WHERE the pet has notes, THE profile SHALL show them above the records with their line breaks kept. (manual)
 5. WHILE the screen is narrower than the `lg` breakpoint, THE profile SHALL show a small photo with the badges above the records and move the Details card below them; on wider screens the card sits on the left with a large photo. (manual)
-6. IF the address names no pet — an unknown id, or one that is not an integer (`/pets/abc`, `/pets/1.5`) — THE profile and the edit page SHALL show "Pet not found" instead of an empty content area. (manual)
+6. IF the address names no pet — an unknown id, or one that is not an integer (`/pets/abc`, `/pets/1.5`) — THE profile and the edit page SHALL show "Pet not found" instead of an empty content area. IF a pet already shown cannot be read again for any other reason, such as on coming back to the tab without a connection, THEN both pages SHALL show the error above their content and keep any form being filled in. (`src/web/routes/forms.test.tsx`)
 
 ### Requirement 10: Dashboard pet list
 

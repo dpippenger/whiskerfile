@@ -4,6 +4,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { localToday } from "../../shared/dates";
 import { ApiError } from "../lib/api";
 import { useUnits } from "../lib/units";
+import { addUnfinished, type Errors } from "./record-forms";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
 import { Field, Input } from "./ui/field";
@@ -35,6 +36,7 @@ export function ReportButton({ petId, className }: { petId: number; className?: 
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [unfinished, setUnfinished] = useState<Errors>({});
   const abort = useRef<AbortController | null>(null);
   const save = useMutation({
     mutationFn: () => {
@@ -51,10 +53,15 @@ export function ReportButton({ petId, className }: { petId: number; className?: 
     abort.current?.abort();
     setOpen(false);
   };
-  const fields = save.error instanceof ApiError ? save.error.fields : {};
-  const submit = (e: FormEvent) => {
+  const fields = save.error instanceof ApiError ? save.error.fields : unfinished;
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    save.mutate();
+    const found: Errors = {};
+    addUnfinished(found, e.currentTarget, id);
+    setUnfinished(found);
+    // A refusal of the last request would otherwise hide what is unfinished now.
+    if (Object.keys(found).length) save.reset();
+    else save.mutate();
   };
 
   return (
@@ -62,6 +69,7 @@ export function ReportButton({ petId, className }: { petId: number; className?: 
       <Button
         onClick={() => {
           save.reset();
+          setUnfinished({});
           setOpen(true);
         }}
         className={className}
@@ -97,11 +105,11 @@ export function ReportButton({ petId, className }: { petId: number; className?: 
               />
             </Field>
           </div>
-          {save.error && (
-            <p className="text-danger">
-              {/* Only From and To are on screen; an error naming other fields shows its own message. */}
-              {fields.from || fields.to ? "Check the highlighted fields." : save.error.message}
-            </p>
+          {/* Only From and To are on screen; an error naming other fields shows its own message. */}
+          {fields.from || fields.to ? (
+            <p className="text-danger">Check the highlighted fields.</p>
+          ) : (
+            save.error && <p className="text-danger">{save.error.message}</p>
           )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" onClick={close} disabled={save.isPending}>
