@@ -7,7 +7,7 @@
     "start": "NODE_ENV=production bun src/server/index.ts",
     "test": "bun test",
     "typecheck": "bun check",
-    "lint": "sh scripts/lint.sh",
+    "lint": "bun lint",
     "check:unused": "knip",
     "check:migrations": "drizzle-kit check && drizzle-kit generate && test -z \"$(git status --porcelain drizzle)\"",
     "db:generate": "drizzle-kit generate",
@@ -35,7 +35,7 @@
     "scheduler": "^0.28.0"
   },
   "peerDependencies": {
-    "typescript": "^7"
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
@@ -56,6 +56,6 @@
   },
   "lint-staged": {
     "{src,scripts}/**": "prettier --write --ignore-unknown",
-    "*.{ts,tsx}": "sh scripts/lint.sh"
+    "*.{ts,tsx}": "bun lint --no-script"
   }
 }

@@ -76,6 +76,6 @@ make help  # each check as its own target
 
 `make image` boots the production image and checks that the front end is bundled and a report prints. CI installs the Bun named in `.bun-version`, which must match the `Dockerfile`.
 
-Lint is `bun lint` with the rules in `.oxlintrc.json`. Only canary builds of Bun have it so far, so `scripts/lint.sh` installs the canary pinned in `.bun-canary-version` beside your own Bun (under `~/.bun/canary`) the first time it runs.
+Lint is `bun lint` with the rules in `.oxlintrc.json`.
 
 `bun install` sets up the git hooks (husky): pre-commit formats and lints the staged files, commit-msg checks the message is a [Conventional Commit](https://www.conventionalcommits.org/) (commitlint), and pre-push runs `make check`. CI checks the pull request's title and commits the same way. Dependabot (`.github/dependabot.yml`) proposes updates weekly for the packages, the actions and the Docker images.
