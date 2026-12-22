@@ -5,7 +5,8 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
  * A modal built on the native <dialog>: focus trapping, Escape and the
  * backdrop come from the browser. Full-screen on phones, centred on wider
  * screens. A click on the backdrop closes it only when `dismissible`, so a
- * stray click never throws away a half-filled form.
+ * stray click never throws away a half-filled form. The children are mounted
+ * only while it is open, so a form in it starts fresh each time.
  */
 export function Dialog({
   open,

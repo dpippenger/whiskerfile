@@ -149,14 +149,12 @@ export function VetPicker({
       {/* Outside the surrounding form's element, so the two forms are not nested. */}
       {createPortal(
         <Dialog open={adding} onClose={() => setAdding(false)} title="New vet">
-          {adding && (
-            <VetForm
-              onDone={(saved) => {
-                if (saved) onChange(String(saved.id));
-                setAdding(false);
-              }}
-            />
-          )}
+          <VetForm
+            onDone={(saved) => {
+              if (saved) onChange(String(saved.id));
+              setAdding(false);
+            }}
+          />
         </Dialog>,
         document.body,
       )}

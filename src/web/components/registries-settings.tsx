@@ -133,13 +133,7 @@ export function RegistriesSettings() {
         onClose={() => setEditing(null)}
         title={editing === "new" ? "Add registry" : "Edit registry"}
       >
-        {editing !== null && (
-          <RegistryForm
-            key={editing === "new" ? "new" : editing.id}
-            registry={editing === "new" ? null : editing}
-            onDone={() => setEditing(null)}
-          />
-        )}
+        <RegistryForm registry={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
       </Dialog>
     </Card>
   );

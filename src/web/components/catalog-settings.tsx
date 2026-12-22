@@ -129,13 +129,7 @@ export function CatalogSettings() {
         onClose={() => setEditing(null)}
         title={editing === "new" ? "Add test" : "Edit test"}
       >
-        {editing !== null && (
-          <AnalyteForm
-            key={editing === "new" ? "new" : editing.id}
-            analyte={editing === "new" ? null : editing}
-            onDone={() => setEditing(null)}
-          />
-        )}
+        <AnalyteForm analyte={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
       </Dialog>
     </Card>
   );
