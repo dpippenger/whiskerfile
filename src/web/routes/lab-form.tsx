@@ -18,9 +18,9 @@ import {
 } from "../../shared/labs";
 import { matchPrintedVet, vetLabel } from "../../shared/vets";
 import { FileChips, FilePicker, storedRef, uploadOriginal, useAttachedFiles } from "../components/attachments";
+import { FlagBadge } from "../components/labs";
 import { Page } from "../components/page";
 import { DeleteButton, useRecordsChanged } from "../components/record-forms";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Field, Input, Select, Textarea } from "../components/ui/field";
@@ -94,10 +94,7 @@ function FlagPreview({ row }: { row: Row }) {
   const refLow = parseLimit(row.refLow);
   const refHigh = parseLimit(row.refHigh);
   if (Number.isNaN(refLow) || Number.isNaN(refHigh)) return null;
-  const flag = flagResult({ ...parseLabValue(row.valueText), refLow, refHigh });
-  if (flag === "high") return <Badge tone="danger">High</Badge>;
-  if (flag === "low") return <Badge tone="warning">Low</Badge>;
-  return null;
+  return <FlagBadge flag={flagResult({ ...parseLabValue(row.valueText), refLow, refHigh })} />;
 }
 
 /** What a document's reading filled in, and what it couldn't. */
@@ -307,7 +304,8 @@ function LabForm({
     });
   };
 
-  const latest = [...others].sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1))[0];
+  // The API lists reports newest first.
+  const latest = others[0];
 
   const setCell = (key: number, column: Column, value: string) =>
     setRows((current) => current.map((r) => (r.key === key ? { ...r, [column]: value } : r)));
