@@ -110,7 +110,8 @@ export function VetPage({ id }: { id: number }) {
   const [editing, setEditing] = useState(false);
 
   // A non-integer address ("/vets/abc") never loads, so it would render nothing.
-  if (query.error || !Number.isInteger(id)) {
+  // A failed refetch keeps the page, with any form being filled in on it.
+  if ((query.error && !query.data) || !Number.isInteger(id)) {
     return (
       <Page title="Vet">
         <p className="text-danger">{query.error?.message ?? "Vet not found"}</p>
@@ -131,6 +132,7 @@ export function VetPage({ id }: { id: number }) {
         </Button>
       }
     >
+      {query.error && <p className="text-danger">{query.error.message}</p>}
       <Card className="space-y-3">
         {vet.clinic && <p className="text-lg font-semibold">{vet.clinic}</p>}
         <ul className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-6">

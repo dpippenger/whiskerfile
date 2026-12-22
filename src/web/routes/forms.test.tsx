@@ -14,6 +14,7 @@ let rtl: typeof import("@testing-library/react/pure");
 let PetProfile: typeof import("./pet-profile").PetProfile;
 let EditPet: typeof import("./pet-form").EditPet;
 let Calendar: typeof import("./calendar").Calendar;
+let VetPage: typeof import("./vets").VetPage;
 let wouter: typeof import("wouter");
 let memoryLocation: typeof import("wouter/memory-location").memoryLocation;
 let page: ReturnType<typeof within<typeof queries>>;
@@ -50,6 +51,7 @@ beforeAll(async () => {
   ({ PetProfile } = await import("./pet-profile"));
   ({ EditPet } = await import("./pet-form"));
   ({ Calendar } = await import("./calendar"));
+  ({ VetPage } = await import("./vets"));
   wouter = await import("wouter");
   ({ memoryLocation } = await import("wouter/memory-location"));
 });
@@ -100,8 +102,11 @@ async function start() {
   const post = async (path: string, body: object) =>
     ((await (await api.call(path, { method: "POST", body })).json()) as { id: number }).id;
   const requests: string[] = [];
+  /** While set, reading a pet or vet itself fails as it does without a connection. */
+  const network = { down: false };
   globalThis.fetch = ((path: string, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${path}`);
+    if (network.down && /^\/api\/(pets|vets)\/\d+$/.test(path)) return Promise.reject(new TypeError("Failed to fetch"));
     return api.call(path, {
       method: init?.method,
       ...(typeof init?.body === "string" ? { raw: init.body } : { body: init?.body ?? undefined }),
@@ -110,19 +115,22 @@ async function start() {
   const miso = await post("/api/pets", MISO);
   /** The requests that write, or that ask for a report. */
   const sent = () => requests.filter((r) => !r.startsWith("GET") || r.includes("report.pdf"));
-  return { ...api, post, miso, sent };
+  return { ...api, post, miso, sent, network };
 }
 
 function show(path: string, screen: ReactNode) {
   const route = memoryLocation({ path });
+  const client = testQueryClient();
   page = rtl.within(document.body);
   rtl.render(
-    <QueryClientProvider client={testQueryClient()}>
+    <QueryClientProvider client={client}>
       <wouter.Router hook={route.hook} searchHook={route.searchHook}>
         {screen}
       </wouter.Router>
     </QueryClientProvider>,
   );
+  /** Reads everything on screen again, as coming back to the tab does. */
+  return { refetch: () => rtl.act(() => client.refetchQueries({ type: "active" })) };
 }
 
 const dialog = (name: string) => rtl.within(page.getByRole("dialog", { name }));
@@ -245,4 +253,59 @@ test("a report with a half-typed period is not made for every record instead", a
   rtl.fireEvent.click(form.getByRole("button", { name: "Cancel" }));
   rtl.fireEvent.click(page.getByRole("button", { name: "Report" }));
   expect(errorOf(dialog("Health report").getByLabelText("From"))).toBeUndefined();
+});
+
+/** Types into Notes, loses the connection while the page reads itself again, and gets it back. */
+async function typeThroughAnOutage(
+  { network }: { network: { down: boolean } },
+  { refetch }: { refetch: () => Promise<void> },
+  notes: () => HTMLElement,
+) {
+  rtl.fireEvent.change(notes(), { target: { value: "Drinking more since Monday" } });
+  network.down = true;
+  await refetch();
+  // What failed is said above the page, which stays as it was.
+  expect(await page.findByText("Failed to fetch")).toBeTruthy();
+  expect(notes()).toHaveProperty("value", "Drinking more since Monday");
+  network.down = false;
+  await refetch();
+  await rtl.waitFor(() => expect(page.queryByText("Failed to fetch")).toBeNull());
+  expect(notes()).toHaveProperty("value", "Drinking more since Monday");
+}
+
+test("a visit being written survives a failed refetch of the pet's page", async () => {
+  const api = await start();
+  const screen = show(`/pets/${api.miso}`, <PetProfile id={api.miso} />);
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Add record" }));
+  rtl.fireEvent.click(dialog("Add record").getByRole("button", { name: /Vet visit/ }));
+  await typeThroughAnOutage(api, screen, () => dialog("Add vet visit").getByLabelText("Notes"));
+});
+
+test("a pet being edited survives a failed refetch", async () => {
+  const api = await start();
+  const screen = show(`/pets/${api.miso}/edit`, <EditPet id={api.miso} />);
+  await page.findByLabelText("Notes");
+  await typeThroughAnOutage(api, screen, () => page.getByLabelText("Notes"));
+});
+
+test("a vet being edited survives a failed refetch", async () => {
+  const api = await start();
+  const contact = { clinic: "", phone: "", email: "", address: "", website: "", notes: "" };
+  const vet = await api.post("/api/vets", { name: "Dr. Okafor", ...contact });
+  const screen = show(`/vets/${vet}`, <VetPage id={vet} />);
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Edit" }));
+  await typeThroughAnOutage(api, screen, () => dialog("Edit vet").getByLabelText("Notes"));
+});
+
+test("a pet or vet that can't be read at all shows only why", async () => {
+  await start();
+  show("/pets/99", <PetProfile id={99} />);
+  expect(await page.findByText("Pet not found")).toBeTruthy();
+  await settled(rtl.cleanup);
+  show("/pets/99/edit", <EditPet id={99} />);
+  expect(await page.findByText("Pet not found")).toBeTruthy();
+  await settled(rtl.cleanup);
+  show("/vets/99", <VetPage id={99} />);
+  expect(await page.findByText("Vet not found")).toBeTruthy();
+  expect(page.queryByRole("button")).toBeNull();
 });

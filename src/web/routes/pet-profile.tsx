@@ -358,7 +358,8 @@ export function PetProfile({ id, tab = "timeline", reportId }: { id: number; tab
   const today = useLocalToday();
 
   // A non-integer address ("/pets/abc") never loads, so it would render nothing.
-  if (query.error || !Number.isInteger(id)) {
+  // A failed refetch keeps the page, with any form being filled in on it.
+  if ((query.error && !query.data) || !Number.isInteger(id)) {
     return (
       <Page title="Pet">
         <p className="text-danger">{query.error?.message ?? "Pet not found"}</p>
@@ -394,6 +395,7 @@ export function PetProfile({ id, tab = "timeline", reportId }: { id: number; tab
         </div>
       }
     >
+      {query.error && <p className="text-danger">{query.error.message}</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(280px,360px)_1fr] lg:items-start">
         {/* Phones: details move below the records, so logging a weight needs no scrolling. */}
         <Card className="space-y-4 max-lg:order-last">
