@@ -50,12 +50,11 @@ export function fileRoutes({ db, dataDir }: AppContext, authed: Authed) {
     },
 
     "/api/files/:id": {
-      // ?download forces a download instead of showing the file.
       GET: authed<"/api/files/:id">((req) => {
         const id = idParam(req.params.id);
         const file = id ? db.select().from(files).where(eq(files.id, id)).get() : undefined;
         if (!file) return error(404, "File not found");
-        return fileResponse(dataDir, file, new URL(req.url).searchParams.has("download"));
+        return fileResponse(req, dataDir, file);
       }),
     },
   };

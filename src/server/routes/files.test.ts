@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { files } from "../db/schema";
 import { MAX_UPLOAD_BYTES, PREVIEW_MAX_BYTES, sniffMime } from "../files";
 import { startApi } from "../test-support";
 
@@ -52,6 +54,31 @@ test("images and PDFs are shown inline; anything else, whatever it claims to be,
   const served = await call(`/api/files/${svg.id}`);
   expect(served.headers.get("content-type")).toBe("application/octet-stream");
   expect(served.headers.get("content-disposition")).toStartWith("attachment;");
+});
+
+test("a browser asks before showing the file it kept, and gets it again only when the bytes differ", async () => {
+  const { call, upload, db } = await setup();
+  const { id, sha256 } = (await (await upload(PNG, "old.png")).json()) as { id: number; sha256: string };
+  const kept = await call(`/api/files/${id}`);
+  const etag = kept.headers.get("etag")!;
+  expect(etag).toBe(`"${sha256}"`);
+  expect(kept.headers.get("cache-control")).toBe("private, no-cache");
+
+  const ask = (tag: string) => call(`/api/files/${id}`, { headers: { "If-None-Match": tag } });
+  // A proxy that compresses a reply makes its tag weak.
+  for (const tag of [etag, `W/${etag}`, `"other", ${etag}`]) {
+    const same = await ask(tag);
+    expect(same.status).toBe(304);
+    expect(same.headers.get("etag")).toBe(etag);
+    expect(await same.text()).toBe("");
+  }
+
+  // After a restore the id can belong to another file.
+  const other = (await (await upload(JPEG, "new.jpg")).json()) as { id: number; sha256: string };
+  db.update(files).set({ sha256: other.sha256, mime: "image/jpeg" }).where(eq(files.id, id)).run();
+  const changed = await ask(etag);
+  expect(changed.status).toBe(200);
+  expect(new Uint8Array(await changed.arrayBuffer())).toEqual(JPEG);
 });
 
 test("the same bytes are stored once, under their hash, with no leftovers", async () => {
