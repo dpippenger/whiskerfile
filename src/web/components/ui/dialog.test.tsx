@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 
 let rtl: typeof import("@testing-library/react/pure");
@@ -16,8 +17,9 @@ beforeAll(async () => {
   ({ Dialog } = await import("./dialog"));
 });
 
+afterEach(() => rtl.cleanup());
+
 afterAll(async () => {
-  rtl.cleanup();
   delete globals.IS_REACT_ACT_ENVIRONMENT;
   await GlobalRegistrator.unregister();
 });
@@ -45,4 +47,25 @@ test("closing a dialog opened from inside another leaves the outer one open", ()
   expect(closed).toEqual(["inner"]);
   rtl.fireEvent(outer, new Event("close"));
   expect(closed).toEqual(["inner", "outer"]);
+});
+
+test("a form in a dialog starts fresh each time the dialog opens", () => {
+  // Forms are not keyed by record: they rely on this to never show one record's text in another's form.
+  function Form({ saved }: { saved: string }) {
+    const [name, setName] = useState(saved);
+    return <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />;
+  }
+  const dialog = (saved: string | null) => (
+    <Dialog open={saved !== null} onClose={() => {}} title="Edit test">
+      <Form saved={saved ?? ""} />
+    </Dialog>
+  );
+  const { rerender } = rtl.render(dialog("Glucose"));
+  const page = rtl.within(document.body);
+  rtl.fireEvent.change(page.getByLabelText("Name"), { target: { value: "Glucose, fasting" } });
+
+  rerender(dialog(null));
+  expect(page.queryByLabelText("Name")).toBeNull();
+  rerender(dialog("Creatinine"));
+  expect(page.getByLabelText("Name")).toHaveProperty("value", "Creatinine");
 });
