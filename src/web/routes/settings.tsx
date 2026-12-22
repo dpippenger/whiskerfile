@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import type { BackupRun } from "../../server/db/schema";
+import { formatSize } from "../components/attachments";
 import { Page } from "../components/page";
 import { CatalogSettings } from "../components/catalog-settings";
 import { RegistriesSettings } from "../components/registries-settings";
@@ -12,10 +13,6 @@ import { Card } from "../components/ui/card";
 import { api } from "../lib/api";
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-function formatSize(bytes: number) {
-  return bytes < 1_048_576 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`;
-}
 
 const STATUS = {
   ok: { tone: "success", label: "OK" },
