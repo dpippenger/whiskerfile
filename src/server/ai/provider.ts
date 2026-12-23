@@ -54,12 +54,18 @@ export type AiClient = {
 
 export type ConnectAi = (options: { provider: AiProvider; model: string; effort: string; apiKey: string }) => AiClient;
 
-/** A failure to tell the user about, with the HTTP status to answer with. */
+/**
+ * A failure to tell the user about, with the HTTP status to answer with. The
+ * server's log gets the message, unless there is a `cause`: then it gets the
+ * kind of that instead. So one that repeats a provider's own words, which can
+ * hold anything, needs a cause.
+ */
 export class AiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, { cause });
   }
 }

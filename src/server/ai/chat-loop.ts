@@ -1,5 +1,6 @@
 import { PROVIDER_LABEL, type AiProvider } from "../../shared/ai";
 import { ToolError, type ToolContent } from "../tools/tool";
+import { kind } from "./errors";
 import { AiError, type ChatPiece, type ChatRequest, type ChatTool } from "./provider";
 
 // What answering a question has in common whichever provider answers it: the
@@ -134,7 +135,7 @@ async function run(call: ToolCall, tools: ChatTool[], signal: AbortSignal): Prom
     signal.throwIfAborted();
     if (err instanceof ToolError) return failure(call, err.message);
     // Never its message, which can hold what was read.
-    console.error(`${tool.name} failed in a chat:`, err instanceof Error ? err.name : "unknown error");
+    console.error(`${tool.name} failed in a chat:`, kind(err));
     return failure(call, "This could not be looked up. Say in the answer that it could not be checked.");
   }
 }

@@ -104,7 +104,9 @@ test("a failure part way ends the stream with its message; an unexpected one kee
     { type: "text", text: "Her" },
     { type: "error", message: "Anthropic is busy. Try again in a minute." },
   ]);
-  expect(errors).not.toHaveBeenCalled();
+  // The operator can see it too.
+  expect(errors.mock.calls).toEqual([["Answering failed:", "Anthropic is busy. Try again in a minute."]]);
+  errors.mockClear();
 
   const bug = await failing(new TypeError("Creatinine 2.9 is not iterable"));
   expect(parse(await (await bug.ask()).text()).at(-1)).toEqual({ type: "error", message: "Answering failed" });
