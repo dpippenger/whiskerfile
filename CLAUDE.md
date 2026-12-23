@@ -7,6 +7,7 @@ Self-hosted pet medical records app. One Bun process serves the JSON API and the
 - `src/shared/`: code used by both sides.
 - `drizzle/`: generated migrations. After changing `src/server/db/schema.ts` run `bun run db:generate` and commit the result; migrations apply at startup.
 - Every `/api/*` handler must be wrapped in `authed()` (`src/server/http.ts`), and each new route added to the 401 lists in `src/server/app.test.ts`.
+- `src/server/tools/` holds what an AI agent can do through `/mcp`. A field added to a form also goes in its `save_*` tool (a test compares them) and in `views.ts`.
 - Pure logic shared by server and browser (dates, units, validation) lives in `src/shared/` with its own tests.
 - Run `bun run format` before committing, so review fix commits never carry reformatting.
 - Every screen must work on both desktop and phone widths; check both before finishing UI work.

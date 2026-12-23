@@ -4,9 +4,9 @@
 
 Self-hosted medical records for your pets: cats first, dogs and other animals welcome. It runs at home in Docker and is reached through a Cloudflare tunnel, with Cloudflare Access handling sign-in.
 
-Status: in place are the foundation (server, sign-in, scheduled backups), pet profiles (photo, identity, microchip and registry), records (vet visits, home exams, vitals, weigh-ins and attached files, with a timeline, weight history and file gallery), lab reports (entered by hand from the printed report, with ranges, flags and history), trend charts per pet, comparisons across pets, vaccinations, medications (with repeating treatments, short courses with their progress and daily doses, a log of doses given with the amount, the time and who gave each, noted from any screen, warnings from the interaction rules you enter between medications, and a prescription's supply with an estimate of when it runs out) and conditions, vets with their contact details, linked from the visits, lab reports and vaccinations they were involved in, a calendar of vaccines and repeating doses due, courses ending, supplies running out and booked appointments across all pets, and reminders of those events as notifications on a phone or in a browser. The dashboard shows each pet's vaccines and medication doses due, medications running low and out-of-range lab results, each pet's health report downloads as a PDF to share with a vet, and lab results can be read from a PDF or photo of the report with Anthropic's or OpenAI's models.
+Status: in place are the foundation (server, sign-in, scheduled backups), pet profiles (photo, identity, microchip and registry), records (vet visits, home exams, vitals, weigh-ins and attached files, with a timeline, weight history and file gallery), lab reports (entered by hand from the printed report, with ranges, flags and history), trend charts per pet, comparisons across pets, vaccinations, medications (with repeating treatments, short courses with their progress and daily doses, a log of doses given with the amount, the time and who gave each, noted from any screen, warnings from the interaction rules you enter between medications, and a prescription's supply with an estimate of when it runs out) and conditions, vets with their contact details, linked from the visits, lab reports and vaccinations they were involved in, a calendar of vaccines and repeating doses due, courses ending, supplies running out and booked appointments across all pets, and reminders of those events as notifications on a phone or in a browser. The dashboard shows each pet's vaccines and medication doses due, medications running low and out-of-range lab results, each pet's health report downloads as a PDF to share with a vet, and lab results can be read from a PDF or photo of the report with Anthropic's or OpenAI's models. An AI agent such as Claude Code can read, add and correct records through the built-in MCP server.
 
-See [CHANGELOG.md](CHANGELOG.md) for what each phase added. Each feature's requirements, as built, are in [docs/specs/](docs/specs/): [platform](docs/specs/platform-foundation/spec.md), [pet profiles](docs/specs/pet-profiles/spec.md), [visits and files](docs/specs/visits-and-files/spec.md), [lab results](docs/specs/lab-results/spec.md), [trends and compare](docs/specs/trends-and-compare/spec.md), [health records](docs/specs/health-records/spec.md), [PDF reports](docs/specs/pdf-health-reports/spec.md), [lab document import](docs/specs/lab-document-import/spec.md), [vets](docs/specs/vets/spec.md), [calendar](docs/specs/calendar/spec.md) and [reminders](docs/specs/reminders/spec.md).
+See [CHANGELOG.md](CHANGELOG.md) for what each phase added. Each feature's requirements, as built, are in [docs/specs/](docs/specs/): [platform](docs/specs/platform-foundation/spec.md), [pet profiles](docs/specs/pet-profiles/spec.md), [visits and files](docs/specs/visits-and-files/spec.md), [lab results](docs/specs/lab-results/spec.md), [trends and compare](docs/specs/trends-and-compare/spec.md), [health records](docs/specs/health-records/spec.md), [PDF reports](docs/specs/pdf-health-reports/spec.md), [lab document import](docs/specs/lab-document-import/spec.md), [vets](docs/specs/vets/spec.md), [calendar](docs/specs/calendar/spec.md), [reminders](docs/specs/reminders/spec.md) and [MCP server](docs/specs/mcp-server/spec.md).
 
 ## What it looks like
 
@@ -49,7 +49,7 @@ You need Docker, a domain on Cloudflare, and a Cloudflare Zero Trust team (the f
 
    The app runs as user 1000. If `id -u` prints something else, set `APP_UID` and `APP_GID` in `.env`. A custom `BACKUP_PATH` must exist and be writable by that user.
 
-The app container publishes no port on the host, so the tunnel is the only way in. The app also verifies Cloudflare's signed header on every `/api` request and rejects anything without it; the health check, icons and the app page itself hold no data and are served without one.
+The app container publishes no port on the host, so the tunnel is the only way in. The app also verifies Cloudflare's signed header on every `/api` and `/mcp` request and rejects anything without it; the health check, icons and the app page itself hold no data and are served without one.
 
 ## Updates
 
@@ -95,6 +95,30 @@ Reading lab reports uses an AI provider of your choice, Anthropic or OpenAI, wit
 
 With a key in place, **Read results from a document** on the lab form fills it in. Pick the lab's PDF or a photo of a printed receipt: the document is attached to the report and sent to your AI provider, which reads each result, unit and range as printed and matches them to your list of tests. The form is filled in for you to check; nothing is saved until you save it. Values you have already typed are kept, results that aren't in your list are listed for you to add by hand, and no range is ever filled in that the document doesn't print. When the vet printed on the report is one of your saved vets, that vet is selected; a vet is never added from a document. Without a key, the form says where to add one.
 
+## AI agents (MCP server)
+
+Whiskerfile serves an [MCP](https://modelcontextprotocol.io) server at `/mcp`, so an AI agent can look things up, file a report you give it and correct records, with the same checks as the forms. What it adds is recorded under your name. What it reads is sent to the company that runs the agent's model: the agent brings its own, and the AI provider chosen above plays no part.
+
+The server stays behind Cloudflare Access, so an agent needs two things:
+
+1. **A Cloudflare service token**, which gets it past the sign-in page. In Zero Trust, under Access controls, Service credentials, Service Tokens, create one and copy its Client ID and Client Secret. Then add a second policy to Whiskerfile's Access application with the action **Service Auth** that includes that token. A service token opens only the MCP server, never the app itself.
+2. **A Whiskerfile token**, which says whose agent it is. In Settings, under **AI agents**, create one and copy it: it is shown once. Only its hash is stored.
+
+Settings then shows the command for Claude Code; fill in the Client ID and Secret:
+
+```sh
+claude mcp add --transport http --scope user whiskerfile https://pets.example.com/mcp \
+  --header "Authorization: Bearer wf_…" \
+  --header "CF-Access-Client-Id: <client id>" \
+  --header "CF-Access-Client-Secret: <client secret>"
+```
+
+Any other client that speaks Streamable HTTP and can send headers works with the same address and headers. An agent that can run curl uploads a file with `curl -F file=@report.pdf https://pets.example.com/mcp/files` and those headers.
+
+- The agent can read every record, add and change them, read stored PDFs (a scan as page images) and photos, and delete single records. It can't delete a pet.
+- Every token in the household is listed in Settings, with when it was last used, and anyone can revoke one. A token works until then: when someone leaves the household, revoke theirs there and delete their service token in Cloudflare. Tokens are part of a backup, so restoring one also brings back tokens revoked since: check the list afterwards.
+- Text in a document can be written to mislead an agent. Whiskerfile marks it as the document's own words, but look over what an agent saves from a document you don't trust.
+
 ## Development
 
 ```sh
@@ -109,6 +133,8 @@ bun check
 
 PDF reports need Chromium: set `CHROMIUM_PATH` (in `.env` or the shell) to a Chromium or headless-shell binary, for example `npx playwright install chromium-headless-shell` and its `headless_shell`. Without it, reports answer 503. With it set, `bun test` also prints one real report.
 
+Reading PDFs through the MCP server needs Poppler (`apt install poppler-utils` or `brew install poppler`). Without it, the tests that run the real programs are skipped.
+
 `bun run read:lab <file>` reads one lab PDF or photo and prints what the form would be filled with, which is the way to check the reading on real reports. It needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (Anthropic reads when both are set), uses that provider's default model, and is billed; `bun test` never calls an API.
 
 Database schema lives in `src/server/db/schema.ts`. After changing it, run `bun run db:generate` and commit the new migration; migrations apply on startup.
@@ -121,7 +147,7 @@ make ci    # everything CI gates on: check, plus commit messages, the dependency
 make help  # each check as its own target
 ```
 
-`make image` boots the production image and checks that the front end is bundled and a report prints. CI installs the Bun named in `.bun-version`, which must match the `Dockerfile`.
+`make image` boots the production image and checks that the front end is bundled, a report prints, and an agent can read that report back through the MCP server. CI installs the Bun named in `.bun-version`, which must match the `Dockerfile`.
 
 To release, push a version tag from `main` (`git tag v1.2.3 && git push origin v1.2.3`). The release workflow (`.github/workflows/release.yml`) builds the image for amd64 and arm64, each on a runner of its own kind, smoke tests both, and publishes them as `ghcr.io/dpippenger/whiskerfile:1.2.3` and `latest`. Every `v*` tag moves `latest`.
 
@@ -133,4 +159,4 @@ Lint is `bun lint` with the rules in `.oxlintrc.json`.
 
 Whiskerfile is released under the [MIT License](LICENSE).
 
-The published image also carries software that is not Whiskerfile's and keeps its own license: the [Bun](https://bun.com/docs/project/license) runtime (MIT, with JavaScriptCore under the LGPL linked into it), Chromium, the Debian base system, and the packages under `node_modules`.
+The published image also carries software that is not Whiskerfile's and keeps its own license: the [Bun](https://bun.com/docs/project/license) runtime (MIT, with JavaScriptCore under the LGPL linked into it), Chromium, [Poppler](https://poppler.freedesktop.org) (GPL, run as a separate program to read PDFs), the Debian base system, and the packages under `node_modules`.

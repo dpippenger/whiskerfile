@@ -3,8 +3,9 @@ WORKDIR /app
 
 # Chromium prints the PDF reports. Its helper processes outlive each print,
 # so tini runs as PID 1 to reap them; Bun as PID 1 would leave them as zombies.
+# Poppler reads stored PDFs for AI agents (src/server/documents.ts).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends chromium tini \
+  && apt-get install -y --no-install-recommends chromium poppler-utils tini \
   && rm -rf /var/lib/apt/lists/*
 
 COPY package.json bun.lock ./
