@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { ComponentProps, InputHTMLAttributes, ReactNode } from "react";
 import { cn } from "../../lib/utils";
 
 const control =
@@ -52,7 +52,7 @@ export function Input({ className, invalid = false, ...props }: InputHTMLAttribu
   );
 }
 
-export function Select({ className, invalid = false, ...props }: SelectHTMLAttributes<HTMLSelectElement> & Invalid) {
+export function Select({ className, invalid = false, ...props }: ComponentProps<"select"> & Invalid) {
   return (
     <select
       aria-invalid={invalid || undefined}
@@ -63,11 +63,7 @@ export function Select({ className, invalid = false, ...props }: SelectHTMLAttri
   );
 }
 
-export function Textarea({
-  className,
-  invalid = false,
-  ...props
-}: TextareaHTMLAttributes<HTMLTextAreaElement> & Invalid) {
+export function Textarea({ className, invalid = false, ...props }: ComponentProps<"textarea"> & Invalid) {
   return (
     <textarea
       aria-invalid={invalid || undefined}

@@ -5,9 +5,11 @@ import { cn } from "../../lib/utils";
 /**
  * A modal built on the native <dialog>: focus trapping, Escape and the
  * backdrop come from the browser. Full-screen on phones; on wider screens
- * centred, or with `side` a panel down the right edge. A click on the backdrop closes it only when `dismissible`, so a
- * stray click never throws away a half-filled form. The children are mounted
- * only while it is open, so a form in it starts fresh each time.
+ * centred, or with `side` a panel down the right edge, "wide" when it holds
+ * more to read than a form. A click on the backdrop closes it only when
+ * `dismissible`, so a stray click never throws away a half-filled form. The
+ * children are mounted only while it is open, so a form in it starts fresh
+ * each time.
  */
 export function Dialog({
   open,
@@ -21,7 +23,7 @@ export function Dialog({
   onClose: () => void;
   title: string;
   dismissible?: boolean;
-  side?: boolean;
+  side?: boolean | "wide";
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -48,7 +50,7 @@ export function Dialog({
       className={cn(
         "w-full border-border-strong bg-elevated p-0 text-foreground backdrop:bg-black/70 max-md:m-0 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none max-md:border-0",
         side
-          ? "my-0 mr-0 ml-auto h-dvh max-h-none max-w-sm border-l"
+          ? cn("my-0 mr-0 ml-auto h-dvh max-h-none border-l", side === "wide" ? "max-w-lg" : "max-w-sm")
           : "m-auto h-fit max-h-[85dvh] max-w-lg rounded-xl border",
       )}
     >
