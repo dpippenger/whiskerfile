@@ -1,4 +1,4 @@
-import { asc, desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describeDose } from "../../shared/dosing";
 import { doseDue, medicationState, nextDailyDose } from "../../shared/health";
@@ -16,6 +16,7 @@ import {
   conditions,
   entries,
   labReports,
+  measurements,
   medications,
   pets,
   users,
@@ -57,8 +58,6 @@ const vitalsView = (vitals: Partial<Record<Vital, number>>): View =>
 const filesView = (list: AttachmentWithFile[]) =>
   list.map((a) => ({ fileId: a.fileId, name: a.file.originalName, type: a.file.mime }));
 
-const newestFirst = (a: View, b: View) => (b.date ?? "").localeCompare(a.date ?? "");
-
 /** Reads every kind of record; `today` decides which medications are current and what is due next. */
 export function recordViews(db: Db, today: string) {
   const vetNames = () =>
@@ -74,7 +73,7 @@ export function recordViews(db: Db, today: string) {
     db.select({ id: table.petId }).from(table).where(eq(table.petId, petId)).all().length;
 
   function summary(pet: Pet): View {
-    const latest = weights(pet.id)[0];
+    const latest = vitals(pet.id, "weight")[0];
     return compact({
       id: pet.id,
       name: pet.name,
@@ -87,11 +86,6 @@ export function recordViews(db: Db, today: string) {
       deceasedOn: pet.deceasedOn,
       latestWeight: latest && { date: latest.date, ...(latest.weight as object) },
     });
-  }
-
-  /** Every weight of a pet, newest first, whether taken at a visit or on its own. */
-  function weights(petId: number): View[] {
-    return vitals(petId).filter((v) => v.weight);
   }
 
   function pet(pet: Pet): View {
@@ -140,20 +134,32 @@ export function recordViews(db: Db, today: string) {
     );
   }
 
-  /** Every set of readings: a visit's, or a weigh-in on its own. */
-  function vitals(petId: number): View[] {
+  /**
+   * Every set of readings, a visit's or a weigh-in on its own, or those with a
+   * reading of `kind`. The latest day comes first and, within a day, the last
+   * reading recorded, as the app decides which weight is the latest.
+   */
+  function vitals(petId: number, kind?: Vital): View[] {
     const records = petRecords(db, petId);
-    return [
-      ...records.measurements.map((m) => ({
-        date: m.date,
-        weightId: m.id,
-        ...vitalsView({ [m.kind]: m.value }),
-        recordedBy: m.author,
-      })),
-      ...records.entries
-        .filter((e) => Object.keys(e.vitals).length > 0)
-        .map((e) => ({ date: e.date, visitId: e.id, ...vitalsView(e.vitals), recordedBy: e.author })),
-    ].sort(newestFirst);
+    const visits = new Map(records.entries.map((e) => [e.id, e]));
+    const alone = new Map(records.measurements.map((m) => [m.id, m]));
+    const readings = db
+      .select({ id: measurements.id, visitId: measurements.entryId })
+      .from(measurements)
+      .where(and(eq(measurements.petId, petId), kind && eq(measurements.kind, kind)))
+      .orderBy(desc(measurements.date), desc(measurements.id))
+      .all();
+    return readings.flatMap(({ id, visitId }): View[] => {
+      if (visitId === null) {
+        const m = alone.get(id)!;
+        return [{ date: m.date, weightId: id, ...vitalsView({ [m.kind]: m.value }), recordedBy: m.author }];
+      }
+      // A visit has a row for each vital but is shown once, where the latest of them is.
+      const e = visits.get(visitId);
+      if (!e) return [];
+      visits.delete(visitId);
+      return [{ date: e.date, visitId, ...vitalsView(e.vitals), recordedBy: e.author }];
+    });
   }
 
   function labs(petId: number): (View & { results: (View & { test: string })[] })[] {
@@ -222,23 +228,23 @@ export function recordViews(db: Db, today: string) {
     });
   }
 
+  /** Every dose of every medication, in the order a medication's own log has: by day, time and when it was logged. */
   function doses(petId: number): View[] {
     return petHealth(db, petId)
-      .medications.flatMap((m) =>
-        m.doses.map((d) =>
-          compact({
-            id: d.id,
-            medicationId: m.id,
-            drug: m.drug,
-            date: d.date,
-            time: d.time,
-            dose: d.dose,
-            notes: d.notes,
-            givenBy: d.author,
-          }),
-        ),
-      )
-      .sort((a, b) => newestFirst(a, b) || (b.time ?? "").localeCompare(a.time ?? ""));
+      .medications.flatMap((m) => m.doses.map((d) => ({ ...d, drug: m.drug })))
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? "").localeCompare(a.time ?? "") || b.id - a.id)
+      .map((d) =>
+        compact({
+          id: d.id,
+          medicationId: d.medicationId,
+          drug: d.drug,
+          date: d.date,
+          time: d.time,
+          dose: d.dose,
+          notes: d.notes,
+          givenBy: d.author,
+        }),
+      );
   }
 
   return {

@@ -121,7 +121,8 @@ for (const [mode, version] of [
       isError: true,
       content: [{ text: "There is no pet 9. See list_pets." }],
     });
-    // Time for the slowest document.
+    // Time for the slowest document, on every request.
+    expect(timeouts.length).toBeGreaterThan(0);
     expect(timeouts.every((seconds) => seconds > DOCUMENT_TIMEOUT_SECONDS)).toBe(true);
     await client.close();
   });

@@ -14,8 +14,9 @@ import { analyteInput, labReportInput, labResultInput } from "../../shared/labs"
 import { chipRegistryInput, petInput } from "../../shared/pets";
 import { attachmentInput, entryInput, vitalsInput } from "../../shared/records";
 import { vetInput } from "../../shared/vets";
-import { files, measurements, users } from "../db/schema";
+import { files, measurements, pets, users } from "../db/schema";
 import { startApi } from "../test-support";
+import { petTools } from "../chat";
 import { isPetFile, recordTools } from "./records";
 import type { View } from "./views";
 
@@ -498,17 +499,109 @@ test("lists go by date, newest first, and labs by test", async () => {
   ]);
 });
 
-test("a history too long for one answer says how to read the rest", async () => {
+test("on one day the last reading recorded comes first, and the latest weight is the app's", async () => {
+  const { save, list, use, call, petId } = await setup();
+  const date = "2026-03-04";
+  const kg = (value: number) => ({ weight: { value, unit: "kg" } });
+  const latest = async () => {
+    const { latestWeight } = await use<{ latestWeight: { kg: number } }>("get_pet", { petId });
+    const [pet] = (await (await call("/api/pets")).json()) as { weights: { value: number }[] }[];
+    // As the dashboard has it: the last of the weights, in grams.
+    expect(pet!.weights.at(-1)!.value).toBe(latestWeight.kg * 1000);
+    return latestWeight.kg;
+  };
+  await save("weight", { petId, date, ...kg(4) });
+  const visit = await save("visit", { petId, kind: "vet", date, vitals: { ...kg(5), heart_rate: 180 } });
+  expect(await latest()).toBe(5);
+  await save("weight", { petId, date, ...kg(6) });
+  expect(await latest()).toBe(6);
+  // A vital added later counts for its own kind and for the visit as a whole, not for the visit's weight.
+  await save("visit", { id: visit.id, vitals: { temperature: { value: 38.5, unit: "c" } } });
+  expect(await latest()).toBe(6);
+  const kgs = async (args: object) =>
+    (await list("list_vitals", { petId, ...args })).map((v) => (v.weight as { kg: number }).kg);
+  expect(await kgs({ kind: "weight" })).toEqual([6, 5, 4]);
+  expect(await kgs({})).toEqual([5, 6, 4]);
+});
+
+test("doses on one day go by time and then by when they were logged, whichever medication they are of", async () => {
+  const { save, list, petId } = await setup();
+  const [a, b] = [
+    await save("medication", { petId, drug: "A", startDate: "2026-01-01" }),
+    await save("medication", { petId, drug: "B", startDate: "2026-01-02" }),
+  ];
+  const give = (medication: { id: number }, time: string | null, notes: string) =>
+    save("dose", { medicationId: medication.id, date: "2026-03-04", time, notes });
+  await give(b, "08:00", "first");
+  await give(a, "08:00", "second");
+  await give(b, "08:00", "third");
+  await give(a, null, "no time");
+  await give(b, "07:00", "early");
+  expect((await list("list_doses", { petId })).map((d) => d.notes)).toEqual([
+    "third",
+    "second",
+    "first",
+    "early",
+    "no time",
+  ]);
+});
+
+type Page = { records: View[]; notShown?: string };
+
+/** Follows a list to its end as its notes say to, and gives each answer's records. */
+async function pages(ask: (args: object) => Promise<Page>, args: object): Promise<View[][]> {
+  const found: View[][] = [];
+  let skip: number | undefined;
+  do {
+    const page = await ask({ ...args, ...(skip && { skip }) });
+    found.push(page.records);
+    skip = page.notShown
+      ? Number(/ask again with the same arguments and skip: (\d+)\.$/.exec(page.notShown)![1])
+      : undefined;
+  } while (skip);
+  return found;
+}
+
+test("a list too long for one answer is read to its end, each record once, even all on one day", async () => {
   const { save, use, petId } = await setup();
-  const days = Array.from({ length: 12 }, (_, i) => addDays("2026-01-01", i));
-  for (const date of days) await save("visit", { petId, kind: "home", date, notes: "x".repeat(7900) });
-  type Page = { records: View[]; notShown?: string };
+  for (let i = 1; i <= 14; i++) {
+    await save("visit", { petId, kind: "home", date: "2026-01-01", reason: `Visit ${i}`, notes: "x".repeat(7900) });
+  }
   const first = await use<Page>("list_visits", { petId });
-  expect(first.records.map((r) => r.date)).toEqual(days.slice(6).reverse());
-  expect(first.notShown).toBe("6 more did not fit. Ask again with to: 2026-01-06 for the older ones.");
-  const second = await use<Page>("list_visits", { petId, to: "2026-01-06" });
-  expect(second.records.map((r) => r.date)).toEqual(days.slice(0, 6).reverse());
-  expect(second.notShown).toBeUndefined();
+  expect(first.notShown).toBe("8 more did not fit. For the next ones, ask again with the same arguments and skip: 6.");
+  const read = await pages((args) => use<Page>("list_visits", args), { petId, from: "2026-01-01" });
+  expect(read.map((page) => page.length)).toEqual([6, 6, 2]);
+  expect(read.flat().map((v) => v.id)).toEqual(Array.from({ length: 14 }, (_, i) => 14 - i));
+});
+
+test("a list without dates goes on the same way", async () => {
+  const { save, use } = await setup();
+  for (let i = 0; i < 30; i++)
+    await save("vet", { name: `Vet ${String(i).padStart(2, "0")}`, notes: "x".repeat(2000) });
+  const read = await pages((args) => use<Page>("list_vets", args), {});
+  expect(read.length).toBe(2);
+  expect(read.flat().map((v) => v.name)).toEqual(
+    Array.from({ length: 30 }, (_, i) => `Vet ${String(i).padStart(2, "0")}`),
+  );
+});
+
+test("a chat follows a long list as well, and every list can be followed", async () => {
+  const { ctx, db, save, petId, riley, tools } = await setup();
+  for (let i = 0; i < 8; i++) {
+    await save("visit", { petId, kind: "home", date: "2026-01-01", notes: "x".repeat(7900) });
+  }
+  const pet = db.select().from(pets).where(eq(pets.id, petId)).get()!;
+  const visits = petTools(recordTools(ctx), { pet, user: riley, isPetFile: () => false }).find(
+    (t) => t.name === "list_visits",
+  )!;
+  const ask = async (args: object) => {
+    const [content] = await visits.run(args, new AbortController().signal);
+    return JSON.parse((content as { text: string }).text) as Page;
+  };
+  expect((await pages(ask, {})).flat().map((v) => v.id)).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+
+  const lists = tools.filter((t) => t.name.startsWith("list_"));
+  expect(lists.filter((t) => !("skip" in t.input.shape))).toEqual([]);
 });
 
 test("a medication shows where it stands: the next dose, the supply and what was given", async () => {
