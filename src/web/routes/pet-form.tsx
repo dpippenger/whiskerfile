@@ -23,7 +23,7 @@ import { Card } from "../components/ui/card";
 import { Dialog } from "../components/ui/dialog";
 import { Field, Input, Select, Textarea } from "../components/ui/field";
 import { VetPicker } from "../components/vets";
-import { api, ApiError, unreadable } from "../lib/api";
+import { api, ApiError, issuesToErrors, unreadable, type Errors } from "../lib/api";
 import { downsizeImage } from "../lib/image";
 import { usePet, useRegistries } from "../lib/queries";
 import { cn } from "../lib/utils";
@@ -203,7 +203,7 @@ function DeletePet({ pet }: { pet: Pet }) {
 
 function PetForm({ pet }: { pet?: Pet }) {
   const [form, setForm] = useState(() => initialState(pet));
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Errors>({});
   const registries = useRegistries();
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
@@ -233,9 +233,7 @@ function PetForm({ pet }: { pet?: Pet }) {
       chipRegistryId: form.chipRegistryId ? Number(form.chipRegistryId) : null,
       vetId: form.vetId ? Number(form.vetId) : null,
     };
-    const result = petInput.safeParse(body);
-    const found: Record<string, string> = {};
-    for (const issue of result.error?.issues ?? []) found[issue.path.join(".")] ??= issue.message;
+    const found = issuesToErrors(petInput.safeParse(body).error?.issues);
     if (form.dob && form.dob > today) found.dob ??= "Can't be in the future";
     if (form.deceasedOn && form.deceasedOn > today) found.deceasedOn ??= "Can't be in the future";
     addUnfinished(found, e.currentTarget, id);

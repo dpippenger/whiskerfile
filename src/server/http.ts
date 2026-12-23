@@ -1,8 +1,11 @@
 import type { BunRequest, Server } from "bun";
+import { eq } from "drizzle-orm";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { z } from "zod";
 import type { Authenticate } from "./auth";
 import type { BackupContext } from "./backup";
-import type { User } from "./db/schema";
+import type { Db } from "./db";
+import { pets, type User } from "./db/schema";
 import type { ReadLab } from "./import/claude";
 import type { Push } from "./push";
 import type { RenderPdf } from "./report/pdf";
@@ -53,6 +56,24 @@ export type Authed = ReturnType<typeof authedWith>;
 /** A positive integer route id, or null for anything else ("1.5", "abc", "0"). */
 export function idParam(value: string | undefined): number | null {
   return value && /^[1-9]\d{0,15}$/.test(value) ? Number(value) : null;
+}
+
+/** The pet a route id names, or null when there is none. */
+export function petParam(db: Db, value: string): number | null {
+  const id = idParam(value);
+  return id && db.select({ id: pets.id }).from(pets).where(eq(pets.id, id)).get() ? id : null;
+}
+
+/** Deletes the row a route id names: 204, or 404 with `missing` when there is none. */
+export function deleteById(
+  db: Db,
+  table: SQLiteTable & { id: SQLiteColumn },
+  value: string,
+  missing: string,
+): Response {
+  const id = idParam(value);
+  const row = id ? db.delete(table).where(eq(table.id, id)).returning().get() : undefined;
+  return row ? new Response(null, { status: 204 }) : error(404, missing);
 }
 
 /**

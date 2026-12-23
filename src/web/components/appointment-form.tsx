@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Stethoscope } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import type { FormEvent } from "react";
 import { appointmentInput, type CalendarAppointment, type CalendarPet } from "../../shared/calendar";
 import { formatDate, formatTime } from "../../shared/dates";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors } from "../lib/api";
 import { useCalendar } from "../lib/queries";
-import { addUnfinished, FormActions, issuesToErrors, type Errors } from "./record-forms";
+import { useFields } from "../lib/use-fields";
+import { addUnfinished, FormActions } from "./record-forms";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -32,9 +33,7 @@ export function AppointmentForm({
   onDone: () => void;
   onRecordVisit: (appointment: CalendarAppointment) => void;
 }) {
-  const id = useId();
-  const [errors, setErrors] = useState<Errors>({});
-  const [form, setForm] = useState({
+  const { id, form, setForm, errors, setErrors, field } = useFields({
     petId: String(appointment?.petId ?? defaultPetId ?? pets[0]?.id ?? ""),
     date: appointment?.date ?? today,
     time: appointment?.time ?? "",
@@ -82,12 +81,6 @@ export function AppointmentForm({
     const typed = valid(element);
     if (typed) onRecordVisit({ ...booked, ...typed });
   };
-  const field = (name: keyof typeof form) => ({
-    id: `${id}-${name}`,
-    value: form[name],
-    invalid: !!errors[name],
-    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
-  });
 
   return (
     <form onSubmit={submit} noValidate className="space-y-5">

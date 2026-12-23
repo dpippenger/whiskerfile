@@ -1,13 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import type { Vet } from "../../server/db/schema";
 import { vetInput, vetLabel } from "../../shared/vets";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors } from "../lib/api";
 import { useVets } from "../lib/queries";
-import { FormActions, issuesToErrors, type Errors } from "./record-forms";
+import { useFields } from "../lib/use-fields";
+import { FormActions } from "./record-forms";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
 import { Field, Input, Select, Textarea } from "./ui/field";
@@ -37,10 +38,8 @@ export function VetForm({
   onDone: (saved?: Vet) => void;
   onDeleted?: () => void;
 }) {
-  const id = useId();
   const queryClient = useQueryClient();
-  const [errors, setErrors] = useState<Errors>({});
-  const [form, setForm] = useState({
+  const { id, form, errors, setErrors, field } = useFields({
     name: vet?.name ?? "",
     clinic: vet?.clinic ?? "",
     phone: vet?.phone ?? "",
@@ -77,12 +76,6 @@ export function VetForm({
     setErrors(found);
     if (Object.keys(found).length === 0) save.mutate(undefined, { onSuccess: (saved) => onDone(saved) });
   };
-  const field = (name: keyof typeof form) => ({
-    id: `${id}-${name}`,
-    value: form[name],
-    invalid: !!errors[name],
-    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
-  });
 
   return (
     <form onSubmit={submit} noValidate className="space-y-5">
@@ -156,14 +149,12 @@ export function VetPicker({
       {/* Outside the surrounding form's element, so the two forms are not nested. */}
       {createPortal(
         <Dialog open={adding} onClose={() => setAdding(false)} title="New vet">
-          {adding && (
-            <VetForm
-              onDone={(saved) => {
-                if (saved) onChange(String(saved.id));
-                setAdding(false);
-              }}
-            />
-          )}
+          <VetForm
+            onDone={(saved) => {
+              if (saved) onChange(String(saved.id));
+              setAdding(false);
+            }}
+          />
         </Dialog>,
         document.body,
       )}

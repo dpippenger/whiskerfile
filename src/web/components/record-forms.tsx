@@ -17,20 +17,13 @@ import {
   type Units,
   type Vital,
 } from "../../shared/records";
-import { api, ApiError } from "../lib/api";
-import { FileChip, FilePicker, fileRef, storedRef, uploadOriginal, type FileRef } from "./attachments";
+import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
+import { FileChips, FilePicker, useAttachedFiles } from "./attachments";
 import { cn } from "../lib/utils";
+import { useFields } from "../lib/use-fields";
 import { Button } from "./ui/button";
 import { Field, Input, Select, Textarea } from "./ui/field";
 import { VetPicker } from "./vets";
-
-export type Errors = Record<string, string>;
-
-export function issuesToErrors(issues: { path: PropertyKey[]; message: string }[] = []): Errors {
-  const errors: Errors = {};
-  for (const issue of issues) errors[issue.path.join(".")] ??= issue.message;
-  return errors;
-}
 
 /**
  * Adds an error for each date, time or number of `form` left half typed, or that doesn't exist
@@ -136,9 +129,7 @@ export function EntryForm({
   onKindChange?: (kind: "vet" | "home") => void;
   onDone: () => void;
 }) {
-  const id = useId();
   const changed = useRecordsChanged(petId);
-  const [errors, setErrors] = useState<Errors>({});
   // Typed numbers are read in the units the form opened with, even if the preference changes meanwhile.
   const [units] = useState(unitsAtOpen);
   const v = entry?.vitals ?? {};
@@ -146,17 +137,8 @@ export function EntryForm({
     weight: v.weight != null ? String(fromGrams(v.weight, units.weight)) : "",
     temperature: v.temperature != null ? String(fromCelsius(v.temperature, units.temperature)) : "",
   }));
-  const [attached, setAttached] = useState<FileRef[]>(() => (entry?.attachments ?? []).map(fileRef));
-  // Picked files upload one after another; the visit can't be saved until all are stored.
-  const upload = useMutation({
-    mutationFn: async (picked: File[]) => {
-      for (const file of picked) {
-        const stored = await uploadOriginal(file);
-        setAttached((list) => (list.some((f) => f.fileId === stored.id) ? list : [...list, storedRef(stored)]));
-      }
-    },
-  });
-  const [form, setForm] = useState({
+  const { files, setFiles, upload } = useAttachedFiles(entry?.attachments);
+  const { id, form, setForm, errors, setErrors, field } = useFields({
     kind: entry?.kind ?? initialKind,
     date: entry?.date ?? appointment?.date ?? localToday(),
     vetId: String(entry?.vetId ?? appointment?.vetId ?? ""),
@@ -200,7 +182,7 @@ export function EntryForm({
         respiratory_rate: parseNumber(form.respiratory_rate),
         body_condition: parseNumber(form.body_condition),
       },
-      fileIds: attached.map((f) => f.fileId),
+      fileIds: files.map((f) => f.fileId),
       ...(appointment && { appointmentId: appointment.id }),
     };
     const found = issuesToErrors(entryInput.safeParse(body).error?.issues);
@@ -212,12 +194,6 @@ export function EntryForm({
     if (Object.keys(found).length === 0) save.mutate(body, { onSuccess: onDone });
   };
 
-  const field = (name: keyof typeof form, errorKey: string = name) => ({
-    id: `${id}-${name}`,
-    value: form[name],
-    invalid: !!errors[errorKey],
-    onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [name]: e.target.value })),
-  });
   const vital = (name: Vital) => ({ ...field(name, `vitals.${name}`), inputMode: "decimal" as const });
 
   const labels = unitLabel(units);
@@ -315,19 +291,8 @@ export function EntryForm({
 
       <fieldset className="space-y-3">
         <legend className="text-sm font-semibold text-foreground-secondary">Files</legend>
-        {attached.length > 0 && (
-          <ul className="flex flex-wrap gap-2">
-            {attached.map((file) => (
-              <li key={file.fileId} className="max-w-full">
-                <FileChip
-                  file={file}
-                  onRemove={() => setAttached((list) => list.filter((f) => f.fileId !== file.fileId))}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-        <FilePicker onPick={(files) => upload.mutate(files)} busy={upload.isPending} multiple label="Attach files" />
+        <FileChips files={files} onRemove={(fileId) => setFiles((list) => list.filter((f) => f.fileId !== fileId))} />
+        <FilePicker onPick={(picked) => upload.mutate(picked)} busy={upload.isPending} multiple label="Attach files" />
         {(upload.error || errors.fileIds) && (
           <p className="text-xs text-danger">{upload.error?.message ?? errors.fileIds}</p>
         )}

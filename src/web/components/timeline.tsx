@@ -1,4 +1,4 @@
-import { FileText, HeartPulse, House, Pencil, Pill, Scale, Stethoscope, Syringe } from "lucide-react";
+import { FileText, HeartPulse, House, Pill, Scale, Stethoscope, Syringe } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PetHealth } from "../../server/routes/health";
 import type { LabReportWithResults } from "../../server/routes/labs";
@@ -11,32 +11,21 @@ import type {
 import { formatDate, localToday } from "../../shared/dates";
 import { CONDITION_KIND_LABEL } from "../../shared/health";
 import { ENTRY_KIND_LABEL, formatVital, VITAL_LABEL, VITALS, type Units } from "../../shared/records";
-import { FileChip, fileRef } from "./attachments";
+import { FileChip, FileChips, fileRef } from "./attachments";
 import type { HealthEditing } from "./health-tab";
 import { LabReportRow } from "./labs";
 import { medicationDates, timelineItems, type TimelineItem } from "../lib/timeline-items";
 import { Badge } from "./ui/badge";
+import { EditButton } from "./ui/button";
 import { VetLink } from "./vets";
 import { Card } from "./ui/card";
 
+/** The record an edit button opens, as the pet page's dialog takes it. */
 export type Editing =
-  | { type: "entry"; entry: EntryWithVitals }
-  | { type: "weight"; measurement: MeasurementWithAuthor }
-  | { type: "file"; attachment: AttachmentWithFile }
+  | { mode: "entry"; kind: EntryWithVitals["kind"]; entry: EntryWithVitals }
+  | { mode: "weight"; measurement: MeasurementWithAuthor }
+  | { mode: "file"; attachment: AttachmentWithFile }
   | HealthEditing;
-
-function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/5 hover:text-foreground md:size-9"
-    >
-      <Pencil className="size-4" aria-hidden />
-    </button>
-  );
-}
 
 function EntryCard({ entry, units, onEdit }: { entry: EntryWithVitals; units: Units; onEdit: () => void }) {
   const Icon = entry.kind === "vet" ? Stethoscope : House;
@@ -73,15 +62,7 @@ function EntryCard({ entry, units, onEdit }: { entry: EntryWithVitals; units: Un
         </dl>
       )}
       {entry.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{entry.notes}</p>}
-      {entry.attachments.length > 0 && (
-        <ul className="flex flex-wrap gap-2">
-          {entry.attachments.map((a) => (
-            <li key={a.id} className="max-w-full">
-              <FileChip file={fileRef(a)} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <FileChips files={entry.attachments.map(fileRef)} />
       <p className="text-xs text-muted-foreground">Added by {entry.author}</p>
     </Card>
   );
@@ -172,7 +153,11 @@ function itemRow(
     case "entry":
       return [
         `e${item.entry.id}`,
-        <EntryCard entry={item.entry} units={units} onEdit={() => onEdit({ type: "entry", entry: item.entry })} />,
+        <EntryCard
+          entry={item.entry}
+          units={units}
+          onEdit={() => onEdit({ mode: "entry", kind: item.entry.kind, entry: item.entry })}
+        />,
       ];
     case "measurement":
       return [
@@ -180,13 +165,13 @@ function itemRow(
         <MeasurementRow
           measurement={item.measurement}
           units={units}
-          onEdit={() => onEdit({ type: "weight", measurement: item.measurement })}
+          onEdit={() => onEdit({ mode: "weight", measurement: item.measurement })}
         />,
       ];
     case "file":
       return [
         `f${item.attachment.id}`,
-        <FileRow attachment={item.attachment} onEdit={() => onEdit({ type: "file", attachment: item.attachment })} />,
+        <FileRow attachment={item.attachment} onEdit={() => onEdit({ mode: "file", attachment: item.attachment })} />,
       ];
     case "lab":
       return [`l${item.report.id}`, <LabReportRow report={item.report} />];
@@ -205,7 +190,7 @@ function itemRow(
           }
           author={v.author}
           label={`Edit ${v.vaccine} of ${formatDate(v.dateGiven)}`}
-          onEdit={() => onEdit({ type: "vaccination", record: v })}
+          onEdit={() => onEdit({ mode: "vaccination", record: v })}
         />,
       ];
     }
@@ -224,7 +209,7 @@ function itemRow(
           detail={medicationDates(m, localToday(), deceasedOn)}
           author={m.author}
           label={`Edit ${m.drug}`}
-          onEdit={() => onEdit({ type: "medication", record: m })}
+          onEdit={() => onEdit({ mode: "medication", record: m })}
         />,
       ];
     }
@@ -243,7 +228,7 @@ function itemRow(
           detail={`${formatDate(c.date)}${c.resolvedOn ? `, resolved ${formatDate(c.resolvedOn)}` : ""}`}
           author={c.author}
           label={`Edit ${c.title}`}
-          onEdit={() => onEdit({ type: "condition", record: c })}
+          onEdit={() => onEdit({ mode: "condition", record: c })}
         />,
       ];
     }

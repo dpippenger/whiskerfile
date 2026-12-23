@@ -36,18 +36,11 @@ export function elapsed(from: string, to: string): { years: number; months: numb
   const a = parts(from);
   const b = parts(to);
   if (!a || !b || to < from) return null;
-  // `from` moved forward by n whole months, clamped to the end of a shorter
-  // month (one month after Jan 31 is Feb 28 or 29).
-  const addMonths = (n: number) => {
-    const total = a.m - 1 + n;
-    const y = a.y + Math.floor(total / 12);
-    const m = (total % 12) + 1;
-    return Date.UTC(y, m - 1, Math.min(a.d, daysInMonth(y, m)));
-  };
-  const end = Date.UTC(b.y, b.m - 1, b.d);
+  // Whole months are counted with a day past the end of a shorter month moved
+  // back to its last (one month after Jan 31 is Feb 28 or 29).
   let months = (b.y - a.y) * 12 + (b.m - a.m);
-  if (addMonths(months) > end) months -= 1;
-  const days = Math.round((end - addMonths(months)) / 86_400_000);
+  if (addInterval(from, months, "month") > to) months -= 1;
+  const days = daysBetween(addInterval(from, months, "month"), to);
   return { years: Math.floor(months / 12), months: months % 12, days };
 }
 

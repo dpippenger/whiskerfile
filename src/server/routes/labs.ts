@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, max } from "drizzle-orm";
+import { asc, desc, eq, inArray, isNotNull, max } from "drizzle-orm";
 import type { z } from "zod";
 import { analyteInput, labReportInput, parseLabValue } from "../../shared/labs";
 import type { Db } from "../db";
@@ -6,18 +6,22 @@ import {
   analytes,
   attachments,
   entries,
-  files,
   labReports,
   labResults,
-  pets,
   users,
   type Analyte,
   type LabReport,
   type LabResult,
 } from "../db/schema";
-import { error, idParam, parseJson, type AppContext, type Authed } from "../http";
+import { deleteById, error, idParam, parseJson, petParam, type AppContext, type Authed } from "../http";
 import { unknownVet } from "./vets";
-import { alreadyAttached, unknownFileError, unknownFiles, type AttachmentWithFile } from "./records";
+import {
+  attachmentsWithFiles,
+  syncAttachments,
+  unknownFileError,
+  unknownFiles,
+  type AttachmentWithFile,
+} from "./records";
 
 export type LabResultRow = LabResult & Pick<Analyte, "code" | "name" | "category" | "sortOrder">;
 export type LabReportWithResults = LabReport & {
@@ -110,19 +114,8 @@ function saveReport(db: Db, petId: number, userId: number, input: Input, existin
           .run();
     }
 
-    tx.update(attachments).set({ date: report.date }).where(eq(attachments.labReportId, report.id)).run();
-    if (fileIds) {
-      const keep = new Set(fileIds);
-      const attached = tx.select().from(attachments).where(eq(attachments.labReportId, report.id)).all();
-      for (const a of attached) if (!keep.has(a.fileId)) tx.delete(attachments).where(eq(attachments.id, a.id)).run();
-      const have = new Set(attached.map((a) => a.fileId));
-      for (const fileId of keep) {
-        if (have.has(fileId) || alreadyAttached(tx, fileId, eq(attachments.labReportId, report.id))) continue;
-        tx.insert(attachments)
-          .values({ petId, labReportId: report.id, fileId, date: report.date, createdBy: userId, createdAt: now })
-          .run();
-      }
-    }
+    const added = { petId, date: report.date, createdBy: userId, createdAt: now };
+    syncAttachments(tx, { labReportId: report.id }, added, fileIds);
     return report;
   });
 }
@@ -150,38 +143,18 @@ export function petLabReports(db: Db, petId: number): LabReportWithResults[] {
     .where(eq(labReports.petId, petId))
     .orderBy(asc(analytes.sortOrder), asc(analytes.id))
     .all();
-  const docs = db
-    .select({
-      a: attachments,
-      author: users.name,
-      file: {
-        mime: files.mime,
-        sizeBytes: files.sizeBytes,
-        originalName: files.originalName,
-        previewId: files.previewId,
-      },
-    })
-    .from(attachments)
-    .innerJoin(users, eq(users.id, attachments.createdBy))
-    .innerJoin(files, eq(files.id, attachments.fileId))
-    .where(and(eq(attachments.petId, petId), isNotNull(attachments.labReportId)))
-    .orderBy(asc(attachments.id))
-    .all();
+  const docs = attachmentsWithFiles(db, petId, isNotNull(attachments.labReportId), asc(attachments.id));
   return rows.map(({ report, author }) => ({
     ...report,
     author,
     results: results
       .filter((r) => r.result.reportId === report.id)
       .map(({ result, ...analyte }) => ({ ...result, ...analyte })),
-    attachments: docs
-      .filter((d) => d.a.labReportId === report.id)
-      .map(({ a, author, file }) => ({ ...a, author, file })),
+    attachments: docs.filter((d) => d.labReportId === report.id),
   }));
 }
 
 export function labRoutes({ db }: AppContext, authed: Authed) {
-  const petExists = (id: number) => !!db.select({ id: pets.id }).from(pets).where(eq(pets.id, id)).get();
-
   return {
     "/api/analytes": {
       GET: authed(() =>
@@ -236,13 +209,13 @@ export function labRoutes({ db }: AppContext, authed: Authed) {
 
     "/api/pets/:id/labs": {
       GET: authed<"/api/pets/:id/labs">((req) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         return Response.json(petLabReports(db, petId));
       }),
       POST: authed<"/api/pets/:id/labs">(async (req, user) => {
-        const petId = idParam(req.params.id);
-        if (!petId || !petExists(petId)) return error(404, "Pet not found");
+        const petId = petParam(db, req.params.id);
+        if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, labReportInput);
         if ("response" in parsed) return parsed.response;
         const bad = checkReferences(db, petId, parsed.data);
@@ -262,11 +235,7 @@ export function labRoutes({ db }: AppContext, authed: Authed) {
         if (bad) return bad;
         return Response.json(saveReport(db, existing.petId, user.id, parsed.data, existing.id));
       }),
-      DELETE: authed<"/api/labs/:id">((req) => {
-        const id = idParam(req.params.id);
-        const row = id ? db.delete(labReports).where(eq(labReports.id, id)).returning().get() : undefined;
-        return row ? new Response(null, { status: 204 }) : error(404, "Lab report not found");
-      }),
+      DELETE: authed<"/api/labs/:id">((req) => deleteById(db, labReports, req.params.id, "Lab report not found")),
     },
   };
 }

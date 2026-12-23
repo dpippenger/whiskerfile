@@ -3,7 +3,7 @@ import type { Measurement } from "../../server/db/schema";
 import type { LabReportWithResults } from "../../server/routes/labs";
 import { ANALYTE_CATEGORIES, CATEGORY_LABEL, flagResult, type AnalyteCategory } from "../../shared/labs";
 import { fromGrams, type Units } from "../../shared/records";
-import { labSeries, type LabSeries } from "../../shared/series";
+import { labSeries } from "../../shared/series";
 import { cn } from "../lib/utils";
 import { EChart } from "./charts/echart";
 import { labTrendOption, weightTrendOption } from "../../shared/trend-options";
@@ -15,22 +15,22 @@ const WEIGHT = "weight";
 
 /** Every test with at least one numeric result, with its results across reports. */
 function labMetrics(reports: LabReportWithResults[]) {
-  const byAnalyte = new Map<number, { metric: Metric; series: LabSeries; sortOrder: number }>();
   const ids = new Set(reports.flatMap((r) => r.results.filter((x) => x.value != null).map((x) => x.analyteId)));
-  for (const analyteId of ids) {
-    const rows = reports.flatMap((report) =>
-      report.results
-        .filter((x) => x.analyteId === analyteId)
-        .map((x) => ({ ...x, date: report.date, order: report.id })),
-    );
-    const first = rows[0]!;
-    byAnalyte.set(analyteId, {
-      metric: { key: `a${analyteId}`, label: first.name, code: first.code, category: first.category },
-      series: labSeries(rows),
-      sortOrder: first.sortOrder,
-    });
-  }
-  return [...byAnalyte.values()].sort((a, b) => a.sortOrder - b.sortOrder);
+  return [...ids]
+    .map((analyteId) => {
+      const rows = reports.flatMap((report) =>
+        report.results
+          .filter((x) => x.analyteId === analyteId)
+          .map((x) => ({ ...x, date: report.date, order: report.id })),
+      );
+      const first = rows[0]!;
+      return {
+        metric: { key: `a${analyteId}`, label: first.name, code: first.code, category: first.category },
+        series: labSeries(rows),
+        sortOrder: first.sortOrder,
+      };
+    })
+    .sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
 /** Weight, plus up to three tests the latest report flagged (or its first three with a number). */
@@ -75,7 +75,15 @@ export function TrendsTab({
   units: Units;
   color: string;
 }) {
-  const labs = useMemo(() => labMetrics(reports), [reports]);
+  // Each chart's option is built once: a new object would redraw the chart and reset its zoom.
+  const labs = useMemo(
+    () =>
+      labMetrics(reports).map((l) => ({
+        ...l,
+        option: labTrendOption(l.series.points, { color, unit: l.series.unit, name: l.metric.label }),
+      })),
+    [reports, color],
+  );
   const [selected, setSelected] = useState(() => defaultSelection(reports, weights.length > 0));
   const toggle = (key: string) => setSelected((s) => (s.includes(key) ? s.filter((k) => k !== key) : [...s, key]));
 
@@ -87,16 +95,6 @@ export function TrendsTab({
       ),
     [weights, units.weight, color],
   );
-  const labOptions = useMemo(
-    () =>
-      new Map(
-        labs.map((l) => [
-          l.metric.key,
-          labTrendOption(l.series.points, { color, unit: l.series.unit, name: l.metric.label }),
-        ]),
-      ),
-    [labs, color],
-  );
 
   if (weights.length === 0 && labs.length === 0) {
     return (
@@ -106,10 +104,8 @@ export function TrendsTab({
     );
   }
 
-  const charts = [
-    ...(weights.length > 0 && selected.includes(WEIGHT) ? [WEIGHT] : []),
-    ...labs.filter((l) => selected.includes(l.metric.key)).map((l) => l.metric.key),
-  ];
+  const showWeight = weights.length > 0 && selected.includes(WEIGHT);
+  const shownLabs = labs.filter((l) => selected.includes(l.metric.key));
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @5xl/main:grid-cols-[18rem_minmax(0,1fr)] @5xl/main:items-start">
@@ -146,25 +142,24 @@ export function TrendsTab({
       </Card>
 
       <div className="space-y-4">
-        {charts.length === 0 && <Card className="py-12 text-center text-muted-foreground">Choose what to chart.</Card>}
-        {charts.map((key) => {
-          if (key === WEIGHT) {
-            return (
-              <Card key={key} className="space-y-2">
-                <h3 className="font-semibold">
-                  Weight <span className="font-normal text-muted-foreground">({units.weight})</span>
-                </h3>
-                <EChart option={weightOption} label="Weight over time" className="h-56 w-full md:h-64" />
-              </Card>
-            );
-          }
-          const lab = labs.find((l) => l.metric.key === key)!;
+        {!showWeight && shownLabs.length === 0 && (
+          <Card className="py-12 text-center text-muted-foreground">Choose what to chart.</Card>
+        )}
+        {showWeight && (
+          <Card className="space-y-2">
+            <h3 className="font-semibold">
+              Weight <span className="font-normal text-muted-foreground">({units.weight})</span>
+            </h3>
+            <EChart option={weightOption} label="Weight over time" className="h-56 w-full md:h-64" />
+          </Card>
+        )}
+        {shownLabs.map((lab) => {
           const left = [
             lab.series.otherUnits && `${lab.series.otherUnits} in another unit`,
             lab.series.unread && `${lab.series.unread} without a number`,
           ].filter(Boolean);
           return (
-            <Card key={key} className="space-y-2">
+            <Card key={lab.metric.key} className="space-y-2">
               <h3 className="font-semibold">
                 {lab.metric.label}{" "}
                 <span className="font-normal text-muted-foreground">
@@ -172,11 +167,7 @@ export function TrendsTab({
                   {lab.series.unit && ` (${lab.series.unit})`}
                 </span>
               </h3>
-              <EChart
-                option={labOptions.get(key)!}
-                label={`${lab.metric.label} over time`}
-                className="h-56 w-full md:h-64"
-              />
+              <EChart option={lab.option} label={`${lab.metric.label} over time`} className="h-56 w-full md:h-64" />
               <p className="text-xs text-muted-foreground">
                 Shaded: the reference range printed on each report. Hollow points are results given as a limit, such as
                 &lt;0.5.

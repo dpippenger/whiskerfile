@@ -17,15 +17,15 @@ import {
   prefillFor,
 } from "../../shared/labs";
 import { matchPrintedVet, vetLabel } from "../../shared/vets";
-import { FileChip, FilePicker, fileRef, storedRef, uploadOriginal, type FileRef } from "../components/attachments";
+import { FileChips, FilePicker, storedRef, uploadOriginal, useAttachedFiles } from "../components/attachments";
+import { FlagBadge } from "../components/labs";
 import { Page } from "../components/page";
 import { DeleteButton, useRecordsChanged } from "../components/record-forms";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Field, Input, Select, Textarea } from "../components/ui/field";
 import { VetPicker } from "../components/vets";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { downsizeImage } from "../lib/image";
 import { useAnalytes, useLabs, usePet, useRecords, useVets } from "../lib/queries";
 import {
@@ -35,7 +35,6 @@ import {
   parseLimit,
   resultsBody,
   rowErrors,
-  type Errors,
   type KeptValue,
   type Row,
 } from "../lib/lab-rows";
@@ -95,10 +94,7 @@ function FlagPreview({ row }: { row: Row }) {
   const refLow = parseLimit(row.refLow);
   const refHigh = parseLimit(row.refHigh);
   if (Number.isNaN(refLow) || Number.isNaN(refHigh)) return null;
-  const flag = flagResult({ ...parseLabValue(row.valueText), refLow, refHigh });
-  if (flag === "high") return <Badge tone="danger">High</Badge>;
-  if (flag === "low") return <Badge tone="warning">Low</Badge>;
-  return null;
+  return <FlagBadge flag={flagResult({ ...parseLabValue(row.valueText), refLow, refHigh })} />;
 }
 
 /** What a document's reading filled in, and what it couldn't. */
@@ -220,21 +216,12 @@ function LabForm({
       refHigh: limitText(r.refHigh),
     })),
   );
-  const [files, setFiles] = useState<FileRef[]>(() => (report?.attachments ?? []).map(fileRef));
+  const { files, setFiles, attach, upload } = useAttachedFiles(report?.attachments);
   // Report details the reader has changed, which a document's reading never replaces.
   const touched = useRef(new Set<string>());
   const [imported, setImported] = useState<Imported | null>(null);
   const others = reports.filter((r) => r.id !== report?.id);
   const byId = new Map(analytes.map((a) => [a.id, a]));
-
-  const upload = useMutation({
-    mutationFn: async (picked: File[]) => {
-      for (const file of picked) {
-        const stored = await uploadOriginal(file);
-        setFiles((list) => (list.some((f) => f.fileId === stored.id) ? list : [...list, storedRef(stored)]));
-      }
-    },
-  });
 
   /**
    * Attaches a document as the report's original and fills the form from
@@ -246,9 +233,8 @@ function LabForm({
       // Prepare the copy to read first: a file that can't be read is refused
       // before anything is uploaded or attached.
       const payload = await readPayload(file);
-      const stored = await uploadOriginal(file);
-      const attached = storedRef(stored);
-      setFiles((list) => (list.some((f) => f.fileId === stored.id) ? list : [...list, attached]));
+      const attached = storedRef(await uploadOriginal(file));
+      attach(attached);
       try {
         return await readDocument(payload);
       } catch (err) {
@@ -318,7 +304,8 @@ function LabForm({
     });
   };
 
-  const latest = [...others].sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1))[0];
+  // The API lists reports newest first.
+  const latest = others[0];
 
   const setCell = (key: number, column: Column, value: string) =>
     setRows((current) => current.map((r) => (r.key === key ? { ...r, [column]: value } : r)));
@@ -361,9 +348,11 @@ function LabForm({
       fileIds: files.map((f) => f.fileId),
       results: resultsBody(rows),
     };
-    const found: Errors = limitErrors(body.results);
-    for (const issue of labReportInput.safeParse(body).error?.issues ?? [])
-      found[issue.path.join(".")] ??= issue.message;
+    // A limit that isn't a number keeps its own message over the schema's.
+    const found: Errors = {
+      ...issuesToErrors(labReportInput.safeParse(body).error?.issues),
+      ...limitErrors(body.results),
+    };
     if (meta.date > localToday()) found.date ??= "Can't be in the future";
     const mapped = rowErrors(found, rows);
     setErrors(mapped);
@@ -435,15 +424,7 @@ function LabForm({
         </Field>
         <div className="flex flex-col gap-1.5 sm:col-span-2">
           <span className="text-xs font-medium text-foreground-secondary">Original report</span>
-          {files.length > 0 && (
-            <ul className="flex flex-wrap gap-2">
-              {files.map((f) => (
-                <li key={f.fileId} className="max-w-full">
-                  <FileChip file={f} onRemove={() => setFiles((list) => list.filter((x) => x.fileId !== f.fileId))} />
-                </li>
-              ))}
-            </ul>
-          )}
+          <FileChips files={files} onRemove={(fileId) => setFiles((list) => list.filter((f) => f.fileId !== fileId))} />
           <FilePicker
             onPick={(picked) => upload.mutate(picked)}
             busy={upload.isPending}

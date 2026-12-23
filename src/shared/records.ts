@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isFutureDate, isIsoDate } from "./dates";
+import { optionalText, pastDate } from "./fields";
 import { vetIdInput } from "./vets";
 
 // Measurements are stored in one canonical unit each and converted only for
@@ -95,21 +95,6 @@ const vitalValue = (kind: Vital) => {
   return integer ? number.int() : number;
 };
 
-// Every record date here is a day that has already happened; the forms refuse
-// anything after the user's local today first, so this catches direct API calls.
-const date = z
-  .string()
-  .refine(isIsoDate, "Use a valid date")
-  .refine((s) => !isIsoDate(s) || !isFutureDate(s), "Can't be in the future");
-
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .transform((s) => s || null)
-    .nullable();
-
 /** Vitals recorded at a visit or home exam, in stored units. Omitted means not measured. */
 export const vitalsInput = z.object({
   weight: vitalValue("weight").nullable().optional(),
@@ -124,7 +109,7 @@ export const ENTRY_KIND_LABEL = { vet: "Vet visit", home: "Home exam" } as const
 
 export const entryInput = z.object({
   kind: z.enum(ENTRY_KINDS),
-  date,
+  date: pastDate,
   // The vet seen at a vet visit; a home exam is saved without one.
   vetId: vetIdInput,
   reason: optionalText(200),
@@ -137,16 +122,18 @@ export const entryInput = z.object({
 });
 
 /** A measurement taken on its own, such as a weigh-in at home. */
-export const measurementInput = z.object({ date, kind: z.enum(VITALS), value: z.number() }).superRefine((m, ctx) => {
-  const result = vitalValue(m.kind).safeParse(m.value);
-  if (!result.success) ctx.addIssue({ code: "custom", path: ["value"], message: result.error.issues[0]!.message });
-});
+export const measurementInput = z
+  .object({ date: pastDate, kind: z.enum(VITALS), value: z.number() })
+  .superRefine((m, ctx) => {
+    const result = vitalValue(m.kind).safeParse(m.value);
+    if (!result.success) ctx.addIssue({ code: "custom", path: ["value"], message: result.error.issues[0]!.message });
+  });
 
 /** A file filed under a pet on its own, outside any visit. */
 export const attachmentInput = z.object({
   fileId: z.number().int().positive(),
   label: optionalText(120),
-  date,
+  date: pastDate,
 });
 
 export const unitsInput = z.object({

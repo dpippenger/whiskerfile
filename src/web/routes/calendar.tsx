@@ -154,8 +154,8 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
     (event) => event.date,
   );
 
-  /** Changes the month or pet in the address; the current month and "all pets" are the bare address. */
-  const show = (key: "month" | "pet", value: string, replace = false) =>
+  /** Changes the month, pet or linked appointment in the address; the current month and an empty value are the bare address. */
+  const show = (key: "month" | "pet" | "appointment", value: string, replace = false) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -169,16 +169,7 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
   // Refetched on every close, a cancel included: a refused save means the list is out of date.
   const close = () => {
     setDialog(null);
-    if (params.has("appointment")) {
-      setParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete("appointment");
-          return next;
-        },
-        { replace: true },
-      );
-    }
+    if (params.has("appointment")) show("appointment", "", true);
     void queryClient.invalidateQueries({ queryKey: ["calendar"] });
   };
   // A reminder's address names its appointment: that form is open until it is closed.

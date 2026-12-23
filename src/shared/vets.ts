@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalText } from "./fields";
 import { isWebAddress } from "./pets";
 
 // A vet and their practice are one record. Contact details are typed by the
@@ -25,15 +26,6 @@ export function telHref(phone: string): string {
   const [, number = phone, ext] = PHONE.exec(phone.trim()) ?? [];
   return `tel:${number.startsWith("+") ? "+" : ""}${digits(number)}${ext ? `;ext=${ext}` : ""}`;
 }
-
-const optionalText = (max: number, valid?: [(s: string) => boolean, string]) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .refine((s) => s === "" || !valid || valid[0](s), valid?.[1])
-    .transform((s) => s || null)
-    .nullable();
 
 export const vetInput = z.object({
   name: z.string().trim().min(1, "Name is required").max(120),

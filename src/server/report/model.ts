@@ -1,6 +1,6 @@
 import { formatAge } from "../../shared/dates";
-import { medicationState, vaccineStatus, type DueStatus, type MedicationState } from "../../shared/health";
-import { flagResult, type Flag } from "../../shared/labs";
+import { medicationState, vaccineStatus } from "../../shared/health";
+import { flagResult } from "../../shared/labs";
 import { fromGrams, type WeightUnit } from "../../shared/records";
 import { labSeries, type LabSeries } from "../../shared/series";
 import { vetLabel } from "../../shared/vets";
@@ -66,19 +66,19 @@ export function reportModel({ pet, weights, labs, health, vets }: ReportInput, o
     // Newest first, like every other table in the report.
     reports: reports.map((r) => ({
       ...r,
-      results: r.results.map((x) => ({ ...x, flag: flagResult(x) as Flag | null })),
+      results: r.results.map((x) => ({ ...x, flag: flagResult(x) })),
     })),
     vaccinations: health.vaccinations
       .filter((v) => inPeriod(v.dateGiven))
       .map((v) => ({
         ...v,
         vet: vetOf(v.vetId),
-        status: (due.get(v.id) ?? null) as DueStatus | null,
+        status: due.get(v.id) ?? null,
         latest: due.has(v.id),
       })),
     medications: health.medications
       .filter((m) => overlaps(m.startDate, m.endDate))
-      .map((m) => ({ ...m, state: medicationState(m, today, pet.deceasedOn) as MedicationState })),
+      .map((m) => ({ ...m, state: medicationState(m, today, pet.deceasedOn) })),
     conditions: health.conditions.filter((c) => overlaps(c.date, c.resolvedOn)),
   };
 }
@@ -96,13 +96,7 @@ function trends(reports: LabReportWithResults[]): Trend[] {
     }
   }
   return [...byAnalyte.values()]
-    .map(({ first, rows }) => ({
-      code: first.code,
-      name: first.name,
-      sortOrder: first.sortOrder,
-      series: labSeries(rows),
-    }))
-    .filter((t) => t.series.points.length >= 2)
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map(({ sortOrder: _, ...t }) => t);
+    .sort((a, b) => a.first.sortOrder - b.first.sortOrder)
+    .map(({ first, rows }) => ({ code: first.code, name: first.name, series: labSeries(rows) }))
+    .filter((t) => t.series.points.length >= 2);
 }

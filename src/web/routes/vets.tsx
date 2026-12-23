@@ -56,14 +56,12 @@ export function Vets() {
         ))}
       </ul>
       <Dialog open={adding} onClose={() => setAdding(false)} title="Add vet">
-        {adding && (
-          <VetForm
-            onDone={(saved) => {
-              setAdding(false);
-              if (saved) navigate(`/vets/${saved.id}`);
-            }}
-          />
-        )}
+        <VetForm
+          onDone={(saved) => {
+            setAdding(false);
+            if (saved) navigate(`/vets/${saved.id}`);
+          }}
+        />
       </Dialog>
     </Page>
   );
@@ -206,7 +204,7 @@ export function VetPage({ id }: { id: number }) {
       </Linked>
 
       <Dialog open={editing} onClose={() => setEditing(false)} title="Edit vet">
-        {editing && <VetForm vet={vet} onDone={() => setEditing(false)} onDeleted={() => navigate("/vets")} />}
+        <VetForm vet={vet} onDone={() => setEditing(false)} onDeleted={() => navigate("/vets")} />
       </Dialog>
     </Page>
   );
