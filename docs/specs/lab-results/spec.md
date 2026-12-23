@@ -178,6 +178,7 @@ This spec covers the test catalog, lab reports and their results, the reading ru
 4. WHILE the width is below `md`, THE Report_View SHALL show unit and range under the value; the Range_Bar SHALL hide below `sm` and the Previous column below `lg`. (manual)
 5. WHEN a report is saved, THE Lab_Form SHALL wait for the pet's data to refetch, then open the report's view; WHEN deleted after "Confirm delete", it SHALL return to the list. (manual)
 6. IF the report in an edit or view URL does not exist, THEN THE System SHALL show "This lab report doesn't exist." (manual)
+7. WHEN a test has two or more results that can be charted, THE Report_View SHALL let its row be pressed to open and close a chart of all of them below it, with the legend, ranges and Period buttons of the Trends tab (`docs/specs/trends-and-compare/spec.md`), reported with `aria-expanded`; other rows SHALL not open. Opening another report by clicking a result in the chart SHALL keep the same tests open. (`src/web/components/labs.test.tsx` checks which rows open)
 
 ### Requirement 13: Access
 

@@ -248,6 +248,7 @@ function Records({ pet, tab, reportId }: { pet: Pet; tab: ProfileTab; reportId?:
             petId={petId}
             report={report}
             reports={labs.data}
+            color={pet.chartColor}
             visit={records.data.entries.find((e) => e.id === report.entryId)}
           />
         ) : (
