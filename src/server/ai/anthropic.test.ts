@@ -230,24 +230,21 @@ test("a reading the browser abandoned stops before anything is sent", async () =
   expect(() => apiError("anthropic", new TypeError("boom"))).toThrow(TypeError);
 });
 
-test("the models are listed as the API orders them, over every page, without retired ones", async () => {
-  const { sdk, requests } = client(() => {
-    const second = requests.at(-1)!.url.includes("after_id=claude-old");
-    return Response.json(
-      second
-        ? { data: [{ id: "claude-older", lifecycle: "deprecated" }], has_more: false, last_id: "claude-older" }
-        : {
-            data: [
-              { id: "claude-new", lifecycle: "active" },
-              { id: "claude-old", lifecycle: "retired" },
-            ],
-            has_more: true,
-            last_id: "claude-old",
-          },
-    );
-  });
+test("the models are listed as the API orders them, in one request, without retired ones", async () => {
+  const { sdk, requests } = client(() =>
+    Response.json({
+      data: [
+        { id: "claude-new", lifecycle: "active" },
+        { id: "claude-old", lifecycle: "retired" },
+        { id: "claude-older", lifecycle: "deprecated" },
+      ],
+      has_more: false,
+      last_id: "claude-older",
+    }),
+  );
   expect(await anthropicAi(sdk, CHOICE).listModels()).toEqual(["claude-new", "claude-older"]);
-  expect(requests.map((r) => new URL(r.url).pathname)).toEqual(["/v1/models", "/v1/models"]);
+  // The most a page can hold: a second page would have a time limit of its own.
+  expect(requests.map((r) => new URL(r.url)).map((u) => u.pathname + u.search)).toEqual(["/v1/models?limit=1000"]);
 
   const refused = client(() => apiFailure(401, "authentication_error", "invalid x-api-key"));
   await expect(anthropicAi(refused.sdk, CHOICE).listModels()).rejects.toMatchObject({

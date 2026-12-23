@@ -47,6 +47,9 @@ export function AiProviderSettings() {
     staleTime: 5 * 60_000,
   });
 
+  // A new key can look the same as the old one from here (its source and last 4 characters), but not to the provider.
+  const forgetModels = (provider: AiProvider) => queryClient.removeQueries({ queryKey: ["ai", "models", provider] });
+
   const outcome = {
     onError: (err: Error) => setErrors(err instanceof ApiError ? err.fields : {}),
     // Also after a failure: the key can have been saved before the rest was refused.
@@ -54,7 +57,10 @@ export function AiProviderSettings() {
   };
   const save = useMutation({
     mutationFn: async ({ body, newKey }: { body: Draft; newKey: string }) => {
-      if (newKey) await api(`/ai/keys/${body.provider}`, { method: "PUT", body: { key: newKey } });
+      if (newKey) {
+        await api(`/ai/keys/${body.provider}`, { method: "PUT", body: { key: newKey } });
+        forgetModels(body.provider);
+      }
       return api<AiSettings>("/ai/settings", { method: "PUT", body });
     },
     ...outcome,
@@ -65,7 +71,11 @@ export function AiProviderSettings() {
     },
   });
   const removeKey = useMutation({
-    mutationFn: (provider: AiProvider) => api<AiSettings>(`/ai/keys/${provider}`, { method: "DELETE" }),
+    mutationFn: async (provider: AiProvider) => {
+      const settings = await api<AiSettings>(`/ai/keys/${provider}`, { method: "DELETE" });
+      forgetModels(provider);
+      return settings;
+    },
     ...outcome,
     onSuccess: (data) => queryClient.setQueryData(["ai", "settings"], data),
   });

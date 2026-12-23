@@ -64,7 +64,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 #### Acceptance Criteria
 
 1. WHEN a signed-in user requests `GET /api/ai/models/:provider`, THE System SHALL ask that Provider with its own key, whether or not it is the chosen one, and answer with the model ids, newest first. (`ai.test.ts`, `src/server/ai/anthropic.test.ts`, `src/server/ai/openai.test.ts`)
-2. FOR Anthropic, THE list SHALL cover every page and leave out retired models. (`anthropic.test.ts`)
+2. FOR Anthropic, THE System SHALL ask for the longest page there is (1,000 models), so that one request holds them all, and leave out retired models. (`anthropic.test.ts`)
 3. FOR OpenAI, THE list SHALL hold only ids that name a chat model, as far as the id tells: those starting with `gpt-`, `chat-`, `chatgpt-` or `o` and a digit, and fine-tuned ones, without the audio, realtime, live, transcription, speech, image and search models. It SHALL also leave out GPT-4 and older, which refuse a request that names an Effort. (`openai.test.ts`; checked live 2026-12-23)
 4. THE request SHALL be made once, with a 15 second limit. (`anthropic.test.ts` for one request; `ai.test.ts` for the route's own timeout)
 5. IF there is no key, THE System SHALL answer 501 `"This needs an API key for your AI provider. Add one in Settings."`. (`ai.test.ts`)

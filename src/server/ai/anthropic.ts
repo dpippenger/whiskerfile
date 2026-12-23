@@ -74,15 +74,10 @@ export function anthropicAi(
     chat: anthropicChat(client, { model, effort }),
     listModels: async (signal) => {
       try {
-        const ids: string[] = [];
-        // The API lists them newest first.
-        for await (const { id, lifecycle } of client.models.list(
-          {},
-          { timeout: LIST_TIMEOUT_MS, maxRetries: 0, signal },
-        )) {
-          if (lifecycle !== "retired") ids.push(id);
-        }
-        return ids;
+        // The API lists them newest first. One page of the largest size holds them all, so the time limit is
+        // for the whole list.
+        const { data } = await client.models.list({ limit: 1000 }, { timeout: LIST_TIMEOUT_MS, maxRetries: 0, signal });
+        return data.filter(({ lifecycle }) => lifecycle !== "retired").map(({ id }) => id);
       } catch (err) {
         throw apiError("anthropic", err);
       }
