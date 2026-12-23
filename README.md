@@ -125,4 +125,4 @@ Lint is `bun lint` with the rules in `.oxlintrc.json`.
 
 Whiskerfile is released under the [MIT License](LICENSE).
 
-The published image also carries software that is not Whiskerfile's and keeps its own license: the [Bun](https://bun.com/docs/project/license) runtime (MIT, with JavaScriptCore under the LGPL linked into it), Chromium, the Debian base system, and the packages under `node_modules`, each with its license file.
+The published image also carries software that is not Whiskerfile's and keeps its own license: the [Bun](https://bun.com/docs/project/license) runtime (MIT, with JavaScriptCore under the LGPL linked into it), Chromium, the Debian base system, and the packages under `node_modules`.
