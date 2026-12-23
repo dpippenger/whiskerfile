@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Lab results are the core of a pet's medical history in Whiskerfile. They arrive as IDEXX reference-lab PDFs or as receipt-style printouts from in-clinic analyzers, and every vet prints them a little differently. This feature lets the household type a report in by hand, test by test, exactly as it is printed, and then read it back with flags, range bars and the change since the previous result.
+Lab results are the core of a pet's medical history in Whiskerfile. They arrive as IDEXX reference-lab PDFs or as receipt-style printouts from in-clinic analyzers, and every vet prints them a little differently. This feature lets the household type a report in by hand, test by test, exactly as it is printed, and then read it back with flags, range bars, the change since the previous result and, one press away, a chart of every earlier one.
 
 The project has one hard rule: the app never invents medical facts. There are no built-in reference ranges, schedules or doses. Each result stores the range printed beside it on its own document, and a high or low flag is worked out from that range every time it is shown, never stored. When a printed value cannot be read without guessing (such as `1,035` or `1 035`, either of which could be 1035 or 1.035), the app keeps the text and reads no number from it.
 
@@ -198,6 +198,7 @@ graph TD
     form["Lab form: lab-form.tsx"] --> rows["lab-rows.ts"]
     form --> apiLabs["/api/pets/:id/labs, /api/labs/:id"]
     tab["Labs tab and view: labs.tsx"] --> apiLabs
+    tab --> plot["Row chart: charts/lab-plot.tsx<br/>(trends-and-compare spec)"]
     rows --> shared["shared/labs.ts"]
     form --> shared
     tab --> shared
