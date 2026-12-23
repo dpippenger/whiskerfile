@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { mkdtemp, readdir, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { saveKey } from "./ai/keys";
 import { failInterruptedRuns, runBackup, snapshotName, snapshotsToKeep, snapshotTime } from "./backup";
 import { openDb } from "./db";
 import { backupRuns, users } from "./db/schema";
@@ -68,6 +69,25 @@ test("a backup snapshots the database, copies new uploads and prunes old snapsho
 
   const snapshot = new Database(join(backupDir, "db", later.file!), { readonly: true });
   expect(snapshot.query("SELECT email FROM users").all()).toEqual([{ email: "a@example.com" }]);
+});
+
+test("the AI providers' keys are not in a backup", async () => {
+  const root = await mkdtemp(join(tmpdir(), "whiskerfile-backup-"));
+  const dataDir = join(root, "data");
+  const backupDir = join(root, "backups");
+  const { sqlite, db } = openDb(dataDir);
+  const key = "sk-test-0123456789-wxyz";
+  saveKey(dataDir, "openai", key);
+  await mkdir(join(dataDir, "uploads"));
+  await writeFile(join(dataDir, "uploads", "abc123"), "photo");
+
+  const run = await runBackup({ sqlite, db, dataDir, backupDir });
+  expect(run.status).toBe("ok");
+  const copied = (await readdir(backupDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile());
+  expect(copied.map((f) => f.name).sort()).toEqual(["abc123", run.file!].sort());
+  for (const file of copied) {
+    expect(Buffer.from(await Bun.file(join(file.parentPath, file.name)).bytes()).includes(key)).toBe(false);
+  }
 });
 
 test("half-written files from a cut-off run are never kept or counted", async () => {

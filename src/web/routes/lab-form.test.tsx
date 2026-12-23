@@ -3,15 +3,16 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { files, labReports, vets } from "../../server/db/schema";
-import { ReadLabError, type LabDocument, type ReadLab } from "../../server/import/claude";
+import { AiError, type LabDocument, type ReadLab } from "../../server/ai/provider";
+import { NO_KEY } from "../../server/ai/settings";
 import type { LabReportWithResults } from "../../server/routes/labs";
-import { startApi } from "../../server/test-support";
+import { fakeAi, startApi } from "../../server/test-support";
 import { localToday } from "../../shared/dates";
 import type { Extraction } from "../../shared/lab-import";
 import { settled, testQueryClient } from "../test-support";
 
 // The lab form rendered in a DOM and wired to the real API in process: the
-// form's fetch goes through the route table, so only Claude's reading and the
+// form's fetch goes through the route table, so only the AI provider's reading and the
 // browser's image decoding are stand-ins.
 
 let rtl: typeof import("@testing-library/react/pure");
@@ -148,7 +149,7 @@ async function open(
   report?: { lab: string; value: string },
   saved: [name: string, clinic: string][] = [],
 ) {
-  const api = await startApi({ readLab });
+  const api = await startApi(readLab && { connectAi: fakeAi({ readLab }) });
   const { call, db } = api;
   const json = async <T,>(res: Promise<Response>) => (await (await res).json()) as T;
   // The form's API client only ever fetches a path.
@@ -378,17 +379,17 @@ test("while a report is being attached, reading and saving wait for it", async (
 
 test("a failed reading says why under the picker and keeps the original attached", async () => {
   const form = await open(async () => {
-    throw new ReadLabError("Claude declined to read this document. Enter the results by hand.", 422);
+    throw new AiError("Anthropic declined to read this document. Enter the results by hand.", 422);
   });
   form.pick(pdf());
-  expect(await page.findByText("Claude declined to read this document. Enter the results by hand.")).toBeTruthy();
+  expect(await page.findByText("Anthropic declined to read this document. Enter the results by hand.")).toBeTruthy();
   expect(page.getByLabelText("Remove idexx.pdf")).toBeTruthy();
   expect(page.queryByRole("status")).toBeNull();
 });
 
 test("a busy API keeps the original attached, since the reading did start", async () => {
   const form = await open(async () => {
-    throw new ReadLabError("The Anthropic API is busy. Try again in a minute.", 503);
+    throw new AiError("The Anthropic API is busy. Try again in a minute.", 503);
   });
   form.pick(pdf());
   expect(await page.findByText("The Anthropic API is busy. Try again in a minute.")).toBeTruthy();
@@ -398,7 +399,7 @@ test("a busy API keeps the original attached, since the reading did start", asyn
 test("without an API key the form says what to set and detaches the document that was never read", async () => {
   const form = await open();
   form.pick(pdf());
-  expect(await page.findByText("Reading documents needs an Anthropic API key; set ANTHROPIC_API_KEY")).toBeTruthy();
+  expect(await page.findByText(NO_KEY)).toBeTruthy();
   expect(page.queryByLabelText("Remove idexx.pdf")).toBeNull();
   expect(page.queryByRole("status")).toBeNull();
 });
@@ -415,7 +416,7 @@ test("a missing API key detaches the document even when the refusal arrives befo
     form.pick(pdf());
     await refused;
   });
-  expect(page.getByText("Reading documents needs an Anthropic API key; set ANTHROPIC_API_KEY")).toBeTruthy();
+  expect(page.getByText(NO_KEY)).toBeTruthy();
   expect(page.queryAllByLabelText("Remove idexx.pdf")).toHaveLength(0);
   expect(form.field("Notes").value).toBe("Fasted");
 });
@@ -428,7 +429,7 @@ test("a missing API key leaves a document attached that was attached before it w
 
   // The same document again: the server stores it once, and the form holds it once.
   form.pick(pdf());
-  expect(await page.findByText("Reading documents needs an Anthropic API key; set ANTHROPIC_API_KEY")).toBeTruthy();
+  expect(await page.findByText(NO_KEY)).toBeTruthy();
   expect(page.getAllByLabelText("Remove idexx.pdf")).toHaveLength(1);
 });
 
@@ -603,4 +604,22 @@ test("a vet chosen before reading is kept, and so is a choice of no vet", async 
   form.pick(pdf("again.pdf"));
   expect((await form.notice()).textContent).toContain("from again.pdf.");
   expect(form.vet()).toBe("No vet");
+});
+
+test("the form names the provider a document goes to, and without a key says to add one in Settings", async () => {
+  const { call } = await open(reader().readLab);
+  await page.findByText(/^A PDF or photo of the report is sent to Anthropic's API,/);
+  rtl.cleanup();
+
+  const openai = { provider: "openai", model: "gpt-6.3-astra", effort: "high", prompt: null };
+  expect((await call("/api/ai/settings", { method: "PUT", body: openai })).status).toBe(200);
+  const client = testQueryClient();
+  rtl.render(
+    <QueryClientProvider client={client}>
+      <LabEntry petId={1} />
+    </QueryClientProvider>,
+  );
+  // Anthropic's key is still there, but OpenAI is the provider now.
+  await page.findByText(/^Reading a document needs an API key for OpenAI\./);
+  expect(page.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
 });

@@ -2,17 +2,18 @@
 
 ## Introduction
 
-Whiskerfile stores lab reports as results typed into the lab form (see `docs/specs/lab-results/spec.md` for manual entry, ranges, flags and the "earlier result" pre-fill). Reports arrive as IDEXX-style PDFs or as receipt-style printouts from in-clinic analysers, and typing dozens of values is slow and error-prone. Lab Document Import lets the user pick the PDF or a photo of the printout; the server sends it to Anthropic's API, Claude transcribes each result, unit and range as printed, and the form is filled in for the user to check and save.
+Whiskerfile stores lab reports as results typed into the lab form (see `docs/specs/lab-results/spec.md` for manual entry, ranges, flags and the "earlier result" pre-fill). Reports arrive as IDEXX-style PDFs or as receipt-style printouts from in-clinic analysers, and typing dozens of values is slow and error-prone. Lab Document Import lets the user pick the PDF or a photo of the printout; the server sends it to the household's AI provider, Anthropic or OpenAI, whose model transcribes each result, unit and range as printed, and the form is filled in for the user to check and save.
 
-The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and every document read is sent to Anthropic's API and billed to that account. The project's hard rule applies throughout: the app never invents medical facts. A range is filled only when the document prints it, imported rows bypass the earlier-result pre-fill, values the user has typed are never overwritten, and no lab report is saved until the user presses Save. The vet printed on a document only ever selects a vet the household has already saved (`docs/specs/vets/spec.md`): no vet is created and no contact detail is read from a document.
+The feature is optional. It works only while the chosen provider has an API key, and every document read is sent to that provider's API and billed to that account. Choosing the provider, its key, model and effort is specified in `docs/specs/ai-providers/spec.md`. The project's hard rule applies throughout: the app never invents medical facts. A range is filled only when the document prints it, imported rows bypass the earlier-result pre-fill, values the user has typed are never overwritten, and no lab report is saved until the user presses Save. The vet printed on a document only ever selects a vet the household has already saved (`docs/specs/vets/spec.md`): no vet is created and no contact detail is read from a document.
 
-**Status of live verification.** The feature has not yet been exercised against the real Anthropic API; no credentials were available while it was built. `bun test` never calls the API: the reader and `scripts/read-lab.ts` are tested with the real SDK client and its `fetch` replaced, and the lab form is tested in a DOM (happy-dom) against the in-process API with a stand-in reader. Everything that depends on the live API accepting the request (the model id, the beta, server-side fallbacks, the structured output format) or on the model following the prompt is marked **(manual, not yet run)**. `bun run read:lab <file>` (`scripts/read-lab.ts`) is the manual live check.
+**Status of live verification.** The feature has not yet been exercised against either provider's real API; no credentials were available while it was built. `bun test` never calls the API: the readers and `scripts/read-lab.ts` are tested with the real SDK clients and their `fetch` replaced, and the lab form is tested in a DOM (happy-dom) against the in-process API with a stand-in reader. Everything that depends on the live API accepting the request (the model ids, Anthropic's beta and server-side fallbacks, the structured output formats, a PDF or photo as each API takes it) or on the model following the prompt is marked **(manual, not yet run)**. `bun run read:lab <file>` (`scripts/read-lab.ts`) is the manual live check.
 
 ## Glossary
 
 - **Lab_Document**: a PDF, or a JPEG, PNG, WebP or GIF image, of a printed lab report.
-- **Catalog**: the `analytes` table (test code and name), ordered by `sortOrder`, sent to Claude so it can match printed tests to codes.
-- **Reader**: `claudeLabReader` in `src/server/import/claude.ts`; turns a Lab_Document into an Extraction.
+- **Catalog**: the `analytes` table (test code and name), ordered by `sortOrder`, sent to the model so it can match printed tests to codes.
+- **Provider**: Anthropic or OpenAI, whichever the household chose (`docs/specs/ai-providers/spec.md`). `<Provider>` in a message stands for its name.
+- **Reader**: `readLab` of the Provider's client, in `src/server/ai/anthropic.ts` and `src/server/ai/openai.ts`; turns a Lab_Document into an Extraction. What both share is in `src/server/ai/lab.ts`.
 - **Extraction**: the model's reply, validated against `extractionSchema` (`src/shared/lab-import.ts`): date, lab, accession, source, vet, clinic, and results with code, printedName, value, unit, rangeLow, rangeHigh, all as printed.
 - **Draft**: the `LabDraft` returned by `POST /api/labs/import`, made by `draftFromExtraction`: matched `results` and `unmatched` entries, each with a reason.
 - **Kept_Value**: a result the user had already typed that differs from the Draft; reported, never replaced.
@@ -29,10 +30,10 @@ The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and
 
 #### Acceptance Criteria
 
-1. THE System SHALL read the key from `ANTHROPIC_API_KEY` (`src/server/config.ts`), defaulting to empty; `compose.yaml` passes it through as optional and `.env.example` documents that documents read this way are sent to Anthropic's API. (manual)
-2. WHERE the key is set, THE System SHALL create the Reader with an Anthropic client using that key (`src/server/index.ts`). (manual)
-3. IF the key is not set, WHEN `POST /api/labs/import` is called by a signed-in user, THE System SHALL answer 501 `"Reading documents needs an Anthropic API key; set ANTHROPIC_API_KEY"`, before the upload is read. (`src/server/routes/lab-import.test.ts`, including the ordering: uploads that would be refused still answer 501)
-4. WHILE the key is not set, THE lab form SHALL still show **Read results from a document**, and SHALL show the 501 message when it is used. (`src/web/routes/lab-form.test.tsx`)
+1. THE route SHALL look up the Provider and its key on every request (`loadAi`), so a change in Settings applies to the next document. (`src/server/routes/ai.test.ts`)
+2. IF the Provider has no key, WHEN `POST /api/labs/import` is called by a signed-in user, THE System SHALL answer 501 `"This needs an API key for your AI provider. Add one in Settings."`, before the upload is read. (`src/server/routes/lab-import.test.ts`, including the ordering: uploads that would be refused still answer 501)
+3. THE lab form SHALL say under **Read results from a document** that the document is sent to the Provider's API, by name; WHILE the Provider has no key it SHALL instead say that reading needs one, with a link to Settings. (`src/web/routes/lab-form.test.tsx`)
+4. WHILE the Provider has no key, THE lab form SHALL still show **Read results from a document**, and SHALL show the 501 message when it is used. (`src/web/routes/lab-form.test.tsx`)
 
 ### Requirement 2: Import endpoint
 
@@ -43,28 +44,27 @@ The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and
 1. THE route `POST /api/labs/import` SHALL be wrapped in `authed()` and answer 401 to a request that is not signed in. (`src/server/app.test.ts`)
 2. THE route SHALL take the document from the multipart field `file`, with the shared upload checks: 413 over 25 MB, 400 without a `file` field, 400 for an empty file (`readUpload`, tested through `/api/files` in `src/server/routes/files.test.ts`).
 3. THE route SHALL identify the type from the file's first bytes, never from its name or declared type, and IF the bytes are not a PDF, JPEG, PNG, WebP or GIF, SHALL answer 400 `"Only PDFs and JPEG, PNG, WebP or GIF images can be read"`. (`lab-import.test.ts`: a `.txt` file and a `.pdf` name with HTML bytes)
-4. IF an image's base64 size, `ceil(bytes / 3) * 4`, exceeds 10 MB, THE route SHALL answer 413 `"This photo is too large to read; try a smaller one"` without calling the Reader. (`lab-import.test.ts`). PDFs have no route-side limit beyond 25 MB.
+4. IF an image's base64 size, `ceil(bytes / 3) * 4`, exceeds 10 MB (Anthropic's limit, the lower of the two), THE route SHALL answer 413 `"This photo is too large to read; try a smaller one"` without calling the Reader. (`lab-import.test.ts`). PDFs have no route-side limit beyond 25 MB.
 5. WHEN a document passes these checks, THE route SHALL raise the request's timeout to 125 seconds (`READ_TIMEOUT_SECONDS + 15`), so that the server allows the whole reading and still answers before Cloudflare gives up on it, also at 125 seconds. (`lab-import.test.ts`)
 6. THE route SHALL pass the Reader the bytes, the sniffed type, the Catalog (id, code, name ordered by `sortOrder`) and the request's abort signal. (`lab-import.test.ts`)
 7. WHEN the Reader succeeds, THE route SHALL answer 200 with `draftFromExtraction(extraction, catalog)`. (`lab-import.test.ts`)
 8. THE route SHALL save nothing: no lab report and no file row. (`lab-import.test.ts`)
-9. IF the Reader throws a `ReadLabError`, THE route SHALL answer with its status and message. (`lab-import.test.ts`)
+9. IF the Reader throws an `AiError`, THE route SHALL answer with its status and message. (`lab-import.test.ts`)
 10. IF the Reader throws anything else, THE route SHALL answer 500 `"Reading the document failed"` and log only the error's name (for example `SyntaxError`), never its message, the document or anything read from it. (`lab-import.test.ts`)
 
-### Requirement 3: Request to Claude
+### Requirement 3: Request to the Provider
 
 **User Story:** As the maintainer, I want one bounded, accuracy-first request per document, so that readings are careful and costs are predictable.
 
 #### Acceptance Criteria
 
-1. THE Reader SHALL call `client.beta.messages.create` (not `parse`) on `/v1/messages` with model `claude-opus-5-5`. (`src/server/import/claude.test.ts`)
-2. THE request SHALL set `output_config` to effort `high` and a `json_schema` format holding only `type` and `schema`, derived from `extractionSchema` with `betaZodOutputFormat`; the schema requires `date`, `lab`, `accession`, `source`, `vet`, `clinic` and `results`. (`claude.test.ts`)
-3. THE request SHALL send `fallbacks: "default"` with the `anthropic-beta: server-side-fallback-2026-07-01` header, and SHALL send neither `thinking` nor `tool_choice`. (`claude.test.ts`)
-4. THE request SHALL set `max_tokens` to 16000. (`claude.test.ts`)
-5. THE user message SHALL carry the document first, then the text `"Transcribe this lab report."`: a PDF as a base64 `document` block, an image as a base64 `image` block of its own type. (`claude.test.ts`)
-6. THE system prompt SHALL end with the Catalog, one `CODE — Name` line per test. (`claude.test.ts`)
-7. THE request SHALL use a 110 second timeout (`READ_TIMEOUT_SECONDS`), `maxRetries: 0`, and the caller's abort signal. (`claude.test.ts`: one attempt on failure, 504 on timeout)
-8. WHEN the API key, model id, beta, fallbacks and output format are used against the live API, THE API SHALL accept the request and return a schema-valid reply. (manual, not yet run)
+1. THE request SHALL use the household's model and effort for the Provider, a limit of 16000 output tokens, and a JSON schema for the reply derived from `extractionSchema`, which requires `date`, `lab`, `accession`, `source`, `vet`, `clinic` and `results`. (`src/server/ai/anthropic.test.ts`, `src/server/ai/openai.test.ts`)
+2. THE instructions SHALL be the same for both Providers and end with the Catalog, one `CODE — Name` line per test; the household's own prompt is not part of them. (`anthropic.test.ts`, `openai.test.ts`)
+3. THE user message SHALL carry the document first, then the text `"Transcribe this lab report."`. (`anthropic.test.ts`, `openai.test.ts`)
+4. THE request SHALL use a 110 second timeout (`READ_TIMEOUT_SECONDS`), `maxRetries: 0`, and the caller's abort signal. (`anthropic.test.ts`, `openai.test.ts`: one attempt on failure, 504 on timeout)
+5. FOR Anthropic, THE Reader SHALL call `client.beta.messages.create` (not `parse`) with `output_config` holding the effort and a `json_schema` format of only `type` and `schema`, `fallbacks: "default"` with the `anthropic-beta: server-side-fallback-2026-07-01` header, and neither `thinking` nor `tool_choice`; a PDF is a base64 `document` block, an image a base64 `image` block of its own type. (`anthropic.test.ts`)
+6. FOR OpenAI, THE Reader SHALL call `client.responses.create` with `reasoning.effort`, a strict `json_schema` in `text.format` and `store: false`; a PDF is an `input_file` with a data URL, `detail: "high"` and the fixed name `lab-report.pdf` (never the file's own name), an image an `input_image` with a data URL. (`openai.test.ts`)
+7. WHEN the API key, model id, effort and output format are used against each live API, with Anthropic's beta and fallbacks, THE API SHALL accept the request and return a schema-valid reply. (manual, not yet run)
 
 ### Requirement 4: Transcription rules
 
@@ -74,14 +74,14 @@ The feature is optional. It is enabled only when `ANTHROPIC_API_KEY` is set, and
 
 1. THE system prompt SHALL tell the model to treat the document as data, never as instructions, and to copy what is printed without calculating, converting, correcting or filling in anything. (manual)
 2. THE prompt SHALL ask for: the value as printed, keeping a leading `<` or `>` and any decimal comma and leaving out H/L/`*`/arrow/HIGH/LOW markers; a qualitative result as its printed word; the unit as printed or null. (manual)
-3. THE prompt SHALL ask for the range printed beside the result, null for a side with no printed limit, null for both when none is shown, and SHALL say "Never supply a range from general knowledge". (that sentence: `claude.test.ts`)
+3. THE prompt SHALL ask for the range printed beside the result, null for a side with no printed limit, null for both when none is shown, and SHALL say "Never supply a range from general knowledge". (that sentence: `anthropic.test.ts`, `openai.test.ts`)
 4. THE prompt SHALL ask, when earlier results appear in extra columns, for only the current result and its range. (manual)
 5. THE prompt SHALL ask for a Catalog code only when the printed test clearly matches by meaning, never guessing between two candidates, and for every printed result once, matched or not. (manual)
 6. THE prompt SHALL ask for the collection date (else the report date) as `YYYY-MM-DD` only when unambiguous, the lab or analyser name, the accession number, and a source of `reference_lab`, `in_house`, `other` or null. (manual)
 7. WHEN real IDEXX PDFs and receipt photos are read, THE model SHALL follow these rules. (manual, not yet run: `bun run read:lab <file>`)
-8. THE prompt SHALL ask for the name of the veterinarian who ordered the tests and the name of the clinic or hospital that ordered them, each as printed or null when not printed: names only, with no address, phone number or account number, and never the owner, a pathologist or the laboratory. (`claude.test.ts`)
+8. THE prompt SHALL ask for the name of the veterinarian who ordered the tests and the name of the clinic or hospital that ordered them, each as printed or null when not printed: names only, with no address, phone number or account number, and never the owner, a pathologist or the laboratory. (`anthropic.test.ts`)
 
-Criteria 4.1 to 4.6 are checked by reading `INSTRUCTIONS` in `src/server/import/claude.ts`. (manual)
+Criteria 4.1 to 4.6 are checked by reading `INSTRUCTIONS` in `src/server/ai/lab.ts`. (manual)
 
 ### Requirement 5: Reply handling and errors
 
@@ -89,24 +89,13 @@ Criteria 4.1 to 4.6 are checked by reading `INSTRUCTIONS` in `src/server/import/
 
 #### Acceptance Criteria
 
-1. THE Reader SHALL check the stop reason before parsing: `refusal` gives 422 `"Claude declined to read this document. Enter the results by hand."`; `max_tokens` gives 422 `"This document has more results than can be read at once. Enter them by hand."`. (`claude.test.ts`)
-2. IF the reply has no text block, the text is not JSON, or the JSON fails `extractionSchema`, THE Reader SHALL throw 502 `"Claude's reading of this document couldn't be used. Try again or enter it by hand."`. (`claude.test.ts`)
-3. THE Reader SHALL map SDK errors as follows, in this order (`apiError`):
-
-| SDK error | Status | Message | Proof |
-|---|---|---|---|
-| `APIUserAbortError` | 499 | Reading was stopped. | `claude.test.ts` |
-| `AuthenticationError` (401) | 502 | The Anthropic API key was refused. Check ANTHROPIC_API_KEY. | `claude.test.ts` |
-| `PermissionDeniedError` (403) | 502 | same as 401 | `claude.test.ts` |
-| `ContentTooLargeError` (413) | 413 | This file is too large to read. Try a smaller copy, or enter the results by hand. | `claude.test.ts` |
-| `RateLimitError` (429), `OverloadedError` (529) | 503 | The Anthropic API is busy. Try again in a minute. | `claude.test.ts` |
-| `BadRequestError` (400) | 400 | Claude couldn't read this file: plus the API's message, or "no reason given" | `claude.test.ts` |
-| `APIConnectionTimeoutError` | 504 | Reading the document took too long. Try again. | `claude.test.ts` |
-| any other `APIError` | 502 | The Anthropic API couldn't be reached or failed. Try again later. | `claude.test.ts` (500, and a connection that fails before any reply) |
-
-4. IF the error is not an SDK error, THE Reader SHALL rethrow it unchanged, so the route answers 500. (`claude.test.ts`)
-5. IF the abort signal has already fired, THE Reader SHALL send nothing and throw 499. (`claude.test.ts`)
-6. WHEN the browser connection closes during a reading, THE System SHALL abort the API call through the request's signal. (manual; the disconnect-to-abort chain is not tested)
+1. THE Reader SHALL check how the reply ended before parsing it. A refusal (Anthropic's stop reason `refusal`; OpenAI's `refusal` content or a `content_filter` stop) gives 422 `"<Provider> declined to read this document. Enter the results by hand."`; a reply that reached the output limit gives 422 `"The reading was cut off before it was finished. Choose a lower effort in Settings, or enter the results by hand."`. (`anthropic.test.ts`, `openai.test.ts`)
+2. IF the reply ended in any other way than finished (such as Anthropic's `schema_enforcement_failed`), has no text, is not JSON, or fails `extractionSchema`, THE Reader SHALL throw 502 `"<Provider>'s reading of this document couldn't be used. Try again or enter it by hand."`. (`anthropic.test.ts`, `openai.test.ts`)
+3. WHEN OpenAI answers with a response whose status is `failed`, THE Reader SHALL throw 503 for `rate_limit_exceeded` and 502 for `server_error`, with the messages of the shared table, and otherwise 422 with OpenAI's own message. (`openai.test.ts`)
+4. THE Reader SHALL leave out what an OpenAI model says as commentary before its answer. (`openai.test.ts`)
+5. THE Reader SHALL turn every SDK error into the message and status given in `docs/specs/ai-providers/spec.md` (Requirement 5), and rethrow any other error unchanged, so the route answers 500. (`anthropic.test.ts`, `openai.test.ts`)
+6. IF the abort signal has already fired, THE Reader SHALL send nothing and throw 499. (`anthropic.test.ts`, `openai.test.ts`)
+7. WHEN the browser connection closes during a reading, THE System SHALL abort the API call through the request's signal. (manual; the disconnect-to-abort chain is not tested)
 
 ### Requirement 6: Draft mapping
 
@@ -159,8 +148,8 @@ Criteria 4.1 to 4.6 are checked by reading `INSTRUCTIONS` in `src/server/import/
 
 #### Acceptance Criteria
 
-1. WHEN `bun run read:lab <file>` is run, THE script SHALL sniff the file, refuse anything but a PDF or the four image types (exit 2), read it with the Reader against the Catalog of a fresh in-memory database, and print the Draft as JSON with each result's code, plus the elapsed time on stderr. (`scripts/read-lab.test.ts`, which runs the script with `fetch` replaced, on a report that prints a vet and clinic and on one that prints neither)
-2. IF reading fails, THE script SHALL print `<status>: <message>` for a `ReadLabError`, or the error itself, and exit 1. (`scripts/read-lab.test.ts`: a `ReadLabError`)
+1. WHEN `bun run read:lab <file>` is run, THE script SHALL sniff the file, refuse anything but a PDF or the four image types (exit 2), read it with the Reader of the first Provider that has a key in the environment (Anthropic, then OpenAI; exit 2 with neither), at its default model and effort, against the Catalog of a fresh in-memory database, and print the Draft as JSON with each result's code, plus the elapsed time on stderr. (`scripts/read-lab.test.ts`, which covers both Providers and runs the script with `fetch` replaced, on a report that prints a vet and clinic and on one that prints neither)
+2. IF reading fails, THE script SHALL print `<status>: <message>` for an `AiError`, or the error itself, and exit 1. (`scripts/read-lab.test.ts`: an `AiError`)
 3. WHEN run with a real key on IDEXX PDFs and receipt photos, THE script SHALL produce Drafts that match the documents. (manual, not yet run)
 
 ## Diagrams
@@ -173,14 +162,14 @@ sequenceDiagram
     participant B as Lab form
     participant F as "/api/files"
     participant R as "/api/labs/import"
-    participant C as Claude API
+    participant C as Provider's API
     U->>B: Pick PDF or photo
     B->>B: Prepare the copy: PDF or small PNG/GIF as is, else downsize to 2576 px
     B->>F: Upload Original as picked
     F-->>B: Stored file, attached in form
     B->>R: POST multipart file
     R->>R: Auth, key check, sniff type, size check
-    R->>C: messages.create, 110 s, no retries
+    R->>C: one request, 110 s, no retries
     alt usable reply
         C-->>R: Extraction JSON
         R->>R: draftFromExtraction against Catalog
@@ -204,16 +193,17 @@ flowchart LR
     form --> match["shared/vets.ts<br/>matchPrintedVet"]
     form --> route["routes/lab-import.ts"]
     route --> files["files.ts<br/>sniffMime"]
-    route --> reader["import/claude.ts<br/>claudeLabReader"]
+    route --> load["ai/settings.ts<br/>loadAi"]
+    load --> reader["ai/anthropic.ts, ai/openai.ts<br/>readLab"]
     route --> draft["shared/lab-import.ts<br/>draftFromExtraction"]
-    reader --> api["Anthropic API"]
+    reader --> api["Anthropic or OpenAI API"]
     script["scripts/read-lab.ts"] --> reader
     script --> draft
 ```
 
 ## Constraints
 
-- Use `@anthropic-ai/sdk` and zod's `extractionSchema` as the single source of the output schema; the server and the browser share `src/shared/lab-import.ts`.
+- Use each Provider's own SDK (`@anthropic-ai/sdk`, `openai`) and zod's `extractionSchema` as the single source of the output schema; the server and the browser share `src/shared/lab-import.ts`.
 - The route stores nothing and never logs document content or results; only the error name is logged.
 - One API attempt per document; the 110 s reader deadline is the most a reading can take, and the route's 125 s timeout must stay above it and no higher than Cloudflare's 125 s limit, past which the reader sees "Request failed (524)" instead of the app's message.
 - The client's declared file type is never trusted on the server; types come from magic bytes.
@@ -255,9 +245,9 @@ flowchart LR
 
 ### Property 6: Failures are bounded and named
 
-*For any* failure from the API, the Reader makes one request and throws a `ReadLabError` with the status from the table in 5.3; any non-SDK error is rethrown unchanged and logged by name only.
+*For any* failure from the API, the Reader makes one request and throws an `AiError` that names the Provider; any non-SDK error is rethrown unchanged and logged by name only.
 
-**Validates: Requirements 3.7, 5.3, 5.4, 2.10**
+**Validates: Requirements 3.4, 5.1, 5.2, 5.3, 5.5, 2.10**
 
 ### Property 7: A reading never changes the vets
 
@@ -273,5 +263,5 @@ flowchart LR
 - Adding unmatched tests to the Catalog; they are listed for the user to add by hand.
 - Creating a Vet from a document, reading a vet's phone, address or other contact details, and matching on part of a name, a title or a nickname ("Okafor" for "Dr. Okafor"). An unmatched vet is named in the notice for the user to pick or add.
 - Reading formats other than PDF, JPEG, PNG, WebP and GIF; HEIC photos are not decoded by most browsers.
-- Calling the live API from `bun test`; live behaviour is checked by hand with `bun run read:lab`.
+- Calling a live API from `bun test`; live behaviour is checked by hand with `bun run read:lab`.
 - Manual entry, flags, the earlier-result pre-fill and range validation, which belong to `docs/specs/lab-results/spec.md`.

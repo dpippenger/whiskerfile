@@ -1,14 +1,13 @@
 import { createRemoteJWKSet } from "jose";
 import index from "../web/index.html";
+import { connectAi } from "./ai/connect";
 import { apiRoutes } from "./app";
 import { createAuthenticator, type AuthOptions } from "./auth";
 import { failInterruptedRuns, runBackup } from "./backup";
 import { config } from "./config";
-import Anthropic from "@anthropic-ai/sdk";
 import { openDb } from "./db";
 import { vapidKeys, webPush } from "./push";
 import { sendReminders } from "./reminders";
-import { claudeLabReader } from "./import/claude";
 import { chromiumPdf } from "./report/pdf";
 import { localToday } from "../shared/dates";
 import { staticRoutes } from "./static";
@@ -37,7 +36,8 @@ const ctx = {
   dataDir: config.dataDir,
   backupDir: config.backupDir,
   renderPdf: config.chromiumPath ? chromiumPdf(config.chromiumPath) : undefined,
-  readLab: config.anthropicApiKey ? claudeLabReader(new Anthropic({ apiKey: config.anthropicApiKey })) : undefined,
+  connectAi,
+  envKeys: config.envKeys,
   push: webPush(await vapidKeys(db), config.vapidSubject),
 };
 

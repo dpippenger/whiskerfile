@@ -2,20 +2,27 @@ import type { BunRequest, Server } from "bun";
 import { eq } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { z } from "zod";
+import type { AiProvider } from "../shared/ai";
+import type { ConnectAi } from "./ai/provider";
 import type { Authenticate } from "./auth";
 import type { BackupContext } from "./backup";
 import type { Db } from "./db";
 import { pets, type User } from "./db/schema";
-import type { ReadLab } from "./import/claude";
 import type { Push } from "./push";
 import type { RenderPdf } from "./report/pdf";
 
 /**
  * What routes share: the database and folders, the PDF printer when Chromium
- * is configured, the lab document reader when an Anthropic API key is, and
- * the sender of push notifications.
+ * is configured, the way to an AI provider with the API keys from the
+ * environment, and the sender of push notifications.
  */
-export type AppContext = BackupContext & { renderPdf?: RenderPdf; readLab?: ReadLab; push: Push };
+export type AppContext = BackupContext & {
+  renderPdf?: RenderPdf;
+  connectAi: ConnectAi;
+  /** Used while no key is saved for the provider in Settings; "" when unset. Read through loadAi. */
+  envKeys: Record<AiProvider, string>;
+  push: Push;
+};
 
 export type Handler<P extends string> = (
   req: BunRequest<P>,

@@ -42,6 +42,8 @@ test("requests without a valid Access token are rejected", async () => {
       "/api/pets/1/report.pdf",
       "/api/calendar",
       "/api/reminders",
+      "/api/ai/settings",
+      "/api/ai/models/openai",
       "/api/unknown",
     ]) {
       expect((await get(path, jwt)).status).toBe(401);
@@ -172,6 +174,9 @@ test("writes are rejected without a valid Access token", async () => {
     ["POST", "/api/reminders/devices"],
     ["DELETE", "/api/reminders/devices/1"],
     ["POST", "/api/reminders/devices/1/test"],
+    ["PUT", "/api/ai/settings"],
+    ["PUT", "/api/ai/keys/openai"],
+    ["DELETE", "/api/ai/keys/openai"],
   ];
   for (const [method, path] of writes) {
     expect((await call(path, { method, body: {}, jwt: null })).status).toBe(401);
