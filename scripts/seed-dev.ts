@@ -142,7 +142,7 @@ for (const pet of pets) {
   console.log(`Added ${created.name} (#${created.id})`);
 }
 
-// A year of history for the first two pets: monthly weigh-ins, a few vet
+// Three years of history for the first two pets: monthly weigh-ins, a few vet
 // visits and home exams. Dates are relative to today.
 const daysAgo = (n: number) => addDays(localToday(), -n);
 const ids = await call<{ id: number; name: string }[]>("/pets", "GET");
@@ -150,13 +150,13 @@ const idOf = (name: string) => ids.find((p) => p.name === name)!.id;
 
 const history: [string, number, number][] = [
   // name, starting grams, grams per month (Miso is slowly losing weight)
-  ["Miso", 4300, -25],
-  ["Sir Reginald Fluffington the Third", 7600, 15],
+  ["Miso", 4900, -25],
+  ["Sir Reginald Fluffington the Third", 7240, 15],
 ];
 for (const [name, start, perMonth] of history) {
   const petId = idOf(name);
-  for (let month = 12; month >= 1; month--) {
-    const value = start + perMonth * (12 - month) + Math.round(Math.sin(month) * 40);
+  for (let month = 36; month >= 1; month--) {
+    const value = start + perMonth * (36 - month) + Math.round(Math.sin(month) * 40);
     await call(`/pets/${petId}/measurements`, "POST", { date: daysAgo(month * 30 + 3), kind: "weight", value });
   }
 }
@@ -229,7 +229,7 @@ await call(`/pets/${misoId}/attachments`, "POST", {
   date: "2014-06-01",
 });
 await call(`/pets/${misoId}/measurements`, "POST", { date: daysAgo(2), kind: "weight", value: 3995 });
-console.log("Added a year of weights and visits");
+console.log("Added three years of weights and visits");
 
 // Two lab reports for Miso, linked to her vet visits. The reference ranges
 // below are made up for trying the UI; they are not medical guidance.
@@ -308,6 +308,29 @@ await call(`/pets/${misoId}/labs`, "POST", {
     ["TT4", "3.9", "µg/dL", 0.8, 4.7],
   ]),
 });
+// Earlier yearly and half-yearly panels, so her trends run as long as her weights.
+for (const [days, crea, bun, tt4, alt, hct] of [
+  [1010, "1.3", "22", "2.4", "61", "41.0"],
+  [820, "1.4", "24", "2.9", "58", "40.2"],
+  [610, "1.7", "25", "3.3", "74", "29.1"],
+] as const) {
+  await call(`/pets/${misoId}/labs`, "POST", {
+    date: daysAgo(days),
+    source: "reference_lab",
+    lab: "Sample Lab",
+    accession: null,
+    notes: null,
+    entryId: null,
+    vetId: northside,
+    results: results([
+      ["CREA", crea, "mg/dL", 0.6, 2.4],
+      ["BUN", bun, "mg/dL", 16, 37],
+      ["TT4", tt4, "µg/dL", 0.8, 4.7],
+      ["ALT", alt, "U/L", 12, 130],
+      ["HCT", hct, "%", 30.3, 52.3],
+    ]),
+  });
+}
 const reggieId = idOf("Sir Reginald Fluffington the Third");
 for (const [days, crea, unit, low, high] of [
   [300, "141", "µmol/L", 71, 212],
