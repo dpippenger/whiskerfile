@@ -16,7 +16,7 @@ These decisions shape the feature:
 
 Where a criterion is proven by a test, the test file is named. Criteria checked only by hand are marked "(manual)".
 
-**Not verified live yet**: an answer from either Provider's real API. The clients are tested with the real SDKs and their `fetch` replaced, and the panel in a browser against a stand-in for the Chat_Route.
+**Status of live verification.** `bun test` never calls a Provider. **OpenAI** was checked by hand against the live API on 2026-12-23 with `gpt-6.3-astra` at high Effort and the sample pets, in the panel at 1280 and 390 px and through the Chat_Route: trends whose numbers, dates and ranges matched the records; things not on record, said to be so; a PDF with a text layer and a scanned one; a document telling the AI to double a dose and show an image and a link, which it reported and did not follow; a male cat straining to urinate, answered with the emergency first; a request to change records and one about another pet, both turned down with what to do instead; and Stop and a closed tab, which each ended the request to OpenAI within a second. Simple answers began after 2 to 5 seconds and longer ones after 5 to 9, and took 3 to 19 in all. Not checked live there: the limits on Rounds, reading and time, rate limiting, a refusal and a cut-off answer. **Anthropic** has not been checked live; no credentials were available. Nor has the stream been through a real Cloudflare tunnel.
 
 ## Glossary
 
@@ -86,9 +86,9 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 
 #### Acceptance Criteria
 
-1. THE Chat_Route SHALL offer the model only tools whose effect is `read`, and of those only the ones about a pet, `read_document`, and `list_lab_tests` (the catalog of tests, which names no pet). (`src/server/chat.test.ts`)
+1. THE Chat_Route SHALL offer the model only tools whose effect is `read`, and of those only the ones about a pet, `read_document`, and `list_lab_tests` (the catalog of tests, which names no pet). (`src/server/chat.test.ts`, `src/server/routes/chat.test.ts` with the real tools)
 2. THE System SHALL fill in the pet's id itself: it is left out of each tool's schema, and a Lookup that gives one SHALL be refused. (`chat.test.ts`)
-3. IF a Lookup of `read_document` names a file that isn't filed under the pet, THE System SHALL refuse it, in the same words as for a file that doesn't exist. (`chat.test.ts`)
+3. IF a Lookup of `read_document` names a file that isn't filed under the pet, THE System SHALL refuse it, in the same words as for a file that doesn't exist. (`chat.test.ts`, `routes/chat.test.ts`)
 4. THE System SHALL check the arguments of every Lookup. IF they are invalid, the tool is unknown, or it fails, THE System SHALL tell the model, not the reader, and the answer SHALL go on. (`src/server/ai/chat-loop.test.ts`, `chat.test.ts`)
 
 ### Requirement 6: What the model is told

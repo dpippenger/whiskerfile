@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Reading a lab document worked only with Anthropic, with the key in an environment variable and the model and effort fixed in code. A household that uses OpenAI, or wants another model, had to change the deployment. AI Providers lets a household choose its provider in Settings, with the API key, model, effort and the assistant's prompt. Lab document reading (`docs/specs/lab-document-import/spec.md`) uses whichever is chosen; the prompt is kept here for the assistant that answers questions about a pet, which is specified on its own, and nothing uses it until then.
+Reading a lab document worked only with Anthropic, with the key in an environment variable and the model and effort fixed in code. A household that uses OpenAI, or wants another model, had to change the deployment. AI Providers lets a household choose its provider in Settings, with the API key, model, effort and the assistant's prompt. Lab document reading (`docs/specs/lab-document-import/spec.md`) uses whichever is chosen; so does the chat that answers questions about a pet (`docs/specs/pet-chat/spec.md`), which is what the prompt is for.
 
 These decisions shape the feature:
 
@@ -24,7 +24,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 - **Ai_Settings**: the one row of `ai_settings`: the chosen Provider, each Provider's own model and Effort, and the Prompt (null follows `DEFAULT_PROMPT`). No row means every default.
 - **Saved_Key**: a key entered in Settings, in `<Data_Dir>/ai-keys.json`.
 - **Environment_Key**: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
-- **Ai_Client**: what the app asks of a Provider, the same for each (`src/server/ai/provider.ts`): read a lab document, list the models.
+- **Ai_Client**: what the app asks of a Provider, the same for each (`src/server/ai/provider.ts`): read a lab document, answer a question about a pet, list the models.
 - **Ai_Error**: a failure with a message for the user and the HTTP status to answer with.
 - **Ai_Card**: the **AI provider** card in Settings (`src/web/components/ai-settings.tsx`).
 
@@ -91,7 +91,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 
 #### Acceptance Criteria
 
-1. THE System SHALL turn each error from a Provider's SDK into an Ai_Error (`apiError` in `src/server/ai/errors.ts`), after a single request. `<Provider>` is its name, `<reason>` the API's own message. (`anthropic.test.ts`, `openai.test.ts`)
+1. THE System SHALL turn each error from a Provider's SDK into an Ai_Error (`apiError` in `src/server/ai/errors.ts`), after a single request, except in a chat, where the SDK tries a busy or unreachable Provider again twice. `<Provider>` is its name, `<reason>` the API's own message. (`anthropic.test.ts`, `openai.test.ts`)
 
 | Error | Status | Message |
 |---|---|---|
@@ -103,11 +103,11 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 | 403 | 502 | `<Provider>` doesn't allow this: `<reason>` Check the key and the model in Settings. |
 | 404 | 502 | `<Provider>` doesn't offer this model to your account. Check the model in Settings. |
 | 413 | 413 | This is too large for `<Provider>` to read. Try a smaller copy. |
-| 429, 503, 529 | 503 | `<Provider>` is busy. Try again in a minute. |
+| 429, 503, 529, or an error of those kinds in the middle of a stream | 503 | `<Provider>` is busy. Try again in a minute. |
 | any other, or no reply | 502 | `<Provider>` couldn't be reached or failed. Try again later. |
 
 2. THE message for a 401 SHALL not repeat the API's, because OpenAI's holds part of the key. (`openai.test.ts`)
-3. IF an error is not the SDK's, THE System SHALL answer 500 and log only the task and the error's name, never its message, a key or anything from a document. (`ai.test.ts`, `src/server/routes/lab-import.test.ts`)
+3. WHEN anything fails, THE System SHALL log one line with the task and the kind of failure: an error's name, with the status, type and code the Provider gave, or the app's own words where it worked out the failure itself. It SHALL never log the Provider's words, a key or anything from a record, and nothing when it was the reader who stopped it. IF an error is not the SDK's, it SHALL answer 500. (`src/server/ai/errors.test.ts`, `ai.test.ts`, `src/server/routes/lab-import.test.ts`)
 4. WHEN the live APIs refuse a key, a model or an Effort, THE System SHALL show the messages above. (manual: OpenAI checked live 2026-12-23; not yet run for Anthropic)
 
 ## Diagrams
@@ -166,4 +166,4 @@ flowchart LR
 - Settings, keys or spending limits per person, and restricting who may change them.
 - Encrypting the key file. Whoever can read the data directory can read the records as well.
 - Checking before saving that a model exists or takes the chosen Effort; the Provider says so when it is used.
-- The assistant that uses the Prompt.
+- The chat that uses the Prompt: see `docs/specs/pet-chat/spec.md`.
