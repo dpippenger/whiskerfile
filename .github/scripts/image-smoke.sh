@@ -50,10 +50,10 @@ read_document() {
       -H 'Accept: application/json, text/event-stream' -d @- "$base/mcp" |
     sed -n 's/^data: //p' | jq -ce 'select(.result.isError | not) | .result.content[]'
 }
-name=$(curl -fsS "$base/api/pets" | jq -r '.[0].name')
+pet_name=$(curl -fsS "$base/api/pets" | jq -r '.[0].name')
 read_document '{}' >"$work/text"
 grep -q '<page-text .*page=' "$work/text"
-grep -qF "$name" "$work/text"
+grep -qF "$pet_name" "$work/text"
 read_document '{"lastPage": 1, "asImages": true}' >"$work/image"
 [ "$(jq -r 'select(.type == "image") | .data' "$work/image" | base64 -d | head -c 3 | od -An -tx1 | tr -d ' ')" = ffd8ff ]
 echo "ok: an agent reads the report through /mcp, as text and as an image"
