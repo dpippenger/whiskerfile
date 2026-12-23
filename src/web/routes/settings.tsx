@@ -4,6 +4,7 @@ import type { BackupRun } from "../../server/db/schema";
 import { formatSize } from "../components/attachments";
 import { Page } from "../components/page";
 import { CatalogSettings } from "../components/catalog-settings";
+import { McpSettings } from "../components/mcp-settings";
 import { RegistriesSettings } from "../components/registries-settings";
 import { RemindersSettings } from "../components/reminders-settings";
 import { UnitsSettings } from "../components/units-settings";
@@ -81,6 +82,7 @@ export function Settings() {
           <UnitsSettings />
           <RegistriesSettings />
           <CatalogSettings />
+          <McpSettings />
         </div>
       </div>
     </Page>
