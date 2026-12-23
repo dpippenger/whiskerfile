@@ -14,8 +14,13 @@ const TIMEOUT_MS = 10 * 60_000;
 const MAX_CALLS = 10;
 /** Text read for one question, in characters: about 75,000 tokens, which leaves room in the smallest model's context. */
 const MAX_READ_TEXT = 300_000;
-/** Images read for one question, in base64. Anthropic takes requests of up to 32 MB, and each repeats all of them. */
-const MAX_READ_IMAGES = 20 * 1024 * 1024;
+/**
+ * Images read for one question, in base64. One lookup can bring 12 MB of scanned pages; Anthropic takes requests of up
+ * to 32 MB, and each repeats all of them.
+ */
+const MAX_READ_IMAGE_DATA = 20 * 1024 * 1024;
+/** Beyond this many in a request, Anthropic refuses large photos; it also keeps scans from filling a model's context. */
+const MAX_READ_IMAGES = 20;
 /** The longest answer, in characters: under what the browser may send back as part of the conversation (MAX_ANSWER). */
 const MAX_WRITTEN = 90_000;
 
@@ -92,7 +97,7 @@ async function* rounds(
   ask: Ask,
   signal: AbortSignal,
 ): AsyncGenerator<ChatPiece, void> {
-  const room = { text: MAX_READ_TEXT, images: MAX_READ_IMAGES };
+  const room = { text: MAX_READ_TEXT, imageData: MAX_READ_IMAGE_DATA, images: MAX_READ_IMAGES };
   let results: ToolResult[] = [];
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     const calls = yield* ask({ results, last: round === MAX_ROUNDS, signal });
@@ -134,20 +139,26 @@ async function run(call: ToolCall, tools: ChatTool[], signal: AbortSignal): Prom
   }
 }
 
+type Room = { text: number; imageData: number; images: number };
+
 /** A result, if there is still room for it, taken off the `room` left; whole or not at all, so none is misread. */
-function admitted(result: ToolResult, room: { text: number; images: number }): ToolResult {
-  const size = { text: 0, images: 0 };
+function admitted(result: ToolResult, room: Room): ToolResult {
+  const size: Room = { text: 0, imageData: 0, images: 0 };
   for (const part of result.content) {
     if (part.type === "text") size.text += part.text.length;
-    else size.images += part.data.length;
+    else {
+      size.imageData += part.data.length;
+      size.images++;
+    }
   }
-  if (size.text > room.text || size.images > room.images) {
+  if (size.text > room.text || size.imageData > room.imageData || size.images > room.images) {
     return failure(
       result,
       "Not shown: together with what was already read, this is too much for one answer. Ask for a shorter period or fewer pages, or answer from what you have and say what you could not check.",
     );
   }
   room.text -= size.text;
+  room.imageData -= size.imageData;
   room.images -= size.images;
   return result;
 }

@@ -33,8 +33,8 @@ const RECORDS = [
   define("list_pets", z.strictObject({})),
   define("list_visits", z.strictObject({ petId, from: z.string().optional() })),
   define("read_document", z.strictObject({ fileId: z.number(), firstPage: z.number().optional() })),
+  define("list_lab_tests", z.strictObject({})),
   define("list_vets", z.strictObject({})),
-  define("list_everything", z.strictObject({})),
   define("save_weight", z.strictObject({ petId }), "write"),
   define("delete_visit", z.strictObject({ petId }), "delete"),
 ];
@@ -42,8 +42,8 @@ const tools = petTools(RECORDS, { pet, user, isPetFile: (id) => id === 40 });
 const run = (name: string, args: unknown) => tools.find((t) => t.name === name)!.run(args, signal);
 
 test("a chat gets only tools that read, about its pet or none", () => {
-  // Not list_pets, and no tool this doesn't know: either could show another pet's records.
-  expect(tools.map((t) => t.name)).toEqual(["list_visits", "read_document", "list_vets"]);
+  // Not list_pets or list_vets: what is the whole household's can tell of its other pets.
+  expect(tools.map((t) => t.name)).toEqual(["list_visits", "read_document", "list_lab_tests"]);
   expect(tools[0]).toMatchObject({ description: "list_visits", label: "visits" });
 });
 

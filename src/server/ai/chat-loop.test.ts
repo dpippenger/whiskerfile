@@ -149,6 +149,12 @@ test("what is read for one answer is bounded: calls at a time, text and images",
   const images = await run([{ calls: [call("scan")] }, { calls: [call("scan")] }, { text: "Well." }], [scan]);
   // The room is for the whole question, not for each round.
   expect(images.rounds.map((r) => r.results.map((result) => result.failed))).toEqual([[], [false], [true]]);
+
+  const pages = tool("pages", async () =>
+    Array.from({ length: 10 }, () => ({ type: "image", mime: "image/png", data: "a" })),
+  );
+  const few = await run([{ calls: [call("pages"), call("pages"), call("pages")] }, { text: "Well." }], [pages]);
+  expect(few.rounds[1]!.results.map((r) => r.failed)).toEqual([false, false, true]);
 });
 
 /** A tool that only ends when it is told to stop. */
