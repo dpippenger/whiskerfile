@@ -4,6 +4,7 @@ import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "rea
 import { Link, useLocation } from "wouter";
 import type { Analyte, LabReport, Vet } from "../../server/db/schema";
 import type { LabReportWithResults } from "../../server/routes/labs";
+import { PROVIDER_LABEL } from "../../shared/ai";
 import { formatDate, localToday } from "../../shared/dates";
 import type { LabDraft, Unmatched } from "../../shared/lab-import";
 import {
@@ -27,7 +28,7 @@ import { Field, Input, Select, Textarea } from "../components/ui/field";
 import { VetPicker } from "../components/vets";
 import { api, ApiError, issuesToErrors, type Errors } from "../lib/api";
 import { downsizeImage } from "../lib/image";
-import { useAnalytes, useLabs, usePet, useRecords, useVets } from "../lib/queries";
+import { useAiSettings, useAnalytes, useLabs, usePet, useRecords, useVets } from "../lib/queries";
 import {
   applyDraftResults,
   limitErrors,
@@ -44,7 +45,7 @@ type Column = (typeof COLUMNS)[number];
 
 let nextKey = 1;
 
-/** The API reads images up to this many pixels on the long edge; more only costs more. */
+/** Anthropic reads images up to this many pixels on the long edge; more only costs more. */
 const READ_IMAGE_EDGE = 2576;
 
 /** The server's limit for one image to read, measured after base64 encoding (see lab-import.ts). */
@@ -195,6 +196,7 @@ function LabForm({
   const [, navigate] = useLocation();
   const changed = useRecordsChanged(petId);
   const records = useRecords(petId);
+  const ai = useAiSettings();
   const grid = useRef<HTMLDivElement>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [meta, setMeta] = useState({
@@ -225,7 +227,7 @@ function LabForm({
 
   /**
    * Attaches a document as the report's original and fills the form from
-   * Claude's reading of it. Only details left as they were are filled in, and
+   * the AI provider's reading of it. Only details left as they were are filled in, and
    * nothing is saved until the reader checks it and saves.
    */
   const read = useMutation({
@@ -374,6 +376,9 @@ function LabForm({
     COLUMNS.map((c) => errors[`row.${row.key}.${c}`]).find(Boolean) ?? errors[`row.${row.key}.analyteId`];
   const unused = analytes.filter((a) => !rows.some((r) => r.analyteId === a.id));
 
+  const provider = ai.data ? PROVIDER_LABEL[ai.data.provider] : "your AI provider";
+  const hasKey = ai.data && ai.data.providers[ai.data.provider].key !== null;
+
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
       <Card className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -443,7 +448,19 @@ function LabForm({
             accept="application/pdf,image/*"
           />
           <p className="text-xs text-muted-foreground">
-            A PDF or photo of the report is sent to Anthropic's API, which fills in the results for you to check.
+            {hasKey === false ? (
+              <>
+                Reading a document needs an API key for {provider}. Add one in{" "}
+                <Link href="/settings" className="text-foreground underline underline-offset-2">
+                  Settings
+                </Link>
+                .
+              </>
+            ) : (
+              <>
+                A PDF or photo of the report is sent to {provider}'s API, which fills in the results for you to check.
+              </>
+            )}
           </p>
           {read.error && <p className="text-xs text-danger">{read.error.message}</p>}
         </div>
