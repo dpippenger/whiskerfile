@@ -171,7 +171,7 @@ The PDF health report reuses these chart options with a print theme; its layout 
 8. WHEN a plotted pet has results that were not drawn, THE Compare page SHALL list "Not drawn: Name: N in another unit, M without a number, K before its birth date; ...", naming only the non-zero counts. (manual)
 9. IF the data has loaded and no pet is plotted, THE Compare page SHALL show "No pet has results to show here."; WHILE loading or after an error it SHALL hold the chart's space empty, and an error SHALL be shown as its message. (manual)
 10. IF no metric exists, THE Compare page SHALL show "Nothing to compare yet. Record weights or lab results first." (manual)
-11. WHILE the axis is the date, THE Compare page SHALL show the Period buttons; WHEN the metric or axis changes, or hiding a pet leaves no reading in the Period chosen, the whole history SHALL be in view again. (manual)
+11. WHILE the axis is the date, THE Compare page SHALL show the Period buttons; WHEN the metric or axis changes, or hiding a pet leaves no reading in the part in view, the whole history SHALL be in view again; a stretch with no readings that the reader moves the Zoom_Slider to SHALL stay in view. (`src/web/routes/compare.test.tsx`)
 12. THE Compare page SHALL stack its controls above the chart at narrow widths and place them beside it at wide widths. (manual)
 
 ### Requirement 11: Series API
