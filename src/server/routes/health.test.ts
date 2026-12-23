@@ -257,6 +257,33 @@ test("doses given are logged with their date and author, and can be corrected or
   expect((await doses()).map((d) => d.date)).toEqual(["2026-02-28", "2026-01-31"]);
 });
 
+test("a dose keeps how much was given: the label's dose unless told otherwise", async () => {
+  const { call, json, petId, health } = await setup();
+  const { id } = await json<{ id: number }>(
+    call(`/api/pets/${petId}/medications`, { method: "POST", body: medication({ dose: "2.5 mg" }) }),
+  );
+  const log = (body: object) =>
+    json<{ id: number }>(
+      call(`/api/medications/${id}/doses`, { method: "POST", body: { date: "2026-11-06", notes: null, ...body } }),
+    );
+  const label = await log({ time: "08:00" });
+  const half = await log({ time: "09:00", dose: " 1.25 mg " });
+  await log({ time: "10:00", dose: null });
+  const amounts = async () => (await health()).medications[0]!.doses.map((d) => d.dose);
+  expect(await amounts()).toEqual([null, "1.25 mg", "2.5 mg"]);
+
+  // A new label dose doesn't rewrite what was given before it.
+  await call(`/api/medications/${id}`, { method: "PUT", body: medication({ dose: "5 mg" }) });
+  expect(await amounts()).toEqual([null, "1.25 mg", "2.5 mg"]);
+
+  // Corrected, or left as it was by a body that doesn't mention it.
+  const fix = (dose: number, body: object) => call(`/api/medication-doses/${dose}`, { method: "PUT", body });
+  await fix(half.id, { date: "2026-11-06", time: "09:00", dose: "2 mg", notes: null });
+  await fix(label.id, { date: "2026-11-06", time: "08:00", notes: "With food" });
+  expect(await amounts()).toEqual([null, "2 mg", "2.5 mg"]);
+  expect((await fix(half.id, { date: "2026-11-06", dose: "x".repeat(61), notes: null })).status).toBe(400);
+});
+
 test("a medication that doesn't repeat can have doses logged too, and deleting it removes them", async () => {
   const { call, json, petId, health, db } = await setup();
   const { id } = await json<{ id: number }>(

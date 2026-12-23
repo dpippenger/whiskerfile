@@ -1,10 +1,11 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { cn } from "../../lib/utils";
 
 /**
  * A modal built on the native <dialog>: focus trapping, Escape and the
- * backdrop come from the browser. Full-screen on phones, centred on wider
- * screens. A click on the backdrop closes it only when `dismissible`, so a
+ * backdrop come from the browser. Full-screen on phones; on wider screens
+ * centred, or with `side` a panel down the right edge. A click on the backdrop closes it only when `dismissible`, so a
  * stray click never throws away a half-filled form. The children are mounted
  * only while it is open, so a form in it starts fresh each time.
  */
@@ -13,12 +14,14 @@ export function Dialog({
   onClose,
   title,
   dismissible = false,
+  side = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   dismissible?: boolean;
+  side?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -42,10 +45,15 @@ export function Dialog({
       onClose={(e) => e.target === ref.current && onClose()}
       onClick={(e) => dismissible && e.target === ref.current && onClose()}
       aria-labelledby={titleId}
-      className="m-auto h-fit max-h-[85dvh] w-full max-w-lg rounded-xl border border-border-strong bg-elevated p-0 text-foreground backdrop:bg-black/70 max-md:m-0 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none max-md:border-0"
+      className={cn(
+        "w-full border-border-strong bg-elevated p-0 text-foreground backdrop:bg-black/70 max-md:m-0 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none max-md:border-0",
+        side
+          ? "my-0 mr-0 ml-auto h-dvh max-h-none max-w-sm border-l"
+          : "m-auto h-fit max-h-[85dvh] max-w-lg rounded-xl border",
+      )}
     >
       {open && (
-        <div className="flex max-h-[inherit] flex-col max-md:h-full">
+        <div className={cn("flex max-h-[inherit] flex-col max-md:h-full", side && "h-full")}>
           <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2 md:px-6">
             <h2 id={titleId} className="text-base font-semibold">
               {title}

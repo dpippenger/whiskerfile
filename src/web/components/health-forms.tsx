@@ -27,7 +27,7 @@ import { Field, Input, Select, Textarea } from "./ui/field";
 import { addUnfinished, FormActions, useRecordsChanged } from "./record-forms";
 import { VetPicker } from "./vets";
 
-// A dose is only ever edited here; "Mark as given" adds one.
+// A dose is only ever edited here; "Mark as given" and the "Log a dose" panel add one.
 type Kind = "vaccinations" | "medications" | "conditions" | "medication-doses" | "medication-supplies";
 
 /**
@@ -422,7 +422,7 @@ export function DoseForm({ petId, record, onDone }: { petId: number; record: Med
     petId,
     "medication-doses",
     medicationDoseInput,
-    { date: record.date, time: record.time ?? "", notes: record.notes ?? "" },
+    { date: record.date, time: record.time ?? "", dose: record.dose ?? "", notes: record.notes ?? "" },
     record.id,
     onDone,
     ["date"],
@@ -435,6 +435,9 @@ export function DoseForm({ petId, record, onDone }: { petId: number; record: Med
         </Field>
         <Field label="Time given" htmlFor={`${id}-time`} error={errors.time}>
           <Input {...field("time")} type="time" />
+        </Field>
+        <Field label="Dose" htmlFor={`${id}-dose`} error={errors.dose} className="sm:col-span-2">
+          <Input {...field("dose")} autoComplete="off" />
         </Field>
       </div>
       <Field label="Notes" htmlFor={`${id}-notes`} error={errors.notes}>

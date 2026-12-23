@@ -113,12 +113,14 @@ export const medicationInput = z
 
 /**
  * One dose that was given: the day, the clock time where it was given (none
- * for a dose logged before times were kept), and anything worth noting.
+ * for a dose logged before times were kept), how much, and anything worth
+ * noting. A new dose that leaves `dose` out is of the amount on the label.
  * `override` logs it although it breaks an interaction rule.
  */
 export const medicationDoseInput = z.object({
   date: pastDate,
   time: optionalTime.default(null),
+  dose: optionalText(60).optional(),
   notes: optionalText(2000),
   override: z.boolean().default(false),
 });

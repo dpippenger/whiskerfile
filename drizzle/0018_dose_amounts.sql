@@ -1,0 +1,1 @@
+ALTER TABLE `medication_doses` ADD `dose` text;

@@ -333,6 +333,8 @@ export const medicationDoses = sqliteTable(
     date: text().notNull(),
     // Clock time where it was given, "HH:MM"; null for a dose logged before times were kept.
     time: text(),
+    // How much was given, as typed, such as "2.5 mg"; null when not noted, as before amounts were kept.
+    dose: text(),
     notes: text(),
     createdBy: integer()
       .notNull()

@@ -107,7 +107,8 @@ function DoseLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthE
         <li key={dose.id} className="flex items-center gap-3">
           <div className="min-w-0 flex-1 text-xs">
             <p>
-              {doseWhen(dose)} <span className="text-muted-foreground">· {dose.author}</span>
+              {doseWhen(dose)}
+              {dose.dose && ` · ${dose.dose}`} <span className="text-muted-foreground">· {dose.author}</span>
             </p>
             {dose.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{dose.notes}</p>}
           </div>
