@@ -161,7 +161,7 @@ The spec describes the system as built. Where a criterion is proven by a test, t
 
 #### Acceptance Criteria
 
-1. THE Weight tab SHALL show the latest weight with its date, the lowest and highest weights, and a chart once there are two or more weights. (manual)
+1. THE Weight tab SHALL show the latest weight with its date, the lowest and highest weights, and a chart once there are two or more weights, with the legend, Period buttons and tooltips of the trends-and-compare spec (Requirements 5, 6 and 9). (manual)
 2. THE Weight tab SHALL list every weight, from visits and weigh-ins, newest first. Each row SHALL show its date, its weight to two decimals, its signed change from the previous weight (`+0.12`, `−0.30`, `0.00` when under 0.005, `—` for the first), and its source (Vet visit, Home exam or Weigh-in). The source column SHALL be hidden at phone widths. (manual)
 3. THE Weight tab SHALL show "No weights recorded yet." when there are none, and SHALL offer no edit controls. (manual)
 4. THE Files tab SHALL show the pet's Standalone_Files, Visit_Files and Lab_Documents as a grid of 2, 3 or 4 columns, newest date first and then newest Attachment id first. (manual)

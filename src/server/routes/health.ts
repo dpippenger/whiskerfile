@@ -8,6 +8,7 @@ import {
   medicationSupplyInput,
   vaccinationInput,
 } from "../../shared/health";
+import { usualDose } from "../../shared/dosing";
 import { doseConflicts, type DoseAt, type DoseConflict, type InteractionRule } from "../../shared/interactions";
 import type { SupplyCount } from "../../shared/supply";
 import type { Db } from "../db";
@@ -406,12 +407,10 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
     "/api/medications/:id/doses": {
       POST: authed<"/api/medications/:id/doses">(async (req, user) => {
         const medicationId = idParam(req.params.id);
-        if (
-          !medicationId ||
-          !db.select({ id: medications.id }).from(medications).where(eq(medications.id, medicationId)).get()
-        ) {
-          return error(404, "Medication not found");
-        }
+        const medication = medicationId
+          ? db.select().from(medications).where(eq(medications.id, medicationId)).get()
+          : undefined;
+        if (!medicationId || !medication) return error(404, "Medication not found");
         const parsed = await parseJson(req, medicationDoseInput);
         if ("response" in parsed) return parsed.response;
         const { override, ...dose } = parsed.data;
@@ -419,7 +418,8 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         if (conflicts.length > 0) return conflictResponse(conflicts);
         const row = db
           .insert(medicationDoses)
-          .values({ ...dose, medicationId, createdBy: user.id, createdAt: Date.now() })
+          // Kept with the dose itself, so a later change to the medication doesn't rewrite what was given.
+          .values({ dose: usualDose(medication), ...dose, medicationId, createdBy: user.id, createdAt: Date.now() })
           .returning()
           .get();
         return Response.json(row, { status: 201 });

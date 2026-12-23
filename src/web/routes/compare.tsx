@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { CATEGORY_LABEL, type AnalyteCategory } from "../../shared/labs";
 import { fromGrams } from "../../shared/records";
-import { compareSeries, type CompareAxis, type LeftOut } from "../../shared/series";
+import { compareSeries, type CompareAxis, type LeftOut, type ZoomWindow } from "../../shared/series";
+import { KeyGlyph, LegendItem, PeriodPicker } from "../components/charts/chart-parts";
 import { EChart } from "../components/charts/echart";
 import { compareOption } from "../../shared/trend-options";
 import { Page } from "../components/page";
@@ -26,6 +27,8 @@ export function Compare() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [axis, setAxis] = useState<CompareAxis>("date");
   const [hidden, setHidden] = useState<number[]>([]);
+  const [zoom, setZoom] = useState<ZoomWindow | null>(null);
+  const [pointed, setPointed] = useState<number | null>(null);
 
   const metric = chosen ?? metrics.data?.[0]?.key ?? null;
   const option = metrics.data?.find((m) => m.key === metric);
@@ -44,6 +47,7 @@ export function Compare() {
     const colorOf = new Map(pets.data?.map((p) => [p.id, p.chartColor]));
     return compareOption(
       result.plotted.map((p) => ({
+        id: p.petId,
         name: p.name,
         color: colorOf.get(p.petId) ?? "#a855f7",
         points: p.points.map((pt) => {
@@ -75,6 +79,20 @@ export function Compare() {
       .filter((d) => d.parts.length > 0) ?? [];
 
   const error = metrics.error ?? pets.error ?? series.error;
+  const xs = useMemo(() => result?.plotted.flatMap((p) => p.points.map((pt) => pt.x)) ?? [], [result]);
+  const hide = (petId: number) => {
+    setHidden((h) => [...h, petId]);
+    // The part in view may have been this pet's alone; then everything is shown. A stretch the reader
+    // chose between the readings left is still theirs to look at until a pet is hidden.
+    const left = result?.plotted.filter((p) => p.petId !== petId).flatMap((p) => p.points.map((pt) => pt.x)) ?? [];
+    if (zoom && !left.some((x) => x >= zoom[0] && x <= zoom[1])) setZoom(null);
+  };
+  const hasLimits = result?.plotted.some((p) => p.points.some((pt) => pt.comparator != null)) ?? false;
+  const latestOf = (petId: number) => {
+    const last = result?.plotted.find((p) => p.petId === petId)?.points.at(-1);
+    if (!last) return null;
+    return isWeight ? fromGrams(last.value, units.weight).toFixed(2) : last.valueText;
+  };
   const withData = pets.data?.filter((p) => option?.petIds.includes(p.id)) ?? [];
   const categories = [...new Set(metrics.data?.map((m) => m.category).filter(Boolean))] as AnalyteCategory[];
 
@@ -96,6 +114,7 @@ export function Compare() {
                 onChange={(e) => {
                   setChosen(e.target.value);
                   setHidden([]);
+                  setZoom(null);
                 }}
               >
                 {metrics.data.some((m) => m.key === "weight") && <option value="weight">Weight</option>}
@@ -121,7 +140,10 @@ export function Compare() {
                     type="button"
                     role="radio"
                     aria-checked={axis === a}
-                    onClick={() => setAxis(a)}
+                    onClick={() => {
+                      setAxis(a);
+                      setZoom(null);
+                    }}
                     className={cn(
                       "min-h-11 rounded-md text-sm font-medium text-muted-foreground md:min-h-9",
                       axis === a && "bg-elevated text-foreground shadow-sm",
@@ -132,46 +154,64 @@ export function Compare() {
                 ))}
               </div>
             </fieldset>
-            <fieldset className="space-y-1.5">
-              <legend className="mb-1.5 text-xs font-medium text-foreground-secondary">Pets</legend>
-              <div className="flex flex-wrap gap-1.5">
-                {withData.map((p) => {
-                  const on = !hidden.includes(p.id);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setHidden((h) => (on ? [...h, p.id] : h.filter((id) => id !== p.id)))}
-                      className={cn(
-                        "inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-border-strong px-3 text-xs text-muted-foreground transition hover:bg-white/5 md:min-h-7",
-                        on && "border-primary/60 bg-primary/10 text-foreground",
-                      )}
-                    >
-                      <span className="size-2 shrink-0 rounded-full" style={{ background: p.chartColor }} aria-hidden />
-                      <span className="truncate">{p.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
           </Card>
 
-          <Card className="space-y-2">
-            <h2 className="font-semibold">
-              {option?.label}{" "}
-              <span className="font-normal text-muted-foreground">
-                {option?.code && <span className="font-mono">{option.code}</span>}
-                {(isWeight ? units.weight : result?.unit) && ` (${isWeight ? units.weight : result?.unit})`}
-              </span>
-            </h2>
+          <Card className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">
+                {option?.label}{" "}
+                <span className="font-normal text-muted-foreground">
+                  {option?.code && option.code !== option.label && <span className="font-mono">{option.code}</span>}
+                  {(isWeight ? units.weight : result?.unit) && ` (${isWeight ? units.weight : result?.unit})`}
+                </span>
+              </h2>
+              {axis === "date" && <PeriodPicker xs={xs} zoom={zoom} onZoom={setZoom} />}
+            </div>
+            <ul aria-label="Legend" className="flex flex-wrap items-center gap-1.5 text-xs text-foreground-secondary">
+              {withData.map((p) => {
+                const on = !hidden.includes(p.id);
+                const latest = latestOf(p.id);
+                return (
+                  <li key={p.id} className="max-w-full">
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      title={on ? "Hide this pet" : "Show this pet"}
+                      onClick={() => (on ? hide(p.id) : setHidden((h) => h.filter((id) => id !== p.id)))}
+                      onPointerEnter={(e) => e.pointerType === "mouse" && setPointed(p.id)}
+                      onPointerLeave={() => setPointed(null)}
+                      className={cn(
+                        "inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-border-strong px-3 transition hover:bg-white/5 md:min-h-7",
+                        !on && "text-muted-foreground line-through opacity-60",
+                      )}
+                    >
+                      <KeyGlyph kind="line" color={p.chartColor} />
+                      <span className="truncate">{p.name}</span>
+                      {latest && <span className="font-semibold text-foreground">{latest}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+              {hasLimits && (
+                <LegendItem kind="limit" color="currentColor">
+                  Given as a limit, such as &lt;0.5
+                </LegendItem>
+              )}
+            </ul>
             {chart && result && result.plotted.length > 0 ? (
-              <EChart option={chart} label={`${option?.label ?? "Metric"} by pet`} className="h-72 w-full md:h-96" />
+              <EChart
+                option={chart}
+                label={`${option?.label ?? "Metric"} by pet`}
+                className="h-72 w-full md:h-[28rem]"
+                zoom={zoom}
+                onZoom={setZoom}
+                highlight={result.plotted.some((p) => p.petId === pointed) ? String(pointed) : null}
+              />
             ) : series.data && result ? (
               <p className="py-12 text-center text-muted-foreground">No pet has results to show here.</p>
             ) : (
               // Loading or failed: hold the chart's space rather than claim there's nothing.
-              <div className="h-72 md:h-96" aria-hidden />
+              <div className="h-72 md:h-[28rem]" aria-hidden />
             )}
             {result && result.leftOut.length > 0 && (
               <p className="text-xs text-muted-foreground">

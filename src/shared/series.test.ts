@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test";
 import { parseLabValue } from "./labs";
-import { ageInYears, compareSeries, dateToUtc, labSeries, rangeBand, type LabResultInput } from "./series";
+import {
+  ageInYears,
+  changeSince,
+  chartPeriods,
+  compareSeries,
+  dateToUtc,
+  formatChange,
+  labSeries,
+  rangeBand,
+  utcToDate,
+  type LabResultInput,
+} from "./series";
 
 const result = (
   date: string,
@@ -14,6 +25,30 @@ const result = (
 test("calendar dates become midnight UTC, whatever the local time zone", () => {
   expect(dateToUtc("2026-11-06")).toBe(Date.UTC(2026, 10, 6));
   expect(new Date(dateToUtc("2026-01-01")).toISOString()).toBe("2026-01-01T00:00:00.000Z");
+  expect(utcToDate(dateToUtc("2026-11-06"))).toBe("2026-11-06");
+});
+
+test("periods shorter than the history are offered, counted back from the latest reading", () => {
+  const last = dateToUtc("2024-06-01");
+  const periods = chartPeriods([dateToUtc("2023-03-01"), last, dateToUtc("2024-01-01")]);
+  expect(periods.map((p) => p.label)).toEqual(["3M", "6M", "1Y"]);
+  for (const { window } of periods) expect(window[1]).toBeGreaterThan(last);
+  expect(utcToDate(periods[2]!.window[0])).toBe("2023-05-22"); // a year and a little room
+  expect(chartPeriods([last])).toEqual([]);
+  expect(chartPeriods([])).toEqual([]);
+});
+
+test("a change is from the point before, and never from or to a limit", () => {
+  const points = [
+    { date: "2026-01-01", value: 4.6 },
+    { date: "2026-02-01", value: 7.9 },
+    { date: "2026-03-01", value: 0.5, comparator: "<" as const },
+    { date: "2026-04-01", value: 2 },
+  ];
+  expect(points.map((_, i) => changeSince(points, i))).toEqual([null, { change: 3.3, date: "2026-01-01" }, null, null]);
+  expect([3.3, -0.2, 0].map((c) => formatChange(c))).toEqual(["+3.3", "−0.2", "0"]);
+  // A change too small to show has no sign.
+  expect(formatChange(-0.001, (v) => v.toFixed(2))).toBe("0.00");
 });
 
 test("ages are years with fractions from the birth date", () => {

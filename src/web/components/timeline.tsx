@@ -9,6 +9,7 @@ import type {
   PetRecords,
 } from "../../server/routes/records";
 import { formatDate, localToday } from "../../shared/dates";
+import { describeDose } from "../../shared/dosing";
 import { CONDITION_KIND_LABEL } from "../../shared/health";
 import { ENTRY_KIND_LABEL, formatVital, VITAL_LABEL, VITALS, type Units } from "../../shared/records";
 import { FileChip, FileChips, fileRef } from "./attachments";
@@ -203,7 +204,7 @@ function itemRow(
           title={
             <>
               <span className="font-medium">{m.drug}</span>
-              {m.dose && <span className="text-foreground-secondary">{m.dose}</span>}
+              {describeDose(m) && <span className="text-foreground-secondary">{describeDose(m)}</span>}
             </>
           }
           detail={medicationDates(m, localToday(), deceasedOn)}
