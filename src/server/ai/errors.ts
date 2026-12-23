@@ -11,7 +11,7 @@ const SDK = { anthropic: Anthropic, openai: OpenAI };
 function apiMessage(body: unknown): string {
   const outer = body as { message?: unknown; error?: { message?: unknown } } | undefined;
   const message = outer?.error?.message ?? outer?.message;
-  return typeof message === "string" && message ? message.replace(/\.?$/, ".") : "no reason given.";
+  return typeof message === "string" && message ? message.trim().replace(/\.?$/, ".") : "no reason given.";
 }
 
 /**

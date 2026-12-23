@@ -169,9 +169,10 @@ test("API errors become messages that name OpenAI, and a failed request is not r
     400,
     "OpenAI couldn't process this request: Unsupported value: 'none'. Check the model and effort in Settings.",
   ]);
-  expect(await outcome(() => apiFailure(400, "The file is password protected."))).toEqual([
+  // The API ends some messages with a line break.
+  expect(await outcome(() => apiFailure(400, "Could not parse image: Not enough bytes\n"))).toEqual([
     400,
-    "OpenAI couldn't process this request: The file is password protected.",
+    "OpenAI couldn't process this request: Could not parse image: Not enough bytes.",
   ]);
   expect(await outcome(() => apiFailure(413, "too big"))).toEqual([
     413,
@@ -216,34 +217,38 @@ test("the deadline and a browser that went away both end the reading", async () 
   expect(attempts).toBe(1);
 });
 
-test("only models that can chat are listed, newest first", async () => {
+test("only models that can chat at a chosen effort are listed, newest first", async () => {
+  // From the real list, except the fine-tuned ones.
   const ids = [
-    "gpt-4.1-mini",
+    "gpt-5.5-pro",
+    "gpt-5.3-codex",
+    "gpt-6.3-astra-healthcare",
+    "chat-latest",
+    "ft:o4-mini:household::abc",
     "gpt-6.3-astra",
-    "o3",
+  ];
+  const others = [
+    "gpt-4.1-mini",
+    "gpt-4o-2024-11-20",
     "ft:gpt-4.1:household::abc",
-    "text-embedding-3-large",
-    "gpt-realtime-2",
-    "gpt-image-2",
+    "gpt-5-search-api",
+    "gpt-live-1.2",
+    "gpt-realtime-2.1",
+    "gpt-audio-1.5",
+    "gpt-image-2.5-flare",
+    "gpt-transcribe",
     "gpt-4o-mini-tts",
-    "gpt-4o-transcribe",
-    "gpt-4o-search-preview",
-    "gpt-3.5-turbo-instruct",
-    "omni-moderation-latest",
+    "tts-1-hd",
     "whisper-1",
-    "sora-2",
+    "text-embedding-3-large",
+    "omni-moderation-latest",
   ];
   const { sdk, requests } = client(() =>
     Response.json({
       object: "list",
-      data: ids.map((id, i) => ({ id, object: "model", owned_by: "openai", created: id === "gpt-6.3-astra" ? 99 : i })),
+      data: [...ids, ...others].map((id, i) => ({ id, object: "model", owned_by: "openai", created: i })),
     }),
   );
-  expect(await openaiAi(sdk, CHOICE).listModels()).toEqual([
-    "gpt-6.3-astra",
-    "ft:gpt-4.1:household::abc",
-    "o3",
-    "gpt-4.1-mini",
-  ]);
+  expect(await openaiAi(sdk, CHOICE).listModels()).toEqual(ids.toReversed());
   expect(new URL(requests[0]!.url).pathname).toBe("/v1/models");
 });
