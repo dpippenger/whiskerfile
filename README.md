@@ -120,3 +120,9 @@ To release, push a version tag from `main` (`git tag v1.2.3 && git push origin v
 Lint is `bun lint` with the rules in `.oxlintrc.json`.
 
 `bun install` sets up the git hooks (husky): pre-commit formats and lints the staged files, commit-msg checks the message is a [Conventional Commit](https://www.conventionalcommits.org/) (commitlint), and pre-push runs `make check`. CI checks the pull request's title and commits the same way. Dependabot (`.github/dependabot.yml`) proposes updates weekly for the packages, the actions and the Docker images.
+
+## License
+
+Whiskerfile is released under the [MIT License](LICENSE).
+
+The published image also carries software that is not Whiskerfile's and keeps its own license: the [Bun](https://bun.com/docs/project/license) runtime (MIT, with JavaScriptCore under the LGPL linked into it), Chromium, the Debian base system, and the packages under `node_modules`, each with its license file.

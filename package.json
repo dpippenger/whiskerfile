@@ -2,6 +2,7 @@
   "name": "whiskerfile",
   "type": "module",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "AUTH_MODE=dev bun --hot src/server/index.ts",
     "start": "NODE_ENV=production bun src/server/index.ts",

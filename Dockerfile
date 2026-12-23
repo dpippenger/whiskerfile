@@ -10,7 +10,7 @@ RUN apt-get update \
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
-COPY bunfig.toml tsconfig.json ./
+COPY bunfig.toml tsconfig.json LICENSE ./
 COPY drizzle ./drizzle
 COPY src ./src
 
