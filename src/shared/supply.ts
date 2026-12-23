@@ -12,7 +12,7 @@ export type Supplied = {
   startDate: string;
   endDate: string | null;
   dosesPerDay: number | null;
-  /** Units used each dose (tablets, ml), a fraction such as 0.5 allowed. */
+  /** The usual dose in its unit (pills, ml), a fraction such as 0.5 allowed. */
   amountPerDose: number | null;
   /** How many days before it runs out the supply counts as low; null for no warning. */
   supplyWarnDays: number | null;

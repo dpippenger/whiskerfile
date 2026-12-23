@@ -1,8 +1,18 @@
-import { CalendarDays, ChartLine, PanelLeftClose, PanelLeftOpen, PawPrint, Settings, Stethoscope } from "lucide-react";
+import {
+  CalendarDays,
+  ChartLine,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PawPrint,
+  Pill,
+  Settings,
+  Stethoscope,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useMe } from "../lib/queries";
 import { cn } from "../lib/utils";
+import { DosePanel } from "./dose-panel";
 import { Logo } from "./logo";
 
 const NAV = [
@@ -26,6 +36,7 @@ function readRail() {
 /** Sidebar on desktop, top bar plus bottom tabs on phones. */
 export function AppShell({ children }: { children: ReactNode }) {
   const [rail, setRail] = useState(readRail);
+  const [logging, setLogging] = useState(false);
   const me = useMe();
   const [location] = useLocation();
 
@@ -52,7 +63,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Logo className="size-6 shrink-0" />
           {!rail && <span className="text-base font-bold tracking-tight">Whiskerfile</span>}
         </div>
-        <nav className="mt-4 flex flex-1 flex-col gap-1">
+        <button
+          type="button"
+          onClick={() => setLogging(true)}
+          aria-label="Log a dose"
+          title={rail ? "Log a dose" : undefined}
+          className="mt-4 flex min-h-11 items-center gap-3 rounded-lg border border-border-strong bg-elevated px-3 font-medium transition duration-200 hover:bg-card-hover"
+        >
+          <Pill className="size-4 shrink-0" aria-hidden />
+          {!rail && "Log a dose"}
+        </button>
+        <nav className="mt-3 flex flex-1 flex-col gap-1">
           {NAV.map(({ href, label, icon: Icon, section }) => (
             <Link
               key={href}
@@ -82,9 +103,17 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 items-center gap-2 border-b border-border px-4 md:hidden">
+        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-background px-4 md:hidden">
           <Logo className="size-6" />
           <span className="text-base font-bold tracking-tight">Whiskerfile</span>
+          <button
+            type="button"
+            onClick={() => setLogging(true)}
+            className="ml-auto inline-flex min-h-11 items-center gap-2 rounded-lg border border-border-strong bg-elevated px-3 text-sm font-medium"
+          >
+            <Pill className="size-4" aria-hidden />
+            Log a dose
+          </button>
         </header>
         <main className="@container/main min-w-0 flex-1 p-4 pb-24 md:p-6 md:pb-6 lg:p-8">{children}</main>
       </div>
@@ -105,6 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
         ))}
       </nav>
+      <DosePanel open={logging} onClose={() => setLogging(false)} />
     </div>
   );
 }

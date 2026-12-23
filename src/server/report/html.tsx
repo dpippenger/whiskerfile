@@ -4,6 +4,7 @@ import { formatDate } from "../../shared/dates";
 import { CONDITION_KIND_LABEL } from "../../shared/health";
 import { formatRange, LAB_SOURCE_LABEL } from "../../shared/labs";
 import { reproductiveLabel, SEX_LABEL, SPECIES_LABEL } from "../../shared/pets";
+import { describeDose } from "../../shared/dosing";
 import { escapeHtml } from "../../shared/trend-options";
 import type { ReportModel } from "./model";
 
@@ -162,7 +163,8 @@ function Report({ m, assets }: { m: ReportModel; assets: ReportAssets }) {
       {m.trends.length > 0 && (
         <Section title="Lab trends">
           <p className="muted" style={{ marginBottom: "6pt" }}>
-            Each test with two or more results. The shaded band is the reference range printed on each report.
+            Each test with two or more results. Dashed lines are the limits printed on each report, shaded between the
+            two; ▲ is a result above its range and ▼ one below.
           </p>
           <div className="trends">
             {m.trends.map((t, i) => (
@@ -279,7 +281,7 @@ function Report({ m, assets }: { m: ReportModel; assets: ReportAssets }) {
                   {med.state === "upcoming" && <span className="muted"> · not started</span>}
                   <Note text={med.notes} />
                 </td>
-                <td>{[med.dose, med.frequency].filter(Boolean).join(", ")}</td>
+                <td>{[describeDose(med), med.frequency].filter(Boolean).join(", ")}</td>
                 <td>
                   {formatDate(med.startDate)}
                   {med.endDate ? ` to ${formatDate(med.endDate)}` : " onwards"}

@@ -19,6 +19,45 @@ export function ConflictList({ conflicts }: { conflicts: DoseConflict[] }) {
 }
 
 /**
+ * Sends a dose to a pet's log and refreshes what it changes. When the server
+ * answers that the dose breaks an interaction rule, nothing is logged and the
+ * rules are in `conflicts`, until `clear` or a dose that is logged.
+ */
+export function useLogDose(petId: number) {
+  const queryClient = useQueryClient();
+  const [conflicts, setConflicts] = useState<DoseConflict[]>([]);
+  const log = useMutation({
+    mutationFn: ({
+      medicationId,
+      ...body
+    }: {
+      medicationId: number;
+      date: string;
+      time: string;
+      /** How much; the label's dose when left out. */
+      dose?: string | null;
+      override: boolean;
+    }) => api(`/medications/${medicationId}/doses`, { method: "POST", body: { ...body, notes: null } }),
+    // Without a connection it fails at once and says so, rather than being sent unseen hours later.
+    networkMode: "always",
+    onError: (err) => setConflicts(err instanceof ApiError ? err.conflicts : []),
+    onSuccess: () => {
+      setConflicts([]);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pets", petId] }),
+        queryClient.invalidateQueries({ queryKey: ["pets"], exact: true }),
+        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+      ]);
+    },
+  });
+  const clear = () => {
+    setConflicts([]);
+    log.reset();
+  };
+  return { log, conflicts, clear };
+}
+
+/**
  * Logs a dose of a medication as given now (the browser's date and time) in
  * one tap. When the server answers that the dose breaks an interaction rule,
  * nothing is logged: the warning is shown, and a second, deliberate tap logs
@@ -36,25 +75,9 @@ export function MarkGiven({
   drug: string;
   className?: string;
 }) {
-  const queryClient = useQueryClient();
-  const [conflicts, setConflicts] = useState<DoseConflict[]>([]);
-  const log = useMutation({
-    mutationFn: (body: { date: string; time: string; override: boolean }) =>
-      api(`/medications/${medicationId}/doses`, { method: "POST", body: { ...body, notes: null } }),
-    // Without a connection it fails at once and says so, rather than being sent unseen hours later.
-    networkMode: "always",
-    onError: (err) => setConflicts(err instanceof ApiError ? err.conflicts : []),
-    onSuccess: () => {
-      setConflicts([]);
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["pets", petId] }),
-        queryClient.invalidateQueries({ queryKey: ["pets"], exact: true }),
-        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
-      ]);
-    },
-  });
+  const { log, conflicts, clear } = useLogDose(petId);
   // The time is that of the tap, however long the request takes.
-  const give = (override: boolean) => log.mutate({ date: localToday(), time: localTime(), override });
+  const give = (override: boolean) => log.mutate({ medicationId, date: localToday(), time: localTime(), override });
   if (conflicts.length > 0) {
     return (
       <div role="alert" className={cn("w-full space-y-2 rounded-lg border border-warning/40 p-3", className)}>
@@ -68,11 +91,8 @@ export function MarkGiven({
           <Button
             aria-label={`Don't give ${drug}`}
             disabled={log.isPending}
-            onClick={() => {
-              // The refusal goes with the warning, so the button comes back with no error beside it.
-              setConflicts([]);
-              log.reset();
-            }}
+            // The refusal goes with the warning, so the button comes back with no error beside it.
+            onClick={clear}
           >
             Cancel
           </Button>

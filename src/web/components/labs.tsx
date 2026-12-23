@@ -1,8 +1,10 @@
-import { ArrowLeft, FlaskConical, Pencil, Plus } from "lucide-react";
+import { ArrowLeft, ChevronRight, FlaskConical, Pencil, Plus } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
 import { Link } from "wouter";
 import type { LabReportWithResults, LabResultRow } from "../../server/routes/labs";
 import type { EntryWithVitals } from "../../server/routes/records";
 import { formatDate } from "../../shared/dates";
+import { dateToUtc, formatChange, type LabSeries, type ZoomWindow } from "../../shared/series";
 import {
   ANALYTE_CATEGORIES,
   CATEGORY_LABEL,
@@ -16,6 +18,8 @@ import {
 } from "../../shared/labs";
 import { cn } from "../lib/utils";
 import { FileChips, fileRef } from "./attachments";
+import { PeriodPicker } from "./charts/chart-parts";
+import { labMetrics, LabPlot } from "./charts/lab-plot";
 import { Badge } from "./ui/badge";
 import { Card } from "./ui/card";
 import { VetLink } from "./vets";
@@ -69,7 +73,24 @@ export function RangeBar({ result }: { result: LabResultRow }) {
   );
 }
 
-const formatChange = (change: number) => `${change > 0 ? "+" : change < 0 ? "−" : ""}${Math.abs(change)}`;
+/** A test's results across every report, opened from its row. */
+function HistoryRow({ petId, name, series, color }: { petId: number; name: string; series: LabSeries; color: string }) {
+  const [zoom, setZoom] = useState<ZoomWindow | null>(null);
+  return (
+    <div className="space-y-2">
+      <PeriodPicker xs={series.points.map((p) => dateToUtc(p.date))} zoom={zoom} onZoom={setZoom} />
+      <LabPlot
+        petId={petId}
+        name={name}
+        series={series}
+        color={color}
+        zoom={zoom}
+        onZoom={setZoom}
+        className="h-56 w-full md:h-64"
+      />
+    </div>
+  );
+}
 
 function PreviousCell({ previous, unit }: { previous: Previous<LabResultRow> | undefined; unit: string | null }) {
   if (!previous) return <span className="text-muted-foreground">—</span>;
@@ -81,7 +102,8 @@ function PreviousCell({ previous, unit }: { previous: Previous<LabResultRow> | u
         {previous.result.valueText}
         {(previous.result.unit || unitDiffers) && (
           <span
-            className={cn("ml-1 font-sans text-xs text-muted-foreground", unitDiffers && "text-info")}
+            // Above the row's button, so its hint still shows.
+            className={cn("relative ml-1 font-sans text-xs text-muted-foreground", unitDiffers && "text-info")}
             title={unitDiffers ? "Different unit from this result" : undefined}
           >
             {previous.result.unit ?? "no unit"}
@@ -96,20 +118,31 @@ function PreviousCell({ previous, unit }: { previous: Previous<LabResultRow> | u
   );
 }
 
-/** Every result on one report, grouped by category, against its printed range and the previous result. */
+/**
+ * Every result on one report, grouped by category, against its printed range
+ * and the previous result. A test with results on other reports opens into a
+ * chart of them all.
+ */
 export function LabReportView({
   petId,
   report,
   reports,
   visit,
+  color,
 }: {
   petId: number;
   report: LabReportWithResults;
   reports: LabReportWithResults[];
+  /** The pet's chart colour. */
+  color: string;
   visit?: EntryWithVitals;
 }) {
   const previous = previousResults(reports, report);
   const { high, low } = flagCounts(report);
+  const histories = useMemo(() => new Map(labMetrics(reports).map((m) => [m.analyteId, m.series])), [reports]);
+  // By test, so opening another report from a chart keeps the same charts open.
+  const [open, setOpen] = useState<number[]>([]);
+  const toggle = (id: number) => setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
@@ -199,33 +232,77 @@ export function LabReportView({
                 {rows.map((r) => {
                   const flag = flagResult(r);
                   const range = formatRange(r.refLow, r.refHigh);
+                  const history = histories.get(r.analyteId);
+                  // One point is not a history.
+                  const charted = history && history.points.length > 1 ? history : null;
+                  const expanded = charted != null && open.includes(r.analyteId);
+                  const test = (
+                    <span>
+                      <span className="block">{r.name}</span>
+                      <span className="block font-mono text-xs text-muted-foreground">{r.code}</span>
+                    </span>
+                  );
                   return (
-                    <tr key={r.id} className={cn(flag && flag !== "normal" && "bg-white/[0.02]")}>
-                      <td className="px-4 py-2.5 md:px-5">
-                        <span className="block">{r.name}</span>
-                        <span className="block font-mono text-xs text-muted-foreground">{r.code}</span>
-                      </td>
-                      <td className="px-2 py-2.5 text-right">
-                        <span className="inline-flex items-center gap-2">
-                          <FlagBadge flag={flag} />
-                          <span className="font-mono font-semibold tabular-nums">{r.valueText}</span>
-                        </span>
-                        {/* Phones: unit and range under the value. */}
-                        <span className="block text-xs text-muted-foreground md:hidden">
-                          {[r.unit, range && `ref ${range}`].filter(Boolean).join(" · ")}
-                        </span>
-                      </td>
-                      <td className="hidden px-2 py-2.5 text-muted-foreground md:table-cell">{r.unit}</td>
-                      <td className="hidden px-2 py-2.5 text-right font-mono text-muted-foreground tabular-nums md:table-cell">
-                        {range ?? "—"}
-                      </td>
-                      <td className="px-2 py-2.5 max-sm:hidden">
-                        <RangeBar result={r} />
-                      </td>
-                      <td className="hidden px-4 py-2.5 lg:table-cell">
-                        <PreviousCell previous={previous.get(r.analyteId)} unit={r.unit} />
-                      </td>
-                    </tr>
+                    <Fragment key={r.id}>
+                      <tr
+                        className={cn(
+                          "relative",
+                          flag && flag !== "normal" && "bg-white/[0.02]",
+                          charted && "hover:bg-white/5",
+                        )}
+                      >
+                        <td className="px-4 py-2.5 md:px-5">
+                          {charted ? (
+                            // Its ::after covers the row, so the whole line can be pressed.
+                            <button
+                              type="button"
+                              aria-expanded={expanded}
+                              title="Results over time"
+                              onClick={() => toggle(r.analyteId)}
+                              className="flex items-center gap-2 text-left after:absolute after:inset-0"
+                            >
+                              <ChevronRight
+                                className={cn(
+                                  "size-4 shrink-0 text-muted-foreground transition",
+                                  expanded && "rotate-90",
+                                )}
+                                aria-hidden
+                              />
+                              {test}
+                            </button>
+                          ) : (
+                            <div className="pl-6">{test}</div>
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-right">
+                          <span className="inline-flex items-center gap-2">
+                            <FlagBadge flag={flag} />
+                            <span className="font-mono font-semibold tabular-nums">{r.valueText}</span>
+                          </span>
+                          {/* Phones: unit and range under the value. */}
+                          <span className="block text-xs text-muted-foreground md:hidden">
+                            {[r.unit, range && `ref ${range}`].filter(Boolean).join(" · ")}
+                          </span>
+                        </td>
+                        <td className="hidden px-2 py-2.5 text-muted-foreground md:table-cell">{r.unit}</td>
+                        <td className="hidden px-2 py-2.5 text-right font-mono text-muted-foreground tabular-nums md:table-cell">
+                          {range ?? "—"}
+                        </td>
+                        <td className="px-2 py-2.5 max-sm:hidden">
+                          <RangeBar result={r} />
+                        </td>
+                        <td className="hidden px-4 py-2.5 lg:table-cell">
+                          <PreviousCell previous={previous.get(r.analyteId)} unit={r.unit} />
+                        </td>
+                      </tr>
+                      {expanded && (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-3 md:px-5">
+                            <HistoryRow petId={petId} name={r.name} series={charted} color={color} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>

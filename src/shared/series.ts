@@ -11,6 +11,58 @@ export function dateToUtc(date: string): number {
   return Date.UTC(y, m - 1, d);
 }
 
+/** The "YYYY-MM-DD" date of a chart position made by `dateToUtc`. */
+export const utcToDate = (x: number): string => new Date(x).toISOString().slice(0, 10);
+
+const DAY = 86_400_000;
+
+/** A stretch of a chart's x axis, as [from, to]. */
+export type ZoomWindow = [from: number, to: number];
+
+const PERIODS = [
+  { label: "3M", name: "Last 3 months", days: 91 },
+  { label: "6M", name: "Last 6 months", days: 182 },
+  { label: "1Y", name: "Last year", days: 365 },
+  { label: "2Y", name: "Last 2 years", days: 730 },
+  { label: "5Y", name: "Last 5 years", days: 1826 },
+];
+
+/**
+ * The periods worth offering for readings at `xs`: those shorter than the whole
+ * history. Each counts back from the latest reading rather than from today, so
+ * a pet with no recent readings still has something in every period.
+ */
+export function chartPeriods(xs: number[]): { label: string; name: string; window: ZoomWindow }[] {
+  if (xs.length === 0) return [];
+  const last = Math.max(...xs);
+  const span = last - Math.min(...xs);
+  return PERIODS.filter((p) => p.days * DAY < span).map(({ label, name, days }) => {
+    const pad = days * DAY * 0.03;
+    return { label, name, window: [last - days * DAY - pad, last + pad] };
+  });
+}
+
+/**
+ * The change at a point since the one before it, and that one's date. Null for
+ * the first point, and when either is a limit such as "<0.5", which has no
+ * exact number to subtract.
+ */
+export function changeSince(
+  points: { date: string; value: number; comparator?: Comparator | null }[],
+  index: number,
+): { change: number; date: string } | null {
+  const [before, point] = [points[index - 1], points[index]];
+  if (!before || !point || before.comparator || point.comparator) return null;
+  // Rounded so that 7.9 - 4.6 reads as 3.3.
+  return { change: Math.round((point.value - before.value) * 1e6) / 1e6, date: before.date };
+}
+
+/** A signed change, such as "+0.12" or "−3"; no sign when it shows as zero. */
+export function formatChange(change: number, format: (value: number) => string = String): string {
+  const text = format(Math.abs(change));
+  return Number(text) === 0 ? text : `${change > 0 ? "+" : "−"}${text}`;
+}
+
 /** Age on `date` in years (with fractions), counted from the birth date; null if born later or invalid. */
 export function ageInYears(dob: string, date: string): number | null {
   const age = elapsed(dob, date);
@@ -86,7 +138,8 @@ export function labSeries(results: LabResultInput[]): LabSeries {
 
 /**
  * The reference range under a series, as [lower, height] pairs per point for
- * a stacked band. A point without a two-sided range breaks the band; the
+ * a stacked band, with the printed limits themselves. A point without a
+ * two-sided range breaks the band, though its one limit is still drawn; the
  * chart option stretches the band past the first and last result so each
  * sits over its own range.
  */
@@ -98,6 +151,8 @@ export function rangeBand(points: Pick<LabPoint, "date" | "refLow" | "refHigh">[
       x,
       low: both ? p.refLow! : null,
       height: both ? p.refHigh! - p.refLow! : null,
+      refLow: p.refLow,
+      refHigh: p.refHigh,
     };
   });
 }

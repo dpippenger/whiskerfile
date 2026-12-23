@@ -100,7 +100,7 @@ Integration points owned by other specs: pet profiles (pet fields, photo and its
 1. THE Report_Model SHALL build one Trend per test from the in-period lab reports with `labSeries`, which draws only the unit of the most recent numeric result. (`src/server/report/model.test.ts`)
 2. THE Report_Model SHALL keep only Trends with two or more drawn points, so a test with two results in different units gets no Trend. (`src/server/report/model.test.ts`)
 3. THE Report_Model SHALL order Trends by the test catalog's `sortOrder`, not by the order results are met. (`src/server/report/model.test.ts`)
-4. WHEN at least one Trend exists, THE Report_Page SHALL show a "Lab trends" section in two columns, each chart titled with the test name, its code when it differs, and the unit, and SHALL say how many results in another unit were not drawn; with no Trend the section SHALL be left out. (manual)
+4. WHEN at least one Trend exists, THE Report_Page SHALL show a "Lab trends" section in two columns, each chart titled with the test name, its code when it differs, and the unit, and SHALL say how many results in another unit were not drawn; with no Trend the section SHALL be left out. A line above the charts SHALL explain the dashed limits, the shading and the ▲ and ▼ marks. (manual)
 
 ### Requirement 8: Report contents
 
@@ -112,7 +112,7 @@ Integration points owned by other specs: pet profiles (pet fields, photo and its
 2. THE Report_Page SHALL show the sections Weight, Lab trends (Requirement 7.4), Lab results, Vaccinations, Medications and Conditions in that order, and a footer "Prepared <Reader_Date> from Whiskerfile." with a note on reference ranges. (manual)
 3. THE Lab results section SHALL list lab reports newest first, each headed by date, lab name (or source label) and accession, with a table of test, result, unit, range and a High or Low flag, and the report's notes; with none it SHALL read "No lab reports.". (`src/server/report/model.test.ts` checks order and flags; the layout is manual)
 4. THE Vaccinations table SHALL show vaccine, given, next due, vet (the linked vet's name and clinic, `src/server/routes/reports.test.ts`) and lot; next due SHALL be the date for a Latest_Dose, "Superseded" for an earlier dose with a due date, and SHALL add "Overdue" or "Due soon". (manual)
-5. THE Medications table SHALL show drug (marked "current" or "not started"), dose and frequency, dates ("<start> to <end>" or "<start> onwards") and reason; the Conditions table SHALL show title, type, dates ("<date> to <resolved>" or "ongoing") and notes. Empty tables SHALL read "None recorded.". (manual)
+5. THE Medications table SHALL show drug (marked "current" or "not started"), usual dose with its strength (health-records spec, Requirement 20) and frequency, dates ("<start> to <end>" or "<start> onwards") and reason; the Conditions table SHALL show title, type, dates ("<date> to <resolved>" or "ongoing") and notes. Empty tables SHALL read "None recorded.". (manual)
 6. THE Report_Page SHALL print each vaccination's and medication's notes under its name, and each condition's notes in its own column. (`src/server/routes/reports.test.ts`)
 7. THE Report_Page SHALL give each kind of table fixed column widths (`table-layout: fixed` with a `colgroup`), repeat table headers on each printed page (`thead` as `table-header-group`), avoid breaking rows, charts and lab reports across pages, and use page margins of 14 mm, 14 mm and 16 mm. (manual)
 

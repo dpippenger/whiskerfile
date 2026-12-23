@@ -1,0 +1,1 @@
+ALTER TABLE `medications` ADD `dose_unit` text;

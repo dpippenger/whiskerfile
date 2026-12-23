@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Lab results are the core of a pet's medical history in Whiskerfile. They arrive as IDEXX reference-lab PDFs or as receipt-style printouts from in-clinic analyzers, and every vet prints them a little differently. This feature lets the household type a report in by hand, test by test, exactly as it is printed, and then read it back with flags, range bars and the change since the previous result.
+Lab results are the core of a pet's medical history in Whiskerfile. They arrive as IDEXX reference-lab PDFs or as receipt-style printouts from in-clinic analyzers, and every vet prints them a little differently. This feature lets the household type a report in by hand, test by test, exactly as it is printed, and then read it back with flags, range bars, the change since the previous result and, one press away, a chart of every earlier one.
 
 The project has one hard rule: the app never invents medical facts. There are no built-in reference ranges, schedules or doses. Each result stores the range printed beside it on its own document, and a high or low flag is worked out from that range every time it is shown, never stored. When a printed value cannot be read without guessing (such as `1,035` or `1 035`, either of which could be 1035 or 1.035), the app keeps the text and reads no number from it.
 
@@ -178,6 +178,7 @@ This spec covers the test catalog, lab reports and their results, the reading ru
 4. WHILE the width is below `md`, THE Report_View SHALL show unit and range under the value; the Range_Bar SHALL hide below `sm` and the Previous column below `lg`. (manual)
 5. WHEN a report is saved, THE Lab_Form SHALL wait for the pet's data to refetch, then open the report's view; WHEN deleted after "Confirm delete", it SHALL return to the list. (manual)
 6. IF the report in an edit or view URL does not exist, THEN THE System SHALL show "This lab report doesn't exist." (manual)
+7. WHEN a test has two or more results that can be charted, THE Report_View SHALL let its row be pressed to open and close a chart of all of them below it, with the legend, ranges and Period buttons of the Trends tab (`docs/specs/trends-and-compare/spec.md`), reported with `aria-expanded`; other rows SHALL not open. Opening another report by clicking a result in the chart SHALL keep the same tests open. (`src/web/components/labs.test.tsx` checks which rows open)
 
 ### Requirement 13: Access
 
@@ -197,6 +198,7 @@ graph TD
     form["Lab form: lab-form.tsx"] --> rows["lab-rows.ts"]
     form --> apiLabs["/api/pets/:id/labs, /api/labs/:id"]
     tab["Labs tab and view: labs.tsx"] --> apiLabs
+    tab --> plot["Row chart: charts/lab-plot.tsx<br/>(trends-and-compare spec)"]
     rows --> shared["shared/labs.ts"]
     form --> shared
     tab --> shared
