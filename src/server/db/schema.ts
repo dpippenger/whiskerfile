@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
+import { DOSE_UNITS } from "../../shared/dosing";
 import { CONDITION_KINDS, REPEAT_UNITS, SUPPLY_KINDS } from "../../shared/health";
 import { ANALYTE_CATEGORIES, COMPARATORS, LAB_SOURCES } from "../../shared/labs";
 import { CHART_COLORS, REPRODUCTIVE, SEXES, SPECIES } from "../../shared/pets";
@@ -292,7 +293,12 @@ export const medications = sqliteTable(
       .notNull()
       .references(() => pets.id, { onDelete: "cascade" }),
     drug: text().notNull(),
+    // The strength or dose as the label words it, such as "2.5 mg".
     dose: text(),
+    // What a dose is measured in; null for a medication added before units were kept.
+    doseUnit: text({ enum: DOSE_UNITS }),
+    // The usual dose in that unit (0.5 for half a pill), which the supply estimate counts by.
+    amountPerDose: real(),
     frequency: text(),
     startDate: text().notNull(),
     endDate: text(),
@@ -302,9 +308,8 @@ export const medications = sqliteTable(
     repeatUnit: text({ enum: REPEAT_UNITS }),
     // Doses a day as entered from the vet's instructions or the label; null when a day's doses are not counted.
     dosesPerDay: integer(),
-    // Supply, all as the household entered it: units used each dose (0.5 for half a tablet),
-    // refills left on the prescription, and how many days before running out to warn.
-    amountPerDose: real(),
+    // Supply, as the household entered it: refills left on the prescription, and how many days before
+    // running out to warn.
     refillsRemaining: integer(),
     supplyWarnDays: integer(),
     createdBy: integer()

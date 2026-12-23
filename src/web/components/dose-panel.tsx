@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "wouter";
 import type { PetHealth } from "../../server/routes/health";
 import { formatTime, localTime, localToday } from "../../shared/dates";
+import { DOSE_AMOUNT_LABEL, doseAmounts, doseText, usualDose } from "../../shared/dosing";
 import { isCurrentMedication } from "../../shared/health";
 import { doseWhen } from "../../shared/interactions";
 import { useHealth, usePets } from "../lib/queries";
@@ -31,10 +32,19 @@ function minutesAgo(minutes: number) {
   return { date: localToday(then), time: localTime(then) };
 }
 
-/** The amounts to offer for a medication: the label's, then any given before. Nothing the household didn't enter. */
+/** The unit a medication's doses are counted in, or null when they are only described. */
+const unitOf = (course: Course) => (course.doseUnit && course.doseUnit !== "other" ? course.doseUnit : null);
+
+/**
+ * The amounts to offer for a medication: the steps of its unit, then others
+ * given before. One with no unit has the label's words in place of the steps.
+ */
 function knownDoses(course: Course): string[] {
-  const all = [course.dose, ...course.doses.map((d) => d.dose)].filter((d) => d != null);
-  return [...new Set(all)].slice(0, 6);
+  const unit = unitOf(course);
+  const steps = unit ? doseAmounts(unit, course.amountPerDose).map((n) => doseText(n, unit)) : [course.dose];
+  // A measured medication's strength, logged as its dose before it had a unit, is not an amount to give.
+  const before = [...new Set(course.doses.map((d) => d.dose))].filter((d) => !unit || d !== course.dose).slice(0, 5);
+  return [...new Set([...steps, ...before])].filter((d) => d != null);
 }
 
 const EMPTY = { dose: "", when: "now", date: "", time: "", amount: "" };
@@ -68,8 +78,11 @@ function DoseFields({ petId, name, onDone }: { petId: number; name: string; onDo
   const drugId = picked ?? (current.length === 1 ? String(current[0]!.id) : "");
   const course = courses.find((c) => String(c.id) === drugId);
   const known = course ? knownDoses(course) : [];
-  // Until one is picked: the first known amount, or typing one.
-  const dose = form.dose || (known.length > 0 ? "0" : "other");
+  const unit = course ? unitOf(course) : null;
+  const usual = course ? usualDose(course) : null;
+  // Until one is picked: the usual dose. A unit's steps are no reason to assume its smallest, so without a usual
+  // dose one has to be chosen; a medication with no unit starts on what was given last, or on typing it.
+  const dose = form.dose || (usual ? `=${usual}` : unit ? "" : known.length > 0 ? `=${known[0]}` : "other");
 
   // A day back rather than since midnight, so late in the evening's dose still shows just after it.
   const dayAgo = minutesAgo(24 * 60);
@@ -90,6 +103,9 @@ function DoseFields({ petId, name, onDone }: { petId: number; name: string; onDo
   const give = (formElement: HTMLFormElement | null, override: boolean) => {
     const found: Record<string, string> = {};
     if (!course) found.drug = "Choose a medication";
+    else if (!dose) found.dose = "Choose the dose";
+    const typed = Number(form.amount);
+    if (unit && dose === "other" && !(typed >= 0.001 && typed <= 10_000)) found.amount = "Enter a number above 0";
     let at = { date: form.date, time: form.time };
     if (form.when === "other") {
       if (!form.date) found.date = "Enter the date";
@@ -102,7 +118,8 @@ function DoseFields({ petId, name, onDone }: { petId: number; name: string; onDo
     }
     setErrors(found);
     if (!course || Object.keys(found).length > 0) return;
-    const amount = dose === "other" ? form.amount.trim() || null : known[Number(dose)]!;
+    const amount =
+      dose !== "other" ? dose.slice(1) : unit ? doseText(Number(typed.toFixed(3)), unit) : form.amount.trim() || null;
     setLogged(null);
     log.mutate(
       { medicationId: course.id, ...at, dose: amount, override },
@@ -157,11 +174,23 @@ function DoseFields({ petId, name, onDone }: { petId: number; name: string; onDo
             </p>
           )}
           {course && (
-            <Field label="Dose" htmlFor={`${id}-dose`}>
-              <Select id={`${id}-dose`} value={dose} onChange={(e) => change({ dose: e.target.value })}>
-                {known.map((d, i) => (
-                  <option key={d} value={i}>
-                    {d === course.dose ? `${d} (label)` : d}
+            <Field
+              label="Dose"
+              htmlFor={`${id}-dose`}
+              error={errors.dose}
+              hint={unit && course.dose ? `Label: ${course.dose}` : undefined}
+            >
+              <Select
+                id={`${id}-dose`}
+                value={dose}
+                invalid={!!errors.dose}
+                onChange={(e) => change({ dose: e.target.value })}
+              >
+                {!usual && unit && <option value="">Choose the dose</option>}
+                {known.map((d) => (
+                  // Marked, so that a dose picked by name can't be taken for one of the other choices.
+                  <option key={d} value={`=${d}`}>
+                    {d === usual ? `${d} (usual)` : d}
                   </option>
                 ))}
                 <option value="other">Another amount…</option>
@@ -170,16 +199,19 @@ function DoseFields({ petId, name, onDone }: { petId: number; name: string; onDo
           )}
           {course && dose === "other" && (
             <Field
-              label="Amount given"
+              label={unit ? DOSE_AMOUNT_LABEL[unit] : "Amount given"}
               htmlFor={`${id}-amount`}
-              hint="Such as 2.5 mg or half a tablet. Can be left empty."
+              error={errors.amount}
+              hint={unit ? undefined : "Such as one sachet. Can be left empty."}
             >
               <Input
                 id={`${id}-amount`}
                 value={form.amount}
-                maxLength={60}
-                autoComplete="off"
+                invalid={!!errors.amount}
                 onChange={(e) => change({ amount: e.target.value })}
+                {...(unit
+                  ? { type: "number", inputMode: "decimal", min: 0, step: "any" }
+                  : { maxLength: 60, autoComplete: "off" })}
               />
             </Field>
           )}

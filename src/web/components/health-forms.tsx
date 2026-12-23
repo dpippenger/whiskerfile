@@ -19,6 +19,14 @@ import {
   vaccinationInput,
   VACCINE_SUGGESTIONS,
 } from "../../shared/health";
+import {
+  DOSE_AMOUNT_LABEL,
+  doseAmounts,
+  doseText,
+  DOSE_UNIT_LABEL,
+  DOSE_UNITS,
+  type DoseUnit,
+} from "../../shared/dosing";
 import type { DoseConflict } from "../../shared/interactions";
 import { api, ApiError, issuesToErrors } from "../lib/api";
 import { useFields } from "../lib/use-fields";
@@ -210,10 +218,12 @@ export function MedicationForm({
   const { id, form, setForm, errors, field, submit, actions } = useHealthForm(
     petId,
     "medications",
-    medicationInput,
+    // One added before units were kept can be edited without choosing one.
+    record && !record.doseUnit ? medicationInput : measuredMedication,
     {
       drug: record?.drug ?? "",
       dose: record?.dose ?? "",
+      doseUnit: record?.doseUnit ?? ("" as DoseUnit | ""),
       frequency: record?.frequency ?? "",
       startDate: record?.startDate ?? localToday(),
       endDate: record?.endDate ?? "",
@@ -230,8 +240,9 @@ export function MedicationForm({
     onDone,
     [],
     // No number means the medication doesn't repeat, whatever the unit reads.
-    ({ repeatEvery, repeatUnit, dosesPerDay, amountPerDose, refillsRemaining, supplyWarnDays, ...f }) => ({
+    ({ doseUnit, repeatEvery, repeatUnit, dosesPerDay, amountPerDose, refillsRemaining, supplyWarnDays, ...f }) => ({
       ...f,
+      doseUnit: doseUnit || null,
       repeatEvery: optionalNumber(repeatEvery),
       repeatUnit: repeatEvery.trim() ? repeatUnit : null,
       dosesPerDay: optionalNumber(dosesPerDay),
@@ -274,7 +285,40 @@ export function MedicationForm({
         <Field label="Medication" htmlFor={`${id}-drug`} error={errors.drug} className="sm:col-span-2">
           <Input {...field("drug")} autoComplete="off" />
         </Field>
-        <Field label="Dose" htmlFor={`${id}-dose`} error={errors.dose} hint="As on the label, e.g. 2.5 mg">
+        <Field label="Measured in" htmlFor={`${id}-doseUnit`} error={errors.doseUnit}>
+          <Select
+            {...field("doseUnit")}
+            // An amount in one unit means nothing in another; one entered before units were kept stays.
+            onChange={(e) =>
+              setForm((f) => ({
+                ...f,
+                doseUnit: e.target.value as DoseUnit | "",
+                amountPerDose: f.doseUnit ? "" : f.amountPerDose,
+              }))
+            }
+          >
+            <option value="">{record && !record.doseUnit ? "Not set" : "Choose one"}</option>
+            {DOSE_UNITS.map((unit) => (
+              <option key={unit} value={unit}>
+                {DOSE_UNIT_LABEL[unit]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <UsualDose
+          key={form.doseUnit}
+          id={id}
+          unit={form.doseUnit || null}
+          input={field("amountPerDose")}
+          error={errors.amountPerDose}
+          onPick={(amount) => setForm((f) => ({ ...f, amountPerDose: amount }))}
+        />
+        <Field
+          label="Strength on the label"
+          htmlFor={`${id}-dose`}
+          error={errors.dose}
+          hint={form.doseUnit === "other" ? "Or the dose in words, e.g. one sachet" : "As printed, e.g. 2.5 mg"}
+        >
           <Input {...field("dose")} autoComplete="off" />
         </Field>
         <Field label="How often" htmlFor={`${id}-frequency`} error={errors.frequency} hint="e.g. twice daily">
@@ -307,17 +351,9 @@ export function MedicationForm({
           label="Doses per day"
           htmlFor={`${id}-dosesPerDay`}
           error={errors.dosesPerDay}
-          hint="From the vet or the label, to tick off each day's doses. Leave empty otherwise."
+          hint="From the vet or the label, to tick off each day's doses and, with the usual dose, estimate when the supply runs out."
         >
           <Input {...field("dosesPerDay")} type="number" inputMode="numeric" min={1} max={24} />
-        </Field>
-        <Field
-          label="Amount per dose"
-          htmlFor={`${id}-amountPerDose`}
-          error={errors.amountPerDose}
-          hint="Tablets, ml or other units used each dose, e.g. 0.5. With doses per day, estimates when the supply runs out."
-        >
-          <Input {...field("amountPerDose")} type="number" inputMode="decimal" min={0} step="any" />
         </Field>
         <Field
           label="Refills remaining"
@@ -332,7 +368,6 @@ export function MedicationForm({
           htmlFor={`${id}-supplyWarnDays`}
           error={errors.supplyWarnDays}
           hint="In days. Leave empty for no warning."
-          className="sm:col-span-2"
         >
           <Input {...field("supplyWarnDays")} type="number" inputMode="numeric" min={1} max={365} className="w-24" />
         </Field>
@@ -407,6 +442,68 @@ export function MedicationForm({
       </Field>
       {actions}
     </form>
+  );
+}
+
+/** A new medication says what its doses are measured in, so logging one can offer amounts. */
+const measuredMedication = medicationInput.refine((m) => m.doseUnit != null, {
+  path: ["doseUnit"],
+  message: "Choose how a dose is measured",
+});
+
+/**
+ * The usual dose: picked from the amounts its unit divides into, or typed.
+ * Mounted afresh for each unit. A unit with no amounts to offer is typed.
+ */
+function UsualDose({
+  id,
+  unit,
+  input,
+  error,
+  onPick,
+}: {
+  id: string;
+  unit: DoseUnit | null;
+  input: { id: string; value: string; invalid: boolean; onChange: (e: { target: { value: string } }) => void };
+  error?: string;
+  onPick: (amount: string) => void;
+}) {
+  const measured = unit && unit !== "other" ? unit : null;
+  const amounts = unit ? doseAmounts(unit) : [];
+  const [typing, setTyping] = useState(!measured || (input.value !== "" && !amounts.includes(Number(input.value))));
+  const hint = "Offered first when you log a dose, where you can change it.";
+  const typed = <Input {...input} type="number" inputMode="decimal" min={0} step="any" />;
+  if (!measured) {
+    return (
+      <Field label="Usual dose" htmlFor={input.id} error={error} hint="As a number, e.g. 0.5, to estimate the supply.">
+        {typed}
+      </Field>
+    );
+  }
+  return (
+    <Field label="Usual dose" htmlFor={`${id}-usual`} error={typing ? undefined : error} hint={hint}>
+      <Select
+        id={`${id}-usual`}
+        value={typing ? "other" : input.value}
+        onChange={(e) => {
+          setTyping(e.target.value === "other");
+          onPick(e.target.value === "other" ? "" : e.target.value);
+        }}
+      >
+        <option value="">Not set</option>
+        {amounts.map((amount) => (
+          <option key={amount} value={amount}>
+            {doseText(amount, measured)}
+          </option>
+        ))}
+        <option value="other">Another amount…</option>
+      </Select>
+      {typing && (
+        <Field label={DOSE_AMOUNT_LABEL[measured]} htmlFor={input.id} error={error}>
+          {typed}
+        </Field>
+      )}
+    </Field>
   );
 }
 
@@ -505,7 +602,7 @@ export function SupplyForm({
           label="Quantity on hand"
           htmlFor={`${id}-quantity`}
           error={errors.quantity}
-          hint="Everything you have, in the units of the amount per dose."
+          hint="Everything you have, in the units of the usual dose."
         >
           <Input {...field("quantity")} type="number" inputMode="decimal" min={0} step="any" />
         </Field>

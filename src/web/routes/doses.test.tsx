@@ -475,22 +475,16 @@ test("the Health tab shows when each supply runs out, records a refill, and corr
   expect(screen.supplies()).toHaveLength(4);
 });
 
-test("the medication form takes the amount per dose, the refills and the days of warning as typed", async () => {
+test("the medication form takes the usual dose, the refills and the days of warning as typed", async () => {
   const screen = await openSupplies("health");
   rtl.fireEvent.click(await page.findByRole("button", { name: "Edit Atenolol" }));
   const dialog = rtl.within(page.getByRole("dialog", { name: "Edit medication" }));
   const input = (label: string) => dialog.getByLabelText<HTMLInputElement>(label);
-  expect(input("Amount per dose").value).toBe("1");
+  expect(input("Usual dose").value).toBe("1");
   expect(input("Refills remaining").value).toBe("");
   expect(input("Warn when supply is under").value).toBe("7");
 
-  // The estimate is so much a dose, so many doses a day: one without the other is refused.
-  rtl.fireEvent.change(input("Doses per day"), { target: { value: "" } });
-  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-  expect(dialog.getByText("Enter the doses per day too")).toBeTruthy();
-
-  rtl.fireEvent.change(input("Doses per day"), { target: { value: "1" } });
-  rtl.fireEvent.change(input("Amount per dose"), { target: { value: "0.25" } });
+  rtl.fireEvent.change(input("Usual dose"), { target: { value: "0.25" } });
   rtl.fireEvent.change(input("Refills remaining"), { target: { value: "3" } });
   rtl.fireEvent.change(input("Warn when supply is under"), { target: { value: "" } });
   rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
@@ -704,7 +698,7 @@ test("the side panel logs a dose from picks of pet, medication, dose and time", 
 
   // Only amounts the household has entered are offered, the label's first and already picked.
   pick("Medication", "Methimazole");
-  expect(options("Dose")).toEqual(["2.5 mg (label)", "1.25 mg", "Another amount…"]);
+  expect(options("Dose")).toEqual(["2.5 mg (usual)", "1.25 mg", "Another amount…"]);
   expect(chosen("Time")).toBe("Now");
   // Now is when it is logged, not when the panel was opened.
   setSystemTime(new Date(2026, 10, 26, 12, 3));
@@ -785,4 +779,72 @@ test("the side panel warns of a broken rule and of a day's doses already given",
   submit();
   rtl.fireEvent.click(await panel.findByRole("button", { name: "Give anyway" }));
   await rtl.waitFor(() => expect(doses().at(-1)).toMatchObject({ medicationId: methimazole, time: "11:45" }));
+});
+
+test("a new medication says what its doses are measured in, and logging one starts on its usual dose", async () => {
+  const { post, miso, db, doses } = await start();
+  const saved = () => db.select().from(medications).all().at(-1);
+  show("health", miso);
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Add record" }));
+  rtl.fireEvent.click(
+    rtl.within(page.getByRole("dialog", { name: "Add record" })).getByRole("button", { name: /^Medication/ }),
+  );
+  const form = rtl.within(page.getByRole("dialog", { name: "Add medication" }));
+  const set = (label: string, value: string) => rtl.fireEvent.change(form.getByLabelText(label), { target: { value } });
+  const offered = () => [...form.getByLabelText<HTMLSelectElement>("Usual dose").options].map((o) => o.text);
+  set("Medication", "Methimazole");
+  set("Strength on the label", "2.5 mg");
+  rtl.fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(form.getByText("Choose how a dose is measured")).toBeTruthy();
+  expect(saved()).toBeUndefined();
+
+  set("Measured in", "ml");
+  expect(offered().slice(0, 4)).toEqual(["Not set", "0.25 ml", "0.5 ml", "0.75 ml"]);
+  set("Usual dose", "0.75");
+  // An amount in ml means nothing in pills, so it goes with the unit.
+  set("Measured in", "pill");
+  expect(form.getByLabelText<HTMLSelectElement>("Usual dose").value).toBe("");
+  expect(offered().slice(0, 7)).toEqual([
+    "Not set",
+    "1/4 pill",
+    "1/2 pill",
+    "3/4 pill",
+    "1 pill",
+    "1 1/2 pills",
+    "2 pills",
+  ]);
+  set("Usual dose", "0.5");
+  rtl.fireEvent.click(form.getByRole("button", { name: "Save" }));
+  await rtl.waitFor(() => expect(saved()).toMatchObject({ doseUnit: "pill", amountPerDose: 0.5, dose: "2.5 mg" }));
+  const row = async () => text((await page.findByText("Methimazole")).closest("li")!);
+  expect(await row()).toContain("1/2 pill (2.5 mg)");
+  // Supply is tracked by the day, which this one isn't.
+  expect(page.queryByRole("button", { name: "Update Methimazole supply" })).toBeNull();
+  await settled(rtl.cleanup);
+
+  await post(`/api/pets/${miso}/medications`, course("Amoxicillin", { doseUnit: "ml", dose: "50 mg/ml" }));
+  const { panel, pick, options, chosen, submit } = await openPanel(`/pets/${miso}`);
+  await panel.findByLabelText("Medication");
+  pick("Medication", "Methimazole");
+  expect(chosen("Dose")).toBe("1/2 pill (usual)");
+  // Strayed from this once; the usual dose stays as it was.
+  pick("Dose", "1 pill");
+  submit();
+  await rtl.waitFor(() => expect(doses().at(-1)).toMatchObject({ dose: "1 pill" }));
+  await panel.findByText(/^Logged Methimazole, 1 pill/);
+  pick("Medication", "Methimazole");
+  expect(chosen("Dose")).toBe("1/2 pill (usual)");
+
+  // With no usual dose none is assumed, least of all the first in the list.
+  pick("Medication", "Amoxicillin");
+  expect(options("Dose").slice(0, 3)).toEqual(["Choose the dose", "0.25 ml", "0.5 ml"]);
+  submit();
+  expect(panel.getByText("Choose the dose", { selector: "p" })).toBeTruthy();
+  pick("Dose", "Another amount…");
+  submit();
+  expect(panel.getByText("Enter a number above 0")).toBeTruthy();
+  rtl.fireEvent.change(panel.getByLabelText("Amount in ml"), { target: { value: "0.3" } });
+  submit();
+  await rtl.waitFor(() => expect(doses().at(-1)).toMatchObject({ dose: "0.3 ml" }));
+  expect(doses()).toHaveLength(2);
 });

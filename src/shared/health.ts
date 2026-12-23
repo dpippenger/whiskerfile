@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addDays, addInterval, daysBetween } from "./dates";
+import { DOSE_UNITS } from "./dosing";
 import { date, optionalDate, optionalText, optionalTime, pastDate, pastOptionalDate } from "./fields";
 import { vetIdInput } from "./vets";
 
@@ -64,6 +65,8 @@ export const medicationInput = z
   .object({
     drug: required(80, "Enter the medication"),
     dose: optionalText(60),
+    // What a dose is measured in. The form asks for it; none for a medication added before it did.
+    doseUnit: z.enum(DOSE_UNITS).nullable().default(null),
     frequency: optionalText(60),
     startDate: date,
     endDate: optionalDate,
@@ -74,7 +77,7 @@ export const medicationInput = z
     repeatUnit: z.enum(REPEAT_UNITS).nullable().default(null),
     // How many doses a day the vet or the label says; empty when each day's doses are not ticked off.
     dosesPerDay: wholeNumber(1, 24, DOSES_PER_DAY).default(null),
-    // Units used each dose (tablets, ml) as the label says, such as 0.5; empty when the supply is not tracked.
+    // The usual dose in its unit, such as 0.5 for half a pill. With doses per day, the supply is estimated from it.
     amountPerDose: z
       .number(AMOUNT)
       .min(0.001, AMOUNT)
@@ -104,17 +107,12 @@ export const medicationInput = z
   .refine((m) => m.repeatEvery == null || m.dosesPerDay == null, {
     path: ["dosesPerDay"],
     message: "Leave empty for a medication that repeats on an interval",
-  })
-  // The supply is estimated from so much a dose, so many doses a day.
-  .refine((m) => m.amountPerDose == null || m.dosesPerDay != null, {
-    path: ["amountPerDose"],
-    message: "Enter the doses per day too",
   });
 
 /**
  * One dose that was given: the day, the clock time where it was given (none
  * for a dose logged before times were kept), how much, and anything worth
- * noting. A new dose that leaves `dose` out is of the amount on the label.
+ * noting. A new dose that leaves `dose` out is the medication's usual one.
  * `override` logs it although it breaks an interaction rule.
  */
 export const medicationDoseInput = z.object({
