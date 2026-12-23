@@ -23,7 +23,7 @@ const ICON = { vaccine: Syringe, medication: Pill, dose: Pill, supply: Pill, app
 function weekStart(): number {
   type WeekInfo = { firstDay?: number };
   const locale: { getWeekInfo?: () => WeekInfo; weekInfo?: WeekInfo } & Intl.Locale = new Intl.Locale(
-    navigator.language,
+    new Intl.DateTimeFormat().resolvedOptions().locale,
   );
   // 1 (Monday) to 7 (Sunday).
   return ((locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1) % 7;
@@ -279,7 +279,7 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
                       aria-current={day === today ? "date" : undefined}
                       className={cn(
                         "mb-1 flex size-6 items-center justify-center rounded-full text-xs tabular-nums",
-                        day === today && "bg-primary font-semibold text-white",
+                        day === today && "bg-primary font-semibold text-background",
                       )}
                     >
                       {Number(day.slice(8))}

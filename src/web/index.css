@@ -16,21 +16,21 @@
 
 /* Dark-only palette, adapted from the atlas design tokens. */
 :root {
-  --background: #08090a;
-  --background-secondary: #0b0c0d;
-  --card: #0f1011;
-  --card-hover: #141517;
-  --elevated: #191a1d;
+  --background: #101018;
+  --background-secondary: #15151f;
+  --card: #1b1b27;
+  --card-hover: #222232;
+  --elevated: #272736;
 
   --foreground: #f7f8f8;
-  --foreground-secondary: #c9cbcf;
-  --muted-foreground: #8a8f98;
+  --foreground-secondary: #d5d5e4;
+  --muted-foreground: #aaaabd;
 
-  --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.11);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
 
-  --primary: #a855f7;
-  --ring: rgba(168, 85, 247, 0.3);
+  --primary: #c4a5ff;
+  --ring: rgba(196, 165, 255, 0.3);
 
   --success: #4ade80;
   --warning: #fbbf24;
@@ -75,6 +75,9 @@
   h2,
   h3 {
     letter-spacing: -0.02em;
+  }
+  button:enabled {
+    cursor: pointer;
   }
   :focus-visible {
     outline: 2px solid var(--primary);
