@@ -1,11 +1,12 @@
 import { Check } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Link, useLocation } from "wouter";
+import { Link } from "wouter";
 import type { PetHealth } from "../../server/routes/health";
 import { addDays, formatDate, formatTime, localTime, localToday } from "../../shared/dates";
 import { DOSE_AMOUNT_LABEL, doseAmounts, doseText, usualDose } from "../../shared/dosing";
 import { isCurrentMedication } from "../../shared/health";
 import { doseWhen } from "../../shared/interactions";
+import { usePagePet } from "../lib/page-pet";
 import { useHealth, usePets } from "../lib/queries";
 import { useLocalToday } from "../lib/today";
 import { useFields } from "../lib/use-fields";
@@ -310,13 +311,12 @@ function DoseFields({ petId, name, onDone }: { petId: number; name: string; onDo
 /** Starts on the pet whose page is open, or the only pet there is; otherwise one is picked. */
 function DosePicker({ onDone }: { onDone: () => void }) {
   const pets = usePets();
-  const [location] = useLocation();
+  const onPage = usePagePet();
   const [picked, setPicked] = useState<string | null>(null);
   if (pets.error) return <p className="text-danger">{pets.error.message}</p>;
   if (!pets.data) return null;
   const living = pets.data.filter((p) => !p.deceasedOn);
   if (living.length === 0) return <p className="text-muted-foreground">Add a pet first.</p>;
-  const onPage = /^\/pets\/(\d+)(\/|$)/.exec(location)?.[1];
   const petId = picked ?? (living.length === 1 ? String(living[0]!.id) : (onPage ?? ""));
   const pet = living.find((p) => String(p.id) === petId);
   return (
