@@ -81,12 +81,12 @@ The records themselves have their own specs and appear here only where the tools
 
 1. THE System SHALL offer `list_pets`, `get_pet`, `list_visits`, `list_vitals`, `list_lab_reports`, `list_vaccinations`, `list_medications`, `list_doses`, `list_conditions`, `list_appointments`, `list_files`, `list_vets`, `list_lab_tests` and `list_chip_registries`. (`src/server/tools/records.test.ts`)
 2. EACH Read_Tool about one pet SHALL take its `petId` and show nothing of another pet. (`src/server/tools/records.test.ts`)
-3. THE System SHALL list a pet's records newest first, leave out empty fields, and name who recorded each. (`src/server/tools/records.test.ts`)
+3. THE System SHALL list a pet's records newest first and, within a day, in the app's own order, so that the latest weight is the one the app shows, leave out empty fields, and name who recorded each. (`src/server/tools/records.test.ts`)
 4. THE System SHALL show a weight in kilograms and pounds and a temperature in °C and °F, labelled. (`src/server/tools/records.test.ts`)
 5. THE System SHALL show a lab result by test code, exactly as printed, with its printed range and the flag the app gives it, if any. (`src/server/tools/records.test.ts`)
 6. WHEN `from` or `to` is given, THE System SHALL keep the records in that period, both days counted: by date, or, for a medication or a condition, any that was under way in it. (`src/server/tools/records.test.ts`)
 7. WHEN `tests` is given to `list_lab_reports`, THE System SHALL keep the results of those tests and the reports that have one, and refuse a code the catalog doesn't have. (`src/server/tools/records.test.ts`)
-8. IF a list is longer than 50,000 characters, THEN THE System SHALL give the newest records that fit, how many are left out, and the `to` that gets the rest. (`src/server/tools/records.test.ts`)
+8. IF a list is longer than 50,000 characters, THEN THE System SHALL give the first records that fit, how many are left out, and the `skip` that gets the next ones. Asking on with the same arguments SHALL reach every record once, whatever dates they share. (`src/server/tools/records.test.ts`)
 9. THE `list_medications` tool SHALL show each medication's state, last dose, next dose due, estimated run-out day and rules, worked out as the app does, on the server's date. (`src/server/tools/records.test.ts`)
 
 ### Requirement 5: Adding and changing records

@@ -145,6 +145,28 @@ test("a key the provider refuses says so beside it, and removing it falls back t
   expect(readKeys(card.dataDir)).toEqual({});
 });
 
+test("a refused key replaced by one that ends the same is tried afresh", async () => {
+  const card = await open();
+  card.set("API key", BAD_KEY);
+  await card.press("Save");
+  await page.findByText("The provider refused the API key.");
+
+  card.set("API key", `sk-good-9876543210-${BAD_KEY.slice(-4)}`);
+  await card.press("Save");
+  await rtl.waitFor(() => expect(card.suggestions()).toEqual(["anthropic-newest"]));
+  expect(page.queryByText("The provider refused the API key.")).toBeNull();
+  // Once for each key.
+  expect(card.sent.filter((s) => s.endsWith("/models/anthropic"))).toHaveLength(2);
+
+  // Removed, then the refused one again: nothing of the good one is left.
+  await card.press("Remove key");
+  await page.findByText(/^There is no key for Anthropic/);
+  card.set("API key", BAD_KEY);
+  await card.press("Save");
+  await page.findByText("The provider refused the API key.");
+  expect(card.suggestions()).toEqual([]);
+});
+
 test("a key that can't be one, or no model, is pointed out and nothing is saved", async () => {
   const card = await open();
   card.set("API key", "sk- with spaces in it, too long");

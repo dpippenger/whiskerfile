@@ -128,6 +128,31 @@ test("the models come from the provider asked about, with its own key", async ()
   expect((await call("/api/ai/models/other")).status).toBe(404);
 });
 
+test("each provider is used with the model and effort saved for it", async () => {
+  const used: object[] = [];
+  const connectAi: ConnectAi = (options) => {
+    used.push(options);
+    return fakeAi({ listModels: async () => [] })(options);
+  };
+  const ANTHROPIC_KEY = "sk-ant-0123456789-abcd";
+  const envKeys = { anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY };
+  const { call, ctx } = await startApi({ connectAi, envKeys });
+  const openai = { provider: "openai", model: "gpt-x", effort: "none" };
+  const anthropic = { provider: "anthropic", model: "claude-x", effort: "max" };
+
+  await call("/api/ai/settings", put({ ...openai, prompt: null }));
+  expect((await loadAi(ctx))!.settings).toMatchObject(openai);
+  await call("/api/ai/settings", put({ ...anthropic, prompt: null }));
+  expect((await loadAi(ctx))!.settings).toMatchObject(anthropic);
+  // The one that isn't chosen, with its own.
+  await call("/api/ai/models/openai");
+  expect(used).toEqual([
+    { ...openai, apiKey: OPENAI_KEY },
+    { ...anthropic, apiKey: ANTHROPIC_KEY },
+    { ...openai, apiKey: OPENAI_KEY },
+  ]);
+});
+
 test("a refused key is the provider's message; an unexpected failure logs only its kind", async () => {
   const failures = [new AiError("OpenAI refused the API key.", 502), new RangeError(`bad ${OPENAI_KEY}`)];
   const { call } = await startApi({

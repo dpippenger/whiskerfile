@@ -1,6 +1,7 @@
 import {
   CalendarDays,
   ChartLine,
+  MessageCircleQuestionMark,
   PanelLeftClose,
   PanelLeftOpen,
   PawPrint,
@@ -12,6 +13,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useMe } from "../lib/queries";
 import { cn } from "../lib/utils";
+import { ChatPanel } from "./chat-panel";
 import { DosePanel } from "./dose-panel";
 import { Logo } from "./logo";
 
@@ -37,6 +39,7 @@ function readRail() {
 export function AppShell({ children }: { children: ReactNode }) {
   const [rail, setRail] = useState(readRail);
   const [logging, setLogging] = useState(false);
+  const [asking, setAsking] = useState(false);
   const me = useMe();
   const [location] = useLocation();
 
@@ -73,6 +76,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Pill className="size-4 shrink-0" aria-hidden />
           {!rail && "Log a dose"}
         </button>
+        <button
+          type="button"
+          onClick={() => setAsking(true)}
+          aria-label="Ask about a pet"
+          title={rail ? "Ask about a pet" : undefined}
+          className="mt-2 flex min-h-11 items-center gap-3 rounded-lg border border-border-strong bg-elevated px-3 font-medium transition duration-200 hover:bg-card-hover"
+        >
+          <MessageCircleQuestionMark className="size-4 shrink-0" aria-hidden />
+          {!rail && "Ask about a pet"}
+        </button>
         <nav className="mt-3 flex flex-1 flex-col gap-1">
           {NAV.map(({ href, label, icon: Icon, section }) => (
             <Link
@@ -104,12 +117,21 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-background px-4 md:hidden">
-          <Logo className="size-6" />
-          <span className="text-base font-bold tracking-tight">Whiskerfile</span>
+          <Logo className="size-6 shrink-0" />
+          <span className="mr-auto truncate text-base font-bold tracking-tight">Whiskerfile</span>
+          {/* Its icon alone: both actions in words don't fit beside the name on a phone. */}
+          <button
+            type="button"
+            onClick={() => setAsking(true)}
+            aria-label="Ask about a pet"
+            className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-elevated"
+          >
+            <MessageCircleQuestionMark className="size-4" aria-hidden />
+          </button>
           <button
             type="button"
             onClick={() => setLogging(true)}
-            className="ml-auto inline-flex min-h-11 items-center gap-2 rounded-lg border border-border-strong bg-elevated px-3 text-sm font-medium"
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-border-strong bg-elevated px-3 text-sm font-medium"
           >
             <Pill className="size-4" aria-hidden />
             Log a dose
@@ -134,6 +156,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
         ))}
       </nav>
+      <ChatPanel open={asking} onClose={() => setAsking(false)} />
       <DosePanel open={logging} onClose={() => setLogging(false)} />
     </div>
   );
