@@ -79,8 +79,12 @@ export function visibleY(
       const [nextX, nextY] = points[i + 1] ?? [];
       if (nextX == null || nextY == null || nextX < from || x > to) continue;
       // The stretch to the next point is at least partly in view.
-      if (s.step) ys.push(y, nextY);
-      else {
+      if (s.step) {
+        // A stepped limit holds until midway to the next result.
+        const middle = (x + nextX) / 2;
+        if (from <= middle) ys.push(y);
+        if (to >= middle) ys.push(nextY);
+      } else {
         for (const edge of [from, to]) {
           if (x < edge && edge < nextX) ys.push(y + ((nextY - y) * (edge - x)) / (nextX - x));
         }
@@ -143,6 +147,8 @@ const base = (
       type: "value",
       scale: true,
       splitNumber: 4,
+      axisLine: { show: false },
+      axisTick: { show: false },
       axisLabel: { color: theme.text, fontSize: 11 },
       splitLine: { lineStyle: { color: theme.grid } },
     },
@@ -422,6 +428,8 @@ export function compareOption(
   );
   return {
     ...chart,
+    // Room for the age axis's name between its labels and the slider.
+    grid: { ...chart.grid, bottom: chart.grid.bottom + (opts.axis === "age" ? 20 : 0) },
     xAxis:
       opts.axis === "date"
         ? chart.xAxis

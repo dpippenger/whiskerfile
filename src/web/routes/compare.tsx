@@ -27,7 +27,7 @@ export function Compare() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [axis, setAxis] = useState<CompareAxis>("date");
   const [hidden, setHidden] = useState<number[]>([]);
-  const [zoom, setZoom] = useState<ZoomWindow | null>(null);
+  const [chosenZoom, setZoom] = useState<ZoomWindow | null>(null);
   const [pointed, setPointed] = useState<number | null>(null);
 
   const metric = chosen ?? metrics.data?.[0]?.key ?? null;
@@ -80,6 +80,8 @@ export function Compare() {
 
   const error = metrics.error ?? pets.error ?? series.error;
   const xs = useMemo(() => result?.plotted.flatMap((p) => p.points.map((pt) => pt.x)) ?? [], [result]);
+  // Hiding the pet with the latest readings can leave the chosen period empty; then everything is shown.
+  const zoom = chosenZoom && xs.some((x) => x >= chosenZoom[0] && x <= chosenZoom[1]) ? chosenZoom : null;
   const hasLimits = result?.plotted.some((p) => p.points.some((pt) => pt.comparator != null)) ?? false;
   const latestOf = (petId: number) => {
     const last = result?.plotted.find((p) => p.petId === petId)?.points.at(-1);

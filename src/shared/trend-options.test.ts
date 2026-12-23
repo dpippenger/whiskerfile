@@ -261,6 +261,11 @@ test("a zoomed chart's y axis fits what is in view, with round bounds", () => {
   // Limits in view count in full; the band's stacked heights never do.
   const limit = { step: "middle", data: [[0, 37], [100, 37]] }; // prettier-ignore
   expect(visibleY([values, limit, { stack: "range", data: [[15, 900]] }], [10, 20])!.max).toBe(40);
+  // A stepped limit changes midway between results, so one replaced before the view starts is not in it.
+  const stepped = { step: "middle", data: [[0, 100], [100, 5]] }; // prettier-ignore
+  expect(visibleY([stepped], [80, 100])!.max).toBeLessThan(10);
+  expect(visibleY([stepped], [0, 20])!.min).toBeGreaterThan(80);
+  expect(visibleY([stepped], [40, 60])).toMatchObject({ min: 0, max: 100 });
   // One level value still has an axis around it, and an empty view has none.
   const level = visibleY([{ data: [[5, 9]] }], [0, 10])!;
   expect(level.min).toBeLessThan(9);
@@ -285,6 +290,8 @@ test("comparisons draw a line per pet in its colour, with names escaped", () => 
   ];
   const byAge = compareOption(pets, { axis: "age", unit: "mg/dL" });
   expect(byAge.xAxis).toMatchObject({ type: "value", name: "Age (years)" });
+  // The axis's name needs room of its own under the labels.
+  expect(byAge.grid.bottom - compareOption(pets, { axis: "date", unit: null }).grid.bottom).toBe(20);
   const lines = byAge.series as unknown as {
     name: string;
     lineStyle: { color: string };

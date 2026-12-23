@@ -19,8 +19,24 @@ export type ChartSync = {
 
 type ChartOption = echarts.EChartsCoreOption & { series: Parameters<typeof visibleY>[0] };
 
-/** Fits the y axis to the part in view; to everything, as the option has it, when not zoomed. */
-function fitY(chart: echarts.ECharts, option: ChartOption, zoom: ZoomWindow | null) {
+/** The part of the x axis the chart shows, or null for all of it. */
+function shownWindow(chart: echarts.ECharts): ZoomWindow | null {
+  const [bar] = chart.getOption()["dataZoom"] as {
+    start: number;
+    end: number;
+    startValue: number;
+    endValue: number;
+  }[];
+  return !bar || (bar.start <= 0 && bar.end >= 100) ? null : [bar.startValue, bar.endValue];
+}
+
+/**
+ * Fits the y axis to the part in view; to everything, as the option has it,
+ * when not zoomed. It reads the window from the chart, which moves one that
+ * reaches past its own dates.
+ */
+function fitY(chart: echarts.ECharts, option: ChartOption) {
+  const zoom = shownWindow(chart);
   chart.setOption({ yAxis: (zoom && visibleY(option.series, zoom)) ?? { min: null, max: null, interval: null } });
 }
 
@@ -76,14 +92,7 @@ export function EChart({
     observer.observe(el);
 
     instance.on("datazoom", () => {
-      const [bar] = instance.getOption()["dataZoom"] as {
-        start: number;
-        end: number;
-        startValue: number;
-        endValue: number;
-      }[];
-      if (!bar) return;
-      reported.current = bar.start <= 0 && bar.end >= 100 ? null : [bar.startValue, bar.endValue];
+      reported.current = shownWindow(instance);
       latest.current.onZoom?.(reported.current);
     });
     instance.on("updateAxisPointer", (event) => {
@@ -111,23 +120,26 @@ export function EChart({
     const { zoom } = latest.current;
     if (zoom) {
       applyZoom(instance, zoom);
-      fitY(instance, option, zoom);
+      fitY(instance, option);
     }
   }, [option]);
 
   useEffect(() => {
     if (zoom !== reported.current) applyZoom(chart.current!, zoom);
     reported.current = zoom;
-    fitY(chart.current!, latest.current.option, zoom);
+    fitY(chart.current!, latest.current.option);
   }, [zoom]);
 
   const active = sync?.active ?? null;
   useEffect(() => {
     if (!latest.current.sync || pointerInside.current) return;
     const index = active == null ? -1 : latest.current.sync.xs.indexOf(active);
-    chart.current!.dispatchAction(
-      index < 0 ? { type: "hideTip" } : { type: "showTip", seriesIndex: 0, dataIndex: index },
-    );
+    if (index >= 0) chart.current!.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: index });
+    else {
+      chart.current!.dispatchAction({ type: "hideTip" });
+      // Hiding the tooltip alone can leave the crosshair behind.
+      chart.current!.dispatchAction({ type: "updateAxisPointer", currTrigger: "leave" });
+    }
   }, [active]);
 
   useEffect(() => {
