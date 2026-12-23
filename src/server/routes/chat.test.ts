@@ -160,3 +160,57 @@ test("empty lines keep a quiet stream open, and stop with it", async () => {
   // Nothing follows the end: a heartbeat to a closed stream would throw.
   expect(rest).toEndWith('{"type":"text","text":"Well."}\n{"type":"done"}\n');
 });
+
+test("the record tools read the pet in the path, its documents included, and no other pet's", async () => {
+  let tools: ChatRequest["tools"] = [];
+  const { ask, call, id } = await start(async function* (request) {
+    tools = request.tools;
+    yield text("Well.");
+  });
+  const add = async (path: string, body: unknown) =>
+    ((await (await call(path, { method: "POST", body })).json()) as { id: number }).id;
+  const zeus = await add("/api/pets", { ...PET, name: "Zeus" });
+  /** Files a picture under a pet, of that name inside too, so that no two are stored as one. */
+  const file = async (petId: number, name: string) => {
+    const form = new FormData();
+    form.append(
+      "file",
+      new File(
+        ["\x89PNG\r\n\x1a\n", name].map((part) => Buffer.from(part, "latin1")),
+        name,
+      ),
+    );
+    const fileId = await add("/api/files", form);
+    await add(`/api/pets/${petId}/attachments`, { fileId, date: "2026-11-01", label: name });
+    return fileId;
+  };
+  const ours = await file(id, "miso.png");
+  const theirs = await file(zeus, "zeus.png");
+  await add(`/api/pets/${id}/measurements`, { kind: "weight", date: "2026-11-02", value: 4500 });
+  await add(`/api/pets/${zeus}/measurements`, { kind: "weight", date: "2026-11-02", value: 6100 });
+
+  await (await ask()).text();
+  expect(tools.map((t) => t.name).sort()).toEqual([
+    "get_pet",
+    "list_appointments",
+    "list_conditions",
+    "list_doses",
+    "list_files",
+    "list_lab_reports",
+    "list_lab_tests",
+    "list_medications",
+    "list_vaccinations",
+    "list_visits",
+    "list_vitals",
+    "read_document",
+  ]);
+  const { signal } = new AbortController();
+  const run = async (name: string, args: object = {}) =>
+    JSON.stringify(await tools.find((t) => t.name === name)!.run(args, signal));
+  expect(await run("list_vitals")).toContain("4.5");
+  expect(await run("read_document", { fileId: ours })).toContain('"type":"image"');
+  await expect(run("read_document", { fileId: theirs })).rejects.toThrow("No file of this pet");
+  for (const tool of tools.filter((t) => t.name !== "read_document")) {
+    expect(await run(tool.name)).not.toMatch(/zeus|6\.1/i);
+  }
+});

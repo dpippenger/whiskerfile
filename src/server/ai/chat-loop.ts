@@ -15,12 +15,9 @@ const TIMEOUT_MS = 10 * 60_000;
 const MAX_CALLS = 10;
 /** Text read for one question, in characters: about 75,000 tokens, which leaves room in the smallest model's context. */
 const MAX_READ_TEXT = 300_000;
-/**
- * Images read for one question, in base64. One lookup can bring 12 MB of scanned pages; Anthropic takes requests of up
- * to 32 MB, and each repeats all of them.
- */
+/** Images read for one question, in base64. One lookup can bring 12 MB of scanned pages, and every round sends them all again. */
 const MAX_READ_IMAGE_DATA = 20 * 1024 * 1024;
-/** Beyond this many in a request, Anthropic refuses large photos; it also keeps scans from filling a model's context. */
+/** With more than this in a request, Anthropic refuses any over 3,000 pixels a side, as a phone's photo is. */
 const MAX_READ_IMAGES = 20;
 /** The longest answer, in characters: under what the browser may send back as part of the conversation (MAX_ANSWER). */
 const MAX_WRITTEN = 90_000;

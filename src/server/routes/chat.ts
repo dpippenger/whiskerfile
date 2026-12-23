@@ -6,6 +6,7 @@ import { loadAi, NO_KEY } from "../ai/settings";
 import { petTools, systemPrompt } from "../chat";
 import { pets } from "../db/schema";
 import { error, parseJson, petParam, type AppContext, type Authed } from "../http";
+import { isPetFile, recordTools } from "../tools/records";
 
 /** Well under the silence, of about two minutes, after which Cloudflare gives up on a reply. */
 const HEARTBEAT_MS = 15_000;
@@ -67,7 +68,11 @@ export function chatRoutes(ctx: AppContext, authed: Authed) {
 
         const { messages } = parsed.data;
         const system = systemPrompt(ai.settings.prompt, pet, parsed.data);
-        const tools = petTools([], { pet, user, isPetFile: () => false });
+        const tools = petTools(recordTools(ctx), {
+          pet,
+          user,
+          isPetFile: (fileId) => isPetFile(ctx.db, pet.id, fileId),
+        });
         // Bun would close the connection after 10 quiet seconds; the answer has its own deadline.
         server.timeout(req, 0);
         return streamAnswer(req.signal, (signal) => ai.client.chat({ system, messages, tools, signal }));
