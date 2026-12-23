@@ -14,6 +14,29 @@ function apiMessage(body: unknown): string {
   return typeof message === "string" && message ? message.replace(/\.?$/, ".") : "no reason given.";
 }
 
+const BUSY = /^(overloaded_error|rate_limit_error|rate_limit_exceeded)$/;
+const busy = (provider: AiProvider) => new AiError(`${PROVIDER_LABEL[provider]} is busy. Try again in a minute.`, 503);
+
+/** The message for an answer whose stream broke off, whatever broke it. */
+export const lost = (provider: AiProvider) =>
+  new AiError(`The connection to ${PROVIDER_LABEL[provider]} was lost before the answer was finished. Try again.`, 502);
+
+/**
+ * The message and status for an error while reading a stream. One that isn't
+ * the API's own is a connection that broke, which the SDKs pass on as it came.
+ */
+export const streamError = (provider: AiProvider, err: unknown): AiError =>
+  err instanceof SDK[provider].APIError ? apiError(provider, err) : lost(provider);
+
+/** A response that OpenAI accepted and then gave up on: the reason comes in the body of a 200. */
+export function openaiFailure(error: OpenAI.Responses.ResponseError | null): AiError {
+  if (error?.code === "rate_limit_exceeded") return busy("openai");
+  if (!error || error.code === "server_error") {
+    return new AiError("OpenAI couldn't be reached or failed. Try again later.", 502);
+  }
+  return new AiError(`OpenAI couldn't process this request: ${error.message}`, 422);
+}
+
 /**
  * The message and status for an error from a provider's SDK; anything else is
  * rethrown as the bug it is. A refused key gets no words from the API, since
@@ -32,6 +55,10 @@ export function apiError(provider: AiProvider, err: unknown): AiError {
   // OpenAI answers 429 for an empty account too, where waiting a minute doesn't help.
   if (err.status === 402 || err.type === "billing_error" || err.type === "insufficient_quota") {
     return new AiError(`${name} says this account can't pay for the request: ${said}`, 502);
+  }
+  // An error in the middle of a stream has a type or code and no status: the reply had begun as a 200.
+  if ([err.type, "code" in err && err.code].some((kind) => typeof kind === "string" && BUSY.test(kind))) {
+    return busy(provider);
   }
   switch (err.status) {
     case 400:
@@ -53,19 +80,26 @@ export function apiError(provider: AiProvider, err: unknown): AiError {
     case 429:
     case 503:
     case 529:
-      return new AiError(`${name} is busy. Try again in a minute.`, 503);
+      return busy(provider);
     default:
       return new AiError(`${name} couldn't be reached or failed. Try again later.`, 502);
   }
 }
 
 /**
- * The reply when `task` ("Reading the document") failed: an AiError's own
- * message, or a 500. Only the kind of an unexpected error is logged, never its
- * message, which can hold what was read from a medical record.
+ * What to tell the user when `task` ("Reading the document") failed: an
+ * AiError as it is, anything else as a 500. Only the kind of an unexpected
+ * error is logged, never its message, which can hold what was read from a
+ * medical record.
  */
-export function aiFailure(err: unknown, task: string): Response {
-  if (err instanceof AiError) return error(err.status, err.message);
+export function explained(err: unknown, task: string): AiError {
+  if (err instanceof AiError) return err;
   console.error(`${task} failed:`, err instanceof Error ? err.name : "unknown error");
-  return error(500, `${task} failed`);
+  return new AiError(`${task} failed`, 500);
+}
+
+/** The reply when `task` failed. */
+export function aiFailure(err: unknown, task: string): Response {
+  const { status, message } = explained(err, task);
+  return error(status, message);
 }

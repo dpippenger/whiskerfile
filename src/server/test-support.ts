@@ -69,7 +69,11 @@ export const fakeAi =
     const unexpected = async () => {
       throw new Error("The test's AI provider doesn't do this");
     };
-    return { readLab: unexpected, listModels: unexpected, ...client };
+    // oxlint-disable-next-line require-yield -- a chat answers piece by piece; this one only fails.
+    const chat = async function* () {
+      await unexpected();
+    };
+    return { readLab: unexpected, listModels: unexpected, chat, ...client };
   };
 
 /**

@@ -1,7 +1,8 @@
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { extractionSchema } from "../../shared/lab-import";
-import { apiError } from "./errors";
+import { apiError, openaiFailure } from "./errors";
+import { openaiChat } from "./openai-chat";
 import {
   cutOff,
   declined,
@@ -12,7 +13,7 @@ import {
   READ_TIMEOUT_SECONDS,
   unusable,
 } from "./lab";
-import { AiError, LIST_TIMEOUT_MS, type AiClient, type LabDocument, type ReadLab } from "./provider";
+import { LIST_TIMEOUT_MS, type AiClient, type LabDocument, type ReadLab } from "./provider";
 
 /** The JSON schema the reply must follow, built once from the zod schema. */
 const OUTPUT_FORMAT = zodTextFormat(extractionSchema, "lab_report");
@@ -60,7 +61,7 @@ export function openaiAi(
       throw apiError("openai", err);
     }
 
-    if (response.status === "failed") throw failed(response.error);
+    if (response.status === "failed") throw openaiFailure(response.error);
     const reason = response.incomplete_details?.reason;
     if (reason === "content_filter") throw declined("openai");
     if (reason === "max_output_tokens") throw cutOff();
@@ -75,6 +76,7 @@ export function openaiAi(
 
   return {
     readLab,
+    chat: openaiChat(client, { model, effort }),
     listModels: async (signal) => {
       try {
         const { data } = await client.models.list({ timeout: LIST_TIMEOUT_MS, maxRetries: 0, signal });
@@ -87,13 +89,4 @@ export function openaiAi(
       }
     },
   };
-}
-
-/** A response that OpenAI accepted and then gave up on: the reason comes in the body of a 200. */
-function failed(error: OpenAI.Responses.ResponseError | null): AiError {
-  if (error?.code === "rate_limit_exceeded") return new AiError("OpenAI is busy. Try again in a minute.", 503);
-  if (!error || error.code === "server_error") {
-    return new AiError("OpenAI couldn't be reached or failed. Try again later.", 502);
-  }
-  return new AiError(`OpenAI couldn't process this request: ${error.message}`, 422);
 }

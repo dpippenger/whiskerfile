@@ -1,5 +1,7 @@
 import type { AiProvider } from "../../shared/ai";
+import type { ChatEvent, ChatInput } from "../../shared/chat";
 import type { Extraction } from "../../shared/lab-import";
+import type { ToolContent } from "../tools/tool";
 
 /** A lab document as stored: PDF or one of the image types both providers read. */
 export type LabDocument = { bytes: Uint8Array; mime: string };
@@ -14,12 +16,38 @@ export type ReadLab = (
   signal?: AbortSignal,
 ) => Promise<Extraction>;
 
+/** Something a chat may look up. `run` checks the model's arguments itself and throws a ToolError the model can act on. */
+export type ChatTool = {
+  name: string;
+  description: string;
+  /** What the reader is told is being read, such as "lab reports". */
+  label: string;
+  /** The arguments, as a JSON schema. */
+  schema: Record<string, unknown>;
+  run: (args: unknown, signal: AbortSignal) => Promise<ToolContent[]>;
+};
+
+export type ChatRequest = {
+  system: string;
+  /** Ends with the question to answer. */
+  messages: ChatInput["messages"];
+  tools: ChatTool[];
+  signal: AbortSignal;
+};
+
+/** A piece of an answer, or word of what is being read for it. */
+export type ChatPiece = Extract<ChatEvent, { type: "text" | "tool" }>;
+
+/** Answers a question about a pet as it is written. Ending means the answer is whole; anything else throws. */
+export type Chat = (request: ChatRequest) => AsyncGenerator<ChatPiece, void>;
+
 /** How long listing the models may take; Settings waits for it. */
 export const LIST_TIMEOUT_MS = 15_000;
 
 /** What the app asks of a provider, the same for each. Failures are AiErrors. */
 export type AiClient = {
   readLab: ReadLab;
+  chat: Chat;
   /** The ids of the models this key can use, newest first; also how a refused key is found out. */
   listModels: (signal?: AbortSignal) => Promise<string[]>;
 };

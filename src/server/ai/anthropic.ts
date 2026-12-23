@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { extractionSchema } from "../../shared/lab-import";
+import { anthropicChat } from "./anthropic-chat";
 import { apiError } from "./errors";
 import {
   cutOff,
@@ -70,6 +71,7 @@ export function anthropicAi(
 
   return {
     readLab,
+    chat: anthropicChat(client, { model, effort }),
     listModels: async (signal) => {
       try {
         const ids: string[] = [];
