@@ -26,6 +26,8 @@ test("requests without a valid Access token are rejected", async () => {
   for (const jwt of rejected) {
     for (const path of [
       "/api/me",
+      "/api/chats",
+      "/api/chats/1",
       "/api/backups",
       "/api/backups/1/download",
       "/api/pets",
@@ -153,6 +155,9 @@ test("writes are rejected without a valid Access token", async () => {
     ["DELETE", "/api/labs/1"],
     ["POST", "/api/labs/import"],
     ["POST", "/api/pets/1/chat"],
+    ["POST", "/api/chats"],
+    ["PUT", "/api/chats/1"],
+    ["DELETE", "/api/chats/1"],
     ["POST", "/api/analytes"],
     ["PUT", "/api/analytes/1"],
     ["DELETE", "/api/analytes/1"],

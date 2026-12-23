@@ -97,11 +97,20 @@ With a key in place, **Read results from a document** on the lab form fills it i
 
 ## Asking about a pet
 
-With a key in place, **Ask about a pet**, on every screen, opens a panel to ask things like "how have her kidney values changed?" or "which tooth was taken out?". It starts on the pet whose page is open. The AI looks up that pet's records and reads its documents, and the panel shows what is being read and then the answer as it is written.
+Open **Chat** to choose a pet and ask a question about its records and documents. From another screen, **Ask about a pet** opens a quick panel that starts on the pet whose page is open. **Open full chat** brings the question, draft and any answer in progress into the workspace.
 
-- It sees one pet at a time and can't change anything. To log a dose or correct a record, use the app's own forms.
+**Save chat** gives a conversation a title and keeps it across devices. Later replies save automatically when the answer ends. Open **Saved chats** on a phone or use the list on the right on desktop to search by pet or title. Open a chat to continue it, rename it or delete it. Reading a saved conversation makes no AI request.
+
+| [Full chat on desktop](docs/images/chat.png) | [On a phone](docs/images/chat-phone.png) |
+| --- | --- |
+| ![A saved conversation about weight beside the history list](docs/images/chat.png) | <img src="docs/images/chat-phone.png" alt="The same conversation on a phone" width="220"> |
+
+The screenshots use sample records and simulated replies.
+
+- New chats are temporary. Reloading the page clears unsaved messages and drafts.
+- Only your account can open your saved chats in the app. **Anyone with a database backup can read the saved chats in that backup.** Deleting a pet removes all its saved chats for every user. Deleting a chat or a pet leaves existing backups intact.
+- The AI sees one pet at a time and can't change any records. To log a dose or correct a record, use the app's own forms.
 - The questions, and the records and documents read to answer them, are sent to your AI provider and billed to your account. A question can take several requests, each repeating what was read so far.
-- Conversations aren't saved, in the browser or on the server: reloading the page, a new chat or another pet clears them.
 - An answer can be wrong. Check it against the records, and ask your vet before acting on it.
 - Text in a document can be written to mislead an AI. An answer therefore never shows links or images, and the AI is told to treat documents as information, not instructions.
 

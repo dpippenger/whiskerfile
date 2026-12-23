@@ -17,6 +17,7 @@ import { recordRoutes } from "./routes/records";
 import { registryRoutes } from "./routes/registries";
 import { reminderRoutes } from "./routes/reminders";
 import { reportRoutes } from "./routes/reports";
+import { savedChatRoutes } from "./routes/saved-chats";
 import { seriesRoutes } from "./routes/series";
 import { vetRoutes } from "./routes/vets";
 
@@ -36,6 +37,7 @@ export function apiRoutes(ctx: AppContext, authenticate: Authenticate) {
     ...aiRoutes(ctx, authed),
     ...backupRoutes(ctx, authed),
     ...chatRoutes(ctx, authed),
+    ...savedChatRoutes(ctx, authed),
     ...fileRoutes(ctx, authed),
     ...petRoutes(ctx, authed),
     ...recordRoutes(ctx, authed),

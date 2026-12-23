@@ -55,7 +55,7 @@ export function streamAnswer(
 
 export function chatRoutes(ctx: AppContext, authed: Authed) {
   return {
-    // Answers a question about one pet from its records. Nothing of the conversation is kept.
+    // Answers a question about one pet from its records. Only the separate saved chat routes persist history.
     "/api/pets/:id/chat": {
       POST: authed<"/api/pets/:id/chat">(async (req, user, server) => {
         const petId = petParam(ctx.db, req.params.id);

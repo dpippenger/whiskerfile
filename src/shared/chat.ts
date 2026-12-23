@@ -3,7 +3,7 @@ import { date } from "./fields";
 import { TEMPERATURE_UNITS, WEIGHT_UNITS } from "./records";
 
 // The chat about one pet, as the browser and the server exchange it. The
-// server keeps no conversation: the browser sends the whole of it each time.
+// browser sends recent context independently of any saved conversation.
 
 export const MAX_MESSAGES = 60;
 export const MAX_QUESTION = 4000;
@@ -41,3 +41,19 @@ export type ChatEvent =
   | { type: "done" }
   /** The answer stopped here, and why. */
   | { type: "error"; message: string };
+
+/** Only the visible transcript is saved, never provider errors, tool calls or a draft. */
+const savedTurn = z
+  .object({
+    question: z.string().trim().min(1).max(MAX_QUESTION),
+    answer: z.string().max(MAX_ANSWER),
+    state: z.enum(["done", "stopped", "failed"]),
+  })
+  .refine((turn) => turn.state !== "done" || !!turn.answer.trim(), "A completed answer must have text");
+export type SavedTurn = z.infer<typeof savedTurn>;
+
+export const MAX_CHAT_TITLE = 100;
+const title = z.string().trim().min(1).max(MAX_CHAT_TITLE);
+const turns = z.array(savedTurn).min(1);
+export const saveChat = z.object({ petId: z.int().positive(), title, turns });
+export const updateChat = z.object({ revision: z.int().positive(), title, turns });

@@ -2,6 +2,7 @@ import {
   CalendarDays,
   ChartLine,
   MessageCircleQuestionMark,
+  MessagesSquare,
   PanelLeftClose,
   PanelLeftOpen,
   PawPrint,
@@ -22,6 +23,7 @@ const NAV = [
   { href: "/calendar", label: "Calendar", icon: CalendarDays, section: /^\/calendar(\/|$)/ },
   { href: "/vets", label: "Vets", icon: Stethoscope, section: /^\/vets(\/|$)/ },
   { href: "/compare", label: "Compare", icon: ChartLine, section: /^\/compare(\/|$)/ },
+  { href: "/chat", label: "Chat", icon: MessagesSquare, section: /^\/chat$/ },
   { href: "/settings", label: "Settings", icon: Settings, section: /^\/settings(\/|$)/ },
 ];
 
@@ -42,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [asking, setAsking] = useState(false);
   const me = useMe();
   const [location] = useLocation();
+  const fullChat = location === "/chat";
 
   const toggleRail = () => {
     setRail((value) => {
@@ -97,16 +100,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Pill className="size-[18px] shrink-0 text-info" aria-hidden />
             {!rail && "Log a dose"}
           </button>
-          <button
-            type="button"
-            onClick={() => setAsking(true)}
-            aria-label="Ask about a pet"
-            title={rail ? "Ask about a pet" : undefined}
-            className="flex min-h-11 items-center gap-3 rounded-lg border border-border-strong bg-elevated px-3 font-medium transition duration-200 hover:bg-card-hover"
-          >
-            <MessageCircleQuestionMark className="size-[18px] shrink-0 text-primary" aria-hidden />
-            {!rail && "Ask about a pet"}
-          </button>
+          {!fullChat && (
+            <button
+              type="button"
+              onClick={() => setAsking(true)}
+              aria-label="Ask about a pet"
+              title={rail ? "Ask about a pet" : undefined}
+              className="flex min-h-11 items-center gap-3 rounded-lg border border-border-strong bg-elevated px-3 font-medium transition duration-200 hover:bg-card-hover"
+            >
+              <MessageCircleQuestionMark className="size-[18px] shrink-0 text-primary" aria-hidden />
+              {!rail && "Ask about a pet"}
+            </button>
+          )}
         </div>
         {!rail && me.data && (
           <p className="truncate border-t border-border px-3 pt-4 pb-2 text-xs text-muted-foreground">
@@ -129,14 +134,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Logo className="size-6 shrink-0" />
           <span className="mr-auto truncate text-base font-bold tracking-tight">Whiskerfile</span>
           {/* Its icon alone: both actions in words don't fit beside the name on a phone. */}
-          <button
-            type="button"
-            onClick={() => setAsking(true)}
-            aria-label="Ask about a pet"
-            className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-elevated"
-          >
-            <MessageCircleQuestionMark className="size-5 text-primary" aria-hidden />
-          </button>
+          {!fullChat && (
+            <button
+              type="button"
+              onClick={() => setAsking(true)}
+              aria-label="Ask about a pet"
+              className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-elevated"
+            >
+              <MessageCircleQuestionMark className="size-5 text-primary" aria-hidden />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setLogging(true)}
@@ -146,7 +153,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             Log a dose
           </button>
         </header>
-        <main className="@container/main min-w-0 flex-1 p-4 pb-24 md:p-6 md:pb-6 lg:p-8">{children}</main>
+        <main className={cn("@container/main min-w-0 flex-1", !fullChat && "p-4 pb-24 md:p-6 md:pb-6 lg:p-8")}>
+          {/* Keep the stream and draft mounted across the panel, the chat page and other routes. */}
+          {!me.isPending && (
+            <ChatPanel key={me.data?.id} full={fullChat} open={asking} onClose={() => setAsking(false)} />
+          )}
+          {!fullChat && children}
+        </main>
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-background-secondary pb-[env(safe-area-inset-bottom)] md:hidden">
@@ -155,7 +168,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             key={href}
             href={href}
             className={cn(
-              "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs font-medium text-muted-foreground",
+              "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs max-[400px]:text-[10px] font-medium text-muted-foreground",
               section.test(location) && "text-primary",
             )}
             aria-current={section.test(location) ? "page" : undefined}
@@ -165,7 +178,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
         ))}
       </nav>
-      <ChatPanel open={asking} onClose={() => setAsking(false)} />
       <DosePanel open={logging} onClose={() => setLogging(false)} />
     </div>
   );

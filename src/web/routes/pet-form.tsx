@@ -154,6 +154,7 @@ function DeletePet({ pet }: { pet: Pet }) {
     mutationFn: () => api(`/pets/${pet.id}`, { method: "DELETE" }),
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: ["pets", pet.id] });
+      queryClient.removeQueries({ queryKey: ["chats"] });
       void queryClient.invalidateQueries({ queryKey: ["pets"] });
     },
   });
@@ -177,7 +178,8 @@ function DeletePet({ pet }: { pet: Pet }) {
           }}
         >
           <p className="text-foreground-secondary">
-            This permanently removes {pet.name}'s profile and records. Existing backups still contain them.
+            This permanently removes {pet.name}'s profile, records and saved chats for everyone. Existing backups still
+            contain them.
           </p>
           <Field label={`Type ${pet.name} to confirm`} htmlFor="confirm-name">
             <Input id="confirm-name" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />

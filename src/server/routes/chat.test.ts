@@ -241,3 +241,69 @@ test("what is current and what is due go by the reader's day, not the server's",
   expect(past).toMatchObject({ state: "past" });
   expect(past).not.toHaveProperty("nextDoseDue");
 });
+
+test("only a saved chat's owner can find, resume, update or delete it", async () => {
+  const { id: petId, call, token } = await start();
+  const other = await token({ email: "b@example.com" });
+  const turn = { question: "Her weight?", answer: "4 kg", state: "done" };
+  const body = { petId, title: "  Weight  ", turns: [{ ...turn, activity: "Thinking", error: "private" }] };
+  const created = await call("/api/chats", { method: "POST", body });
+  expect(created.status).toBe(201);
+  const summary = (await created.json()) as { id: number };
+  expect(summary).toMatchObject({ title: "Weight", revision: 1, petId });
+  expect(summary).not.toHaveProperty("turns");
+  const path = `/api/chats/${summary.id}`;
+  const read = await call(path);
+  expect(read.headers.get("cache-control")).toBe("no-store");
+  expect(await read.json()).toEqual({ ...summary, turns: [turn] });
+  expect(await (await call("/api/chats")).json()).toEqual([summary]);
+  expect(await (await call("/api/chats", { jwt: other })).json()).toEqual([]);
+  const edit = {
+    ...body,
+    revision: 1,
+    title: "Weight check",
+    turns: [turn, { ...turn, state: "stopped" }],
+    petId: 999,
+  };
+  for (const method of ["GET", "PUT", "DELETE"]) {
+    expect((await call(path, { method, jwt: other, body: method === "PUT" ? edit : undefined })).status).toBe(404);
+  }
+  expect((await call(path, { method: "PUT", body: edit })).status).toBe(200);
+  expect((await call(path, { method: "PUT", body: { ...edit, title: "Stale" } })).status).toBe(409);
+  expect(await (await call(path)).json()).toMatchObject({
+    title: "Weight check",
+    revision: 2,
+    petId,
+    turns: edit.turns,
+  });
+  expect((await call(path, { method: "DELETE" })).status).toBe(204);
+  expect((await call(path)).status).toBe(404);
+  expect((await call(path, { method: "PUT", body: edit })).status).toBe(404);
+});
+
+test("a temporary chat leaves no history, and deleting a pet removes its saved chats", async () => {
+  const {
+    id: petId,
+    call,
+    ask,
+  } = await start(async function* () {
+    yield text("Fine.");
+  });
+  await (await ask()).text();
+  expect(await (await call("/api/chats")).json()).toEqual([]);
+  const turn = { question: "Hello", answer: "Fine.", state: "done" };
+  const save = (changes: object) =>
+    call("/api/chats", { method: "POST", body: { petId, title: "Hello", turns: [turn], ...changes } });
+  for (const changes of [
+    { title: " " },
+    { turns: [] },
+    { turns: [{ ...turn, state: "answering" }] },
+    { turns: [{ ...turn, answer: " " }] },
+  ]) {
+    expect((await save(changes)).status).toBe(400);
+  }
+  expect((await save({})).status).toBe(201);
+  expect((await call(`/api/pets/${petId}`, { method: "DELETE" })).status).toBe(204);
+  expect(await (await call("/api/chats")).json()).toEqual([]);
+  expect((await save({})).status).toBe(404);
+});
