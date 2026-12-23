@@ -2,7 +2,7 @@ import { Check } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "wouter";
 import type { PetHealth } from "../../server/routes/health";
-import { formatTime, localTime, localToday } from "../../shared/dates";
+import { addDays, formatDate, formatTime, localTime, localToday } from "../../shared/dates";
 import { DOSE_AMOUNT_LABEL, doseAmounts, doseText, usualDose } from "../../shared/dosing";
 import { isCurrentMedication } from "../../shared/health";
 import { doseWhen } from "../../shared/interactions";
@@ -31,6 +31,10 @@ function minutesAgo(minutes: number) {
   const then = new Date(Date.now() - minutes * 60_000);
   return { date: localToday(then), time: localTime(then) };
 }
+
+/** Which day a dose was given, when it wasn't today. */
+const dayLabel = (day: string, today: string) =>
+  day === today ? null : day === addDays(today, -1) ? "Yesterday" : formatDate(day);
 
 /** The unit a medication's doses are counted in, or null when they are only described. */
 const unitOf = (course: Course) => (course.doseUnit && course.doseUnit !== "other" ? course.doseUnit : null);
@@ -88,7 +92,12 @@ function DoseFields({ petId, name, onDone }: { petId: number; name: string; onDo
   const dayAgo = minutesAgo(24 * 60);
   const recent = courses
     .flatMap((c) => c.doses.map((d) => ({ ...d, drug: c.drug })))
-    .filter((d) => d.date === today || (d.date === dayAgo.date && d.time != null && d.time >= dayAgo.time))
+    .filter(
+      (d) =>
+        d.date === today ||
+        // By date and time together: the night after the clocks go forward, a day back is two dates ago.
+        (d.time != null && (d.date > dayAgo.date || (d.date === dayAgo.date && d.time >= dayAgo.time))),
+    )
     .sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? "").localeCompare(a.time ?? "") || b.id - a.id);
   const allGiven =
     course?.dosesPerDay != null && course.doses.filter((d) => d.date === today).length >= course.dosesPerDay;
@@ -118,8 +127,7 @@ function DoseFields({ petId, name, onDone }: { petId: number; name: string; onDo
     }
     setErrors(found);
     if (!course || Object.keys(found).length > 0) return;
-    const amount =
-      dose !== "other" ? dose.slice(1) : unit ? doseText(Number(typed.toFixed(3)), unit) : form.amount.trim() || null;
+    const amount = dose !== "other" ? dose.slice(1) : unit ? doseText(typed, unit) : form.amount.trim() || null;
     setLogged(null);
     log.mutate(
       { medicationId: course.id, ...at, dose: amount, override },
@@ -288,9 +296,7 @@ function DoseFields({ petId, name, onDone }: { petId: number; name: string; onDo
                   {d.dose && <span className="text-muted-foreground"> · {d.dose}</span>}
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground">
-                  {[d.date !== today && "Yesterday", d.time && formatTime(d.time), d.author]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {[dayLabel(d.date, today), d.time && formatTime(d.time), d.author].filter(Boolean).join(" · ")}
                 </span>
               </li>
             ))}

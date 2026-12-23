@@ -96,9 +96,9 @@ const course = (drug: string, fields: object = {}) => ({
 
 type View = "dashboard" | "health";
 
-/** The API at noon on Nov 26, 2026, with Miso, and Pepper, who has passed away. */
-async function start() {
-  setSystemTime(new Date(2026, 10, 26, 12));
+/** The API at noon on Nov 26, 2026 unless told otherwise, with Miso, and Pepper, who has passed away. */
+async function start(now = new Date(2026, 10, 26, 12)) {
+  setSystemTime(now);
   const api = await startApi();
   const { call } = api;
   const post = async (path: string, body: object) =>
@@ -843,8 +843,57 @@ test("a new medication says what its doses are measured in, and logging one star
   pick("Dose", "Another amount…");
   submit();
   expect(panel.getByText("Enter a number above 0")).toBeTruthy();
-  rtl.fireEvent.change(panel.getByLabelText("Amount in ml"), { target: { value: "0.3" } });
+  rtl.fireEvent.change(panel.getByLabelText("Amount in ml"), { target: { value: "0.0625" } });
   submit();
-  await rtl.waitFor(() => expect(doses().at(-1)).toMatchObject({ dose: "0.3 ml" }));
+  // Kept as typed, never rounded.
+  await rtl.waitFor(() => expect(doses().at(-1)).toMatchObject({ dose: "0.0625 ml" }));
   expect(doses()).toHaveLength(2);
+});
+
+test("the last day's doses are all listed on the night after the clocks go forward", async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  try {
+    // 24 hours before half past midnight on the 30th is 23:30 on the 28th: the 29th had only 23 hours.
+    const { post, miso } = await start(new Date(2026, 2, 30, 0, 30));
+    const id = await post(`/api/pets/${miso}/medications`, course("Methimazole"));
+    for (const [date, time] of [
+      ["2026-03-28", "23:00"],
+      ["2026-03-28", "23:45"],
+      ["2026-03-29", "20:00"],
+    ]) {
+      await post(`/api/medications/${id}/doses`, { date, time, notes: "" });
+    }
+    const { panel } = await openPanel(`/pets/${miso}`);
+    const list = await panel.findByRole("list", { name: "Given to Miso in the last 24 hours" });
+    expect(rtl.within(list).getAllByRole("listitem").map(text)).toEqual([
+      "MethimazoleYesterday · 8:00 PM · a",
+      "MethimazoleMar 28, 2026 · 11:45 PM · a",
+    ]);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("a dose's amount is in its log, survives a correction to its notes, and can be corrected itself", async () => {
+  const { post, miso, doses } = await start();
+  const id = await post(`/api/pets/${miso}/medications`, course("Methimazole"));
+  await post(`/api/medications/${id}/doses`, { date: "2026-11-26", time: "08:00", dose: "1/2 pill", notes: "" });
+  show("health", miso);
+  const row = async () => text((await page.findByText("Methimazole")).closest("li")!);
+  expect(await row()).toContain("Nov 26, 2026 at 8:00 AM · 1/2 pill · a");
+  const correct = (label: string, value: string) => {
+    rtl.fireEvent.click(page.getByRole("button", { name: "Edit Methimazole dose of Nov 26, 2026", hidden: true }));
+    const dialog = rtl.within(page.getByRole("dialog", { name: "Edit dose" }));
+    expect(dialog.getByLabelText<HTMLInputElement>("Dose").value).toBe("1/2 pill");
+    rtl.fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+    rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  };
+  correct("Notes", "With food");
+  await rtl.waitFor(async () => expect(await row()).toContain("With food"));
+  expect(doses()).toMatchObject([{ dose: "1/2 pill", notes: "With food" }]);
+  correct("Dose", "1 pill");
+  await rtl.waitFor(async () => expect(await row()).toContain("8:00 AM · 1 pill · a"));
+  expect(doses()).toMatchObject([{ dose: "1 pill", notes: "With food" }]);
 });
