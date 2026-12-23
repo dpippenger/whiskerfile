@@ -6,6 +6,7 @@ import { authedWith, error, parseJson, type AppContext } from "./http";
 import { aiRoutes } from "./routes/ai";
 import { backupRoutes } from "./routes/backups";
 import { calendarRoutes } from "./routes/calendar";
+import { chatRoutes } from "./routes/chat";
 import { fileRoutes } from "./routes/files";
 import { healthRoutes } from "./routes/health";
 import { labImportRoutes } from "./routes/lab-import";
@@ -33,6 +34,7 @@ export function apiRoutes(ctx: AppContext, authenticate: Authenticate) {
     },
     ...aiRoutes(ctx, authed),
     ...backupRoutes(ctx, authed),
+    ...chatRoutes(ctx, authed),
     ...fileRoutes(ctx, authed),
     ...petRoutes(ctx, authed),
     ...recordRoutes(ctx, authed),
