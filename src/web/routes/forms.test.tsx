@@ -166,7 +166,7 @@ test("a medication with a half-typed stop date or number is not saved as if it w
   rtl.fireEvent.click(await page.findByRole("button", { name: "Edit Amoxicillin" }));
   const form = dialog("Edit medication");
   const stopped = form.getByLabelText("Stopped");
-  const amount = form.getByLabelText("Amount per dose");
+  const amount = form.getByLabelText("Usual dose");
   const length = form.getByLabelText("Course length");
   halfClear(stopped);
   setBadInput(amount, true);

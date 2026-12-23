@@ -13,6 +13,7 @@ import { settled, testQueryClient } from "../test-support";
 let rtl: typeof import("@testing-library/react/pure");
 let Dashboard: typeof import("./dashboard").Dashboard;
 let PetProfile: typeof import("./pet-profile").PetProfile;
+let AppShell: typeof import("../components/app-shell").AppShell;
 let wouter: typeof import("wouter");
 let memoryLocation: typeof import("wouter/memory-location").memoryLocation;
 let page: ReturnType<typeof within<typeof queries>>;
@@ -48,6 +49,7 @@ beforeAll(async () => {
   globals.IS_REACT_ACT_ENVIRONMENT = true;
   ({ Dashboard } = await import("./dashboard"));
   ({ PetProfile } = await import("./pet-profile"));
+  ({ AppShell } = await import("../components/app-shell"));
   wouter = await import("wouter");
   ({ memoryLocation } = await import("wouter/memory-location"));
 });
@@ -94,9 +96,9 @@ const course = (drug: string, fields: object = {}) => ({
 
 type View = "dashboard" | "health";
 
-/** The API at noon on Nov 26, 2026, with Miso, and Pepper, who has passed away. */
-async function start() {
-  setSystemTime(new Date(2026, 10, 26, 12));
+/** The API at noon on Nov 26, 2026 unless told otherwise, with Miso, and Pepper, who has passed away. */
+async function start(now = new Date(2026, 10, 26, 12)) {
+  setSystemTime(now);
   const api = await startApi();
   const { call } = api;
   const post = async (path: string, body: object) =>
@@ -473,22 +475,16 @@ test("the Health tab shows when each supply runs out, records a refill, and corr
   expect(screen.supplies()).toHaveLength(4);
 });
 
-test("the medication form takes the amount per dose, the refills and the days of warning as typed", async () => {
+test("the medication form takes the usual dose, the refills and the days of warning as typed", async () => {
   const screen = await openSupplies("health");
   rtl.fireEvent.click(await page.findByRole("button", { name: "Edit Atenolol" }));
   const dialog = rtl.within(page.getByRole("dialog", { name: "Edit medication" }));
   const input = (label: string) => dialog.getByLabelText<HTMLInputElement>(label);
-  expect(input("Amount per dose").value).toBe("1");
+  expect(input("Usual dose").value).toBe("1");
   expect(input("Refills remaining").value).toBe("");
   expect(input("Warn when supply is under").value).toBe("7");
 
-  // The estimate is so much a dose, so many doses a day: one without the other is refused.
-  rtl.fireEvent.change(input("Doses per day"), { target: { value: "" } });
-  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-  expect(dialog.getByText("Enter the doses per day too")).toBeTruthy();
-
-  rtl.fireEvent.change(input("Doses per day"), { target: { value: "1" } });
-  rtl.fireEvent.change(input("Amount per dose"), { target: { value: "0.25" } });
+  rtl.fireEvent.change(input("Usual dose"), { target: { value: "0.25" } });
   rtl.fireEvent.change(input("Refills remaining"), { target: { value: "3" } });
   rtl.fireEvent.change(input("Warn when supply is under"), { target: { value: "" } });
   rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
@@ -647,4 +643,257 @@ test("interaction rules are set on the medication form, shown from both sides, a
   rtl.fireEvent.click(again.getByRole("button", { name: "Save" }));
   await rtl.waitFor(async () => expect(await row("Bravecto")).not.toContain("Not to be given"));
   expect(await row("Methimazole")).toContain("Keep 6 hours apart from Milbemax");
+});
+
+/** Opens the "Log a dose" panel from the page at `path`. */
+async function openPanel(path: string) {
+  const route = memoryLocation({ path });
+  page = rtl.within(document.body);
+  rtl.render(
+    <QueryClientProvider client={testQueryClient()}>
+      <wouter.Router hook={route.hook} searchHook={route.searchHook}>
+        <AppShell>{null}</AppShell>
+      </wouter.Router>
+    </QueryClientProvider>,
+  );
+  // One in the sidebar and one in the phone's top bar; the DOM here has no styles to hide either.
+  rtl.fireEvent.click(page.getAllByRole("button", { name: "Log a dose" })[0]!);
+  const panel = rtl.within(page.getByRole("dialog", { name: "Log a dose" }));
+  await panel.findByLabelText("Pet");
+  const pick = (label: string, option: string) => {
+    const select = panel.getByLabelText<HTMLSelectElement>(label);
+    const found = [...select.options].find((o) => o.text === option);
+    if (!found) throw new Error(`${label} offers ${options(label).join(", ")}`);
+    rtl.fireEvent.change(select, { target: { value: found.value } });
+  };
+  const options = (label: string) => [...panel.getByLabelText<HTMLSelectElement>(label).options].map((o) => o.text);
+  const chosen = (label: string) => panel.getByLabelText<HTMLSelectElement>(label).selectedOptions[0]?.text;
+  const submit = () => rtl.fireEvent.click(panel.getByRole("button", { name: "Log dose" }));
+  return { panel, pick, options, chosen, submit };
+}
+
+test("the side panel logs a dose from picks of pet, medication, dose and time", async () => {
+  const { post, miso, doses } = await start();
+  const methimazole = await post(`/api/pets/${miso}/medications`, course("Methimazole", { dose: "2.5 mg" }));
+  await post(`/api/pets/${miso}/medications`, course("Atenolol"));
+  await post(`/api/pets/${miso}/medications`, course("Cefalexin", { endDate: "2026-02-10" }));
+  await post(`/api/medications/${methimazole}/doses`, {
+    date: "2026-11-25",
+    time: "22:00",
+    dose: "1.25 mg",
+    notes: "",
+  });
+  await post(`/api/medications/${methimazole}/doses`, { date: "2026-11-25", time: "09:00", notes: "" });
+  await post(`/api/medications/${methimazole}/doses`, { date: "2026-11-25", notes: "" });
+
+  const { panel, pick, options, chosen, submit } = await openPanel("/");
+  // Pepper has passed away. With no pet's page open nothing is assumed.
+  expect(options("Pet")).toEqual(["Choose a pet", "Miso"]);
+  await panel.findByLabelText("Medication");
+  expect(options("Medication")).toEqual(["Choose a medication", "Atenolol", "Methimazole", "Cefalexin"]);
+  expect(chosen("Medication")).toBe("Choose a medication");
+  submit();
+  expect(panel.getByText("Choose a medication", { selector: "p" })).toBeTruthy();
+  expect(doses()).toHaveLength(3);
+
+  // Only amounts the household has entered are offered, the label's first and already picked.
+  pick("Medication", "Methimazole");
+  expect(options("Dose")).toEqual(["2.5 mg (usual)", "1.25 mg", "Another amount…"]);
+  expect(chosen("Time")).toBe("Now");
+  // Now is when it is logged, not when the panel was opened.
+  setSystemTime(new Date(2026, 10, 26, 12, 3));
+  submit();
+  expect((await panel.findByText(/^Logged/)).textContent).toBe("Logged Methimazole, 2.5 mg · Nov 26, 2026 at 12:03 PM");
+  expect(doses().at(-1)).toMatchObject({
+    medicationId: methimazole,
+    date: "2026-11-26",
+    time: "12:03",
+    dose: "2.5 mg",
+  });
+  const recent = () =>
+    rtl
+      .within(panel.getByRole("list", { name: "Given to Miso in the last 24 hours" }))
+      .getAllByRole("listitem")
+      .map(text);
+  await rtl.waitFor(() => expect(recent()[0]).toBe("Methimazole · 2.5 mg12:03 PM · a"));
+  // Yesterday evening's still counts; yesterday morning's is over a day ago, and one with no time isn't guessed at.
+  expect(recent().slice(1)).toEqual(["Methimazole · 1.25 mgYesterday · 10:00 PM · a"]);
+  // Ready for the next, with nothing picked: a second press logs nothing.
+  expect(chosen("Medication")).toBe("Choose a medication");
+  submit();
+  expect(doses()).toHaveLength(4);
+
+  // One with no dose on its label, typed in, given a while ago.
+  pick("Medication", "Atenolol");
+  rtl.fireEvent.change(panel.getByLabelText("Amount given"), { target: { value: "half a tablet" } });
+  pick("Time", "1 hour ago");
+  submit();
+  await rtl.waitFor(() =>
+    expect(doses().at(-1)).toMatchObject({ date: "2026-11-26", time: "11:03", dose: "half a tablet" }),
+  );
+});
+
+test("the side panel starts on the open pet and its only medication, and takes a typed time", async () => {
+  const { post, miso, doses } = await start();
+  const zeus = await post("/api/pets", pet("Zeus"));
+  await post(`/api/pets/${zeus}/medications`, course("Gabapentin", { dose: "50 mg" }));
+  const { panel, pick, chosen, submit } = await openPanel(`/pets/${zeus}/weight`);
+  expect(chosen("Pet")).toBe("Zeus");
+  await panel.findByLabelText("Medication");
+  expect(chosen("Medication")).toBe("Gabapentin");
+
+  pick("Time", "Another time…");
+  rtl.fireEvent.change(panel.getByLabelText("Date given"), { target: { value: "2026-11-27" } });
+  submit();
+  expect(panel.getByText("Can't be in the future")).toBeTruthy();
+  rtl.fireEvent.change(panel.getByLabelText("Date given"), { target: { value: "2026-11-25" } });
+  rtl.fireEvent.change(panel.getByLabelText("Time given"), { target: { value: "21:30" } });
+  submit();
+  await rtl.waitFor(() => expect(doses()).toMatchObject([{ date: "2026-11-25", time: "21:30", dose: "50 mg" }]));
+
+  // A pet with nothing on record is sent to where a medication is added.
+  pick("Pet", "Miso");
+  expect((await panel.findByRole("link", { name: "Miso's page" })).getAttribute("href")).toBe(`/pets/${miso}/health`);
+});
+
+test("the side panel warns of a broken rule and of a day's doses already given", async () => {
+  const { post, miso, doses } = await start();
+  const sucralfate = await post(`/api/pets/${miso}/medications`, course("Sucralfate", { dosesPerDay: 1 }));
+  const methimazole = await post(
+    `/api/pets/${miso}/medications`,
+    course("Methimazole", { interactions: [{ medicationId: sucralfate, hoursApart: 2 }] }),
+  );
+  await post(`/api/medications/${sucralfate}/doses`, { date: "2026-11-26", time: "11:30", notes: "" });
+  const { panel, pick, submit } = await openPanel(`/pets/${miso}`);
+  await panel.findByLabelText("Medication");
+  pick("Medication", "Sucralfate");
+  expect(panel.getByText("Today's dose is already logged.")).toBeTruthy();
+
+  pick("Medication", "Methimazole");
+  submit();
+  expect(text(await panel.findByRole("alert"))).toContain("Methimazole was not logged");
+  expect(doses()).toHaveLength(1);
+  // The warning is about that dose; picking another time asks again.
+  pick("Time", "15 minutes ago");
+  expect(panel.queryByRole("alert")).toBeNull();
+  submit();
+  rtl.fireEvent.click(await panel.findByRole("button", { name: "Give anyway" }));
+  await rtl.waitFor(() => expect(doses().at(-1)).toMatchObject({ medicationId: methimazole, time: "11:45" }));
+});
+
+test("a new medication says what its doses are measured in, and logging one starts on its usual dose", async () => {
+  const { post, miso, db, doses } = await start();
+  const saved = () => db.select().from(medications).all().at(-1);
+  show("health", miso);
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Add record" }));
+  rtl.fireEvent.click(
+    rtl.within(page.getByRole("dialog", { name: "Add record" })).getByRole("button", { name: /^Medication/ }),
+  );
+  const form = rtl.within(page.getByRole("dialog", { name: "Add medication" }));
+  const set = (label: string, value: string) => rtl.fireEvent.change(form.getByLabelText(label), { target: { value } });
+  const offered = () => [...form.getByLabelText<HTMLSelectElement>("Usual dose").options].map((o) => o.text);
+  set("Medication", "Methimazole");
+  set("Strength on the label", "2.5 mg");
+  rtl.fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(form.getByText("Choose how a dose is measured")).toBeTruthy();
+  expect(saved()).toBeUndefined();
+
+  set("Measured in", "ml");
+  expect(offered().slice(0, 4)).toEqual(["Not set", "0.25 ml", "0.5 ml", "0.75 ml"]);
+  set("Usual dose", "0.75");
+  // An amount in ml means nothing in pills, so it goes with the unit.
+  set("Measured in", "pill");
+  expect(form.getByLabelText<HTMLSelectElement>("Usual dose").value).toBe("");
+  expect(offered().slice(0, 7)).toEqual([
+    "Not set",
+    "1/4 pill",
+    "1/2 pill",
+    "3/4 pill",
+    "1 pill",
+    "1 1/2 pills",
+    "2 pills",
+  ]);
+  set("Usual dose", "0.5");
+  rtl.fireEvent.click(form.getByRole("button", { name: "Save" }));
+  await rtl.waitFor(() => expect(saved()).toMatchObject({ doseUnit: "pill", amountPerDose: 0.5, dose: "2.5 mg" }));
+  const row = async () => text((await page.findByText("Methimazole")).closest("li")!);
+  expect(await row()).toContain("1/2 pill (2.5 mg)");
+  // Supply is tracked by the day, which this one isn't.
+  expect(page.queryByRole("button", { name: "Update Methimazole supply" })).toBeNull();
+  await settled(rtl.cleanup);
+
+  await post(`/api/pets/${miso}/medications`, course("Amoxicillin", { doseUnit: "ml", dose: "50 mg/ml" }));
+  const { panel, pick, options, chosen, submit } = await openPanel(`/pets/${miso}`);
+  await panel.findByLabelText("Medication");
+  pick("Medication", "Methimazole");
+  expect(chosen("Dose")).toBe("1/2 pill (usual)");
+  // Strayed from this once; the usual dose stays as it was.
+  pick("Dose", "1 pill");
+  submit();
+  await rtl.waitFor(() => expect(doses().at(-1)).toMatchObject({ dose: "1 pill" }));
+  await panel.findByText(/^Logged Methimazole, 1 pill/);
+  pick("Medication", "Methimazole");
+  expect(chosen("Dose")).toBe("1/2 pill (usual)");
+
+  // With no usual dose none is assumed, least of all the first in the list.
+  pick("Medication", "Amoxicillin");
+  expect(options("Dose").slice(0, 3)).toEqual(["Choose the dose", "0.25 ml", "0.5 ml"]);
+  submit();
+  expect(panel.getByText("Choose the dose", { selector: "p" })).toBeTruthy();
+  pick("Dose", "Another amount…");
+  submit();
+  expect(panel.getByText("Enter a number above 0")).toBeTruthy();
+  rtl.fireEvent.change(panel.getByLabelText("Amount in ml"), { target: { value: "0.0625" } });
+  submit();
+  // Kept as typed, never rounded.
+  await rtl.waitFor(() => expect(doses().at(-1)).toMatchObject({ dose: "0.0625 ml" }));
+  expect(doses()).toHaveLength(2);
+});
+
+test("the last day's doses are all listed on the night after the clocks go forward", async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  try {
+    // 24 hours before half past midnight on the 30th is 23:30 on the 28th: the 29th had only 23 hours.
+    const { post, miso } = await start(new Date(2026, 2, 30, 0, 30));
+    const id = await post(`/api/pets/${miso}/medications`, course("Methimazole"));
+    for (const [date, time] of [
+      ["2026-03-28", "23:00"],
+      ["2026-03-28", "23:45"],
+      ["2026-03-29", "20:00"],
+    ]) {
+      await post(`/api/medications/${id}/doses`, { date, time, notes: "" });
+    }
+    const { panel } = await openPanel(`/pets/${miso}`);
+    const list = await panel.findByRole("list", { name: "Given to Miso in the last 24 hours" });
+    expect(rtl.within(list).getAllByRole("listitem").map(text)).toEqual([
+      "MethimazoleYesterday · 8:00 PM · a",
+      "MethimazoleMar 28, 2026 · 11:45 PM · a",
+    ]);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("a dose's amount is in its log, survives a correction to its notes, and can be corrected itself", async () => {
+  const { post, miso, doses } = await start();
+  const id = await post(`/api/pets/${miso}/medications`, course("Methimazole"));
+  await post(`/api/medications/${id}/doses`, { date: "2026-11-26", time: "08:00", dose: "1/2 pill", notes: "" });
+  show("health", miso);
+  const row = async () => text((await page.findByText("Methimazole")).closest("li")!);
+  expect(await row()).toContain("Nov 26, 2026 at 8:00 AM · 1/2 pill · a");
+  const correct = (label: string, value: string) => {
+    rtl.fireEvent.click(page.getByRole("button", { name: "Edit Methimazole dose of Nov 26, 2026", hidden: true }));
+    const dialog = rtl.within(page.getByRole("dialog", { name: "Edit dose" }));
+    expect(dialog.getByLabelText<HTMLInputElement>("Dose").value).toBe("1/2 pill");
+    rtl.fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+    rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  };
+  correct("Notes", "With food");
+  await rtl.waitFor(async () => expect(await row()).toContain("With food"));
+  expect(doses()).toMatchObject([{ dose: "1/2 pill", notes: "With food" }]);
+  correct("Dose", "1 pill");
+  await rtl.waitFor(async () => expect(await row()).toContain("8:00 AM · 1 pill · a"));
+  expect(doses()).toMatchObject([{ dose: "1 pill", notes: "With food" }]);
 });

@@ -15,6 +15,7 @@ import {
   vaccineStatus,
   type DueStatus,
 } from "../../shared/health";
+import { describeDose, usualDose } from "../../shared/dosing";
 import { doseWhen, ruleLabel } from "../../shared/interactions";
 import { supplyStatus } from "../../shared/supply";
 import { Badge } from "./ui/badge";
@@ -107,7 +108,8 @@ function DoseLog({ course, onEdit }: { course: Course; onEdit: (editing: HealthE
         <li key={dose.id} className="flex items-center gap-3">
           <div className="min-w-0 flex-1 text-xs">
             <p>
-              {doseWhen(dose)} <span className="text-muted-foreground">· {dose.author}</span>
+              {doseWhen(dose)}
+              {dose.dose && ` · ${dose.dose}`} <span className="text-muted-foreground">· {dose.author}</span>
             </p>
             {dose.notes && <p className="whitespace-pre-wrap text-foreground-secondary">{dose.notes}</p>}
           </div>
@@ -244,10 +246,10 @@ export function HealthTab({
               rule.hoursApart == null &&
               stateOf(m) === "current" &&
               current.some((other) => other.id === rule.medicationId && stateOf(other) === "current");
-            // The latest refill or count is what is on hand; the estimate needs an amount per dose too.
+            // The latest refill or count is what is on hand; the estimate needs the usual dose and doses per day too.
             const counted = m.supplies[0];
             const supply = supplyStatus(m, counted ?? null, today, deceasedOn);
-            const supplyTracked = m.amountPerDose != null;
+            const supplyTracked = m.amountPerDose != null && m.dosesPerDay != null;
             return (
               <Row key={m.id} label={m.drug} onEdit={() => onEdit({ mode: "medication", record: m })}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -261,10 +263,10 @@ export function HealthTab({
                       {ruleLabel(rule)}
                     </Badge>
                   ))}
-                  {(m.dose || m.frequency) && (
+                  {(describeDose(m) || m.frequency) && (
                     <span className="text-foreground-secondary">
                       {" "}
-                      · {[m.dose, m.frequency].filter(Boolean).join(", ")}
+                      · {[describeDose(m), m.frequency].filter(Boolean).join(", ")}
                     </span>
                   )}
                 </p>
@@ -285,7 +287,7 @@ export function HealthTab({
                 {supplyTracked && (
                   <p className={sub}>
                     {counted ? `${counted.quantity} on hand on ${formatDate(counted.date)}` : "Supply not counted yet"}
-                    {` · ${m.amountPerDose} a dose`}
+                    {` · ${m.doseUnit && m.doseUnit !== "other" ? usualDose(m) : m.amountPerDose} a dose`}
                     {m.refillsRemaining != null && ` · ${refillsLabel(m.refillsRemaining)}`}
                   </p>
                 )}
@@ -350,7 +352,7 @@ export function HealthTab({
                   <Row key={`m${m.id}`} muted label={m.drug} onEdit={() => onEdit({ mode: "medication", record: m })}>
                     <p className="text-sm">
                       {m.drug}
-                      {m.dose && ` · ${m.dose}`}
+                      {describeDose(m) && ` · ${describeDose(m)}`}
                     </p>
                     <p className="text-xs">
                       Medication · {formatDate(m.startDate)}

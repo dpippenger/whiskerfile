@@ -27,7 +27,7 @@ export function Compare() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [axis, setAxis] = useState<CompareAxis>("date");
   const [hidden, setHidden] = useState<number[]>([]);
-  const [chosenZoom, setZoom] = useState<ZoomWindow | null>(null);
+  const [zoom, setZoom] = useState<ZoomWindow | null>(null);
   const [pointed, setPointed] = useState<number | null>(null);
 
   const metric = chosen ?? metrics.data?.[0]?.key ?? null;
@@ -80,8 +80,13 @@ export function Compare() {
 
   const error = metrics.error ?? pets.error ?? series.error;
   const xs = useMemo(() => result?.plotted.flatMap((p) => p.points.map((pt) => pt.x)) ?? [], [result]);
-  // Hiding the pet with the latest readings can leave the chosen period empty; then everything is shown.
-  const zoom = chosenZoom && xs.some((x) => x >= chosenZoom[0] && x <= chosenZoom[1]) ? chosenZoom : null;
+  const hide = (petId: number) => {
+    setHidden((h) => [...h, petId]);
+    // The part in view may have been this pet's alone; then everything is shown. A stretch the reader
+    // chose between the readings left is still theirs to look at until a pet is hidden.
+    const left = result?.plotted.filter((p) => p.petId !== petId).flatMap((p) => p.points.map((pt) => pt.x)) ?? [];
+    if (zoom && !left.some((x) => x >= zoom[0] && x <= zoom[1])) setZoom(null);
+  };
   const hasLimits = result?.plotted.some((p) => p.points.some((pt) => pt.comparator != null)) ?? false;
   const latestOf = (petId: number) => {
     const last = result?.plotted.find((p) => p.petId === petId)?.points.at(-1);
@@ -172,7 +177,7 @@ export function Compare() {
                       type="button"
                       aria-pressed={on}
                       title={on ? "Hide this pet" : "Show this pet"}
-                      onClick={() => setHidden((h) => (on ? [...h, p.id] : h.filter((id) => id !== p.id)))}
+                      onClick={() => (on ? hide(p.id) : setHidden((h) => h.filter((id) => id !== p.id)))}
                       onPointerEnter={(e) => e.pointerType === "mouse" && setPointed(p.id)}
                       onPointerLeave={() => setPointed(null)}
                       className={cn(

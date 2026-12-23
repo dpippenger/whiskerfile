@@ -257,6 +257,55 @@ test("doses given are logged with their date and author, and can be corrected or
   expect((await doses()).map((d) => d.date)).toEqual(["2026-02-28", "2026-01-31"]);
 });
 
+test("a dose keeps how much was given: the label's dose unless told otherwise", async () => {
+  const { call, json, petId, health } = await setup();
+  const { id } = await json<{ id: number }>(
+    call(`/api/pets/${petId}/medications`, { method: "POST", body: medication({ dose: "2.5 mg" }) }),
+  );
+  const log = (body: object) =>
+    json<{ id: number }>(
+      call(`/api/medications/${id}/doses`, { method: "POST", body: { date: "2026-11-06", notes: null, ...body } }),
+    );
+  const label = await log({ time: "08:00" });
+  const half = await log({ time: "09:00", dose: " 1.25 mg " });
+  await log({ time: "10:00", dose: null });
+  const amounts = async () => (await health()).medications[0]!.doses.map((d) => d.dose);
+  expect(await amounts()).toEqual([null, "1.25 mg", "2.5 mg"]);
+
+  // A new label dose doesn't rewrite what was given before it.
+  await call(`/api/medications/${id}`, { method: "PUT", body: medication({ dose: "5 mg" }) });
+  expect(await amounts()).toEqual([null, "1.25 mg", "2.5 mg"]);
+
+  // Corrected, or left as it was by a body that doesn't mention it.
+  const fix = (dose: number, body: object) => call(`/api/medication-doses/${dose}`, { method: "PUT", body });
+  await fix(half.id, { date: "2026-11-06", time: "09:00", dose: "2 mg", notes: null });
+  await fix(label.id, { date: "2026-11-06", time: "08:00", notes: "With food" });
+  expect(await amounts()).toEqual([null, "2 mg", "2.5 mg"]);
+  expect((await fix(half.id, { date: "2026-11-06", dose: "x".repeat(61), notes: null })).status).toBe(400);
+});
+
+test("a medication keeps what its doses are measured in, and a dose is its usual amount unless told otherwise", async () => {
+  const { call, json, petId, health } = await setup();
+  const add = (body: object) => call(`/api/pets/${petId}/medications`, { method: "POST", body: medication(body) });
+  // A usual dose needs no doses per day, so one given as needed, or on an interval, can have one.
+  const pills = await json<{ id: number }>(add({ dose: "2.5 mg", doseUnit: "pill", amountPerDose: 0.5 }));
+  expect(pills).toMatchObject({ doseUnit: "pill", amountPerDose: 0.5, dose: "2.5 mg" });
+  const log = async (id: number) => {
+    await call(`/api/medications/${id}/doses`, { method: "POST", body: { date: "2026-11-06", notes: null } });
+    return (await health()).medications.find((m) => m.id === id)!.doses[0]!.dose;
+  };
+  expect(await log(pills.id)).toBe("1/2 pill");
+  // With no usual dose the strength is not taken for one.
+  const liquid = await json<{ id: number }>(add({ dose: "50 mg/ml", doseUnit: "ml" }));
+  expect(await log(liquid.id)).toBeNull();
+
+  const bad = await add({ doseUnit: "spoon" });
+  expect(bad.status).toBe(400);
+  expect(Object.keys((await json<{ fields: object }>(bad)).fields)).toEqual(["doseUnit"]);
+  // A body without one, as every body was before, has none.
+  expect(await json(add({}))).toMatchObject({ doseUnit: null });
+});
+
 test("a medication that doesn't repeat can have doses logged too, and deleting it removes them", async () => {
   const { call, json, petId, health, db } = await setup();
   const { id } = await json<{ id: number }>(
@@ -391,7 +440,7 @@ test("the pet list carries each repeating medication and each course, with the d
 const daily = (fields: object = {}) =>
   medication({ dosesPerDay: 2, amountPerDose: 0.5, refillsRemaining: 2, supplyWarnDays: 7, ...fields });
 
-test("a medication keeps the supply figures it is given, and an amount per dose needs doses per day", async () => {
+test("a medication keeps the supply figures it is given", async () => {
   const { call, json, petId, health } = await setup();
   const created = await call(`/api/pets/${petId}/medications`, { method: "POST", body: daily() });
   expect(created.status).toBe(201);
@@ -408,7 +457,6 @@ test("a medication keeps the supply figures it is given, and an amount per dose 
     [daily({ amountPerDose: 0 }), { amountPerDose: "Use a number above 0, with up to 3 decimals" }],
     [daily({ amountPerDose: 1e-10 }), { amountPerDose: "Use a number above 0, with up to 3 decimals" }],
     [daily({ amountPerDose: 0.0005 }), { amountPerDose: "Use a number above 0, with up to 3 decimals" }],
-    [daily({ dosesPerDay: null }), { amountPerDose: "Enter the doses per day too" }],
     [daily({ refillsRemaining: -1 }), { refillsRemaining: "Use a whole number from 0 to 99" }],
     [daily({ supplyWarnDays: 0 }), { supplyWarnDays: "Use a whole number of days from 1 to 365" }],
   ] as const) {

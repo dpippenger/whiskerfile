@@ -401,7 +401,10 @@ const health: [number, string, object][] = [
     "medications",
     {
       drug: "Methimazole",
-      dose: "2.5 mg",
+      dose: "5 mg",
+      doseUnit: "pill",
+      amountPerDose: 0.5,
+      dosesPerDay: 2,
       frequency: "Twice daily",
       startDate: daysAgo(12),
       endDate: null,
@@ -414,7 +417,9 @@ const health: [number, string, object][] = [
     "medications",
     {
       drug: "Amoxicillin",
-      dose: "50 mg",
+      dose: "50 mg/ml",
+      doseUnit: "ml",
+      amountPerDose: 1,
       frequency: "Twice daily",
       startDate: daysAgo(230),
       endDate: daysAgo(220),
@@ -460,6 +465,8 @@ const health: [number, string, object][] = [
     {
       drug: "Benazepril",
       dose: "2.5 mg",
+      doseUnit: "pill",
+      amountPerDose: 1,
       frequency: "Once daily",
       startDate: "2020-03-01",
       endDate: null,
@@ -472,15 +479,17 @@ for (const [petId, kind, body] of health) await call(`/pets/${petId}/${kind}`, "
 
 // Repeating treatments with their dose logs: Miso's flea treatment is overdue
 // and her wormer is due soon; Biscuit's was given last week.
-const repeating: [string, string, number, "week" | "month", number[]][] = [
-  ["Miso", "Flea and tick spot-on", 1, "month", [100, 68, 37]],
-  ["Miso", "Wormer", 3, "month", [170, 78]],
-  ["Biscuit", "Flea and tick chew", 12, "week", [7]],
+const repeating: [string, string, "pill" | "application", number, "week" | "month", number[]][] = [
+  ["Miso", "Flea and tick spot-on", "application", 1, "month", [100, 68, 37]],
+  ["Miso", "Wormer", "pill", 3, "month", [170, 78]],
+  ["Biscuit", "Flea and tick chew", "pill", 12, "week", [7]],
 ];
-for (const [name, drug, repeatEvery, repeatUnit, givenDaysAgo] of repeating) {
+for (const [name, drug, doseUnit, repeatEvery, repeatUnit, givenDaysAgo] of repeating) {
   const { id } = await call<{ id: number }>(`/pets/${idOf(name)}/medications`, "POST", {
     drug,
     dose: null,
+    doseUnit,
+    amountPerDose: 1,
     frequency: null,
     startDate: daysAgo(givenDaysAgo[0]!),
     endDate: null,
