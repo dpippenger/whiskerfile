@@ -3,8 +3,9 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { apiRoutes } from "./app";
-import { createAuthenticator } from "./auth";
+import { createAuthenticator, createMcpAuthenticator, type AuthOptions } from "./auth";
 import { openDb } from "./db";
+import { mcpRoutes } from "./mcp";
 import type { ReadLab } from "./import/claude";
 import type { PushTarget, SendPush } from "./push";
 import type { RenderPdf } from "./report/pdf";
@@ -77,12 +78,12 @@ export async function startApi(
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const other = await generateKeyPair("RS256");
   const { sqlite, db } = openDb(":memory:");
-  const authenticate = createAuthenticator(db, {
+  const auth: AuthOptions = {
     mode: "access",
     issuer: ISSUER,
     audience: AUDIENCE,
     keys: createLocalJWKSet({ keys: [await exportJWK(publicKey)] }),
-  });
+  };
   const root = await mkdtemp(join(tmpdir(), "whiskerfile-api-"));
   const dataDir = join(root, "data");
   const pushed: { endpoint: string; message: PushMessage; ownerEmail: string }[] = [];
@@ -102,7 +103,10 @@ export async function startApi(
     readLab: opts.readLab,
     push: { publicKey: PUSH_PUBLIC_KEY, send },
   };
-  const routes = apiRoutes(ctx, authenticate);
+  const routes = {
+    ...apiRoutes(ctx, createAuthenticator(db, auth)),
+    ...mcpRoutes(ctx, createMcpAuthenticator(db, auth)),
+  };
 
   const token = (
     claims: Record<string, unknown>,
@@ -149,5 +153,8 @@ export async function startApi(
   const timeouts: number[] = [];
   const server: FakeServer = { timeout: (_req, seconds) => timeouts.push(seconds) };
 
-  return { db, ctx, dataDir, token, call, timeouts, pushed, otherKey: other.privateKey };
+  /** Answers a whole request as it is, for a client that makes its own. */
+  const fetch = (req: Request) => dispatch(routes, req, server);
+
+  return { db, ctx, dataDir, token, call, fetch, timeouts, pushed, otherKey: other.privateKey };
 }
