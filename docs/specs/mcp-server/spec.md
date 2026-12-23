@@ -172,6 +172,8 @@ flowchart TD
 - `/mcp` and `/mcp/files` are the only routes a Service_Token opens.
 - A field added to a form's schema must be added to its Save_Tool; a test compares the two.
 - Medical records and tokens never go to the log.
+- The tools run only the record routes and read only uploads, each by the hash its own row holds. The AI provider's settings and its key file (`docs/specs/ai-providers/spec.md`) are out of their reach, and an Agent uses its own model, not the household's AI provider.
+- App_Tokens are rows in the database, so a restored Snapshot brings back one revoked since it was taken; the README says to check the list after a restore.
 
 ## Correctness Properties
 

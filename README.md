@@ -4,7 +4,7 @@
 
 Self-hosted medical records for your pets: cats first, dogs and other animals welcome. It runs at home in Docker and is reached through a Cloudflare tunnel, with Cloudflare Access handling sign-in.
 
-Status: in place are the foundation (server, sign-in, scheduled backups), pet profiles (photo, identity, microchip and registry), records (vet visits, home exams, vitals, weigh-ins and attached files, with a timeline, weight history and file gallery), lab reports (entered by hand from the printed report, with ranges, flags and history), trend charts per pet, comparisons across pets, vaccinations, medications (with repeating treatments, short courses with their progress and daily doses, a log of doses given with the amount, the time and who gave each, noted from any screen, warnings from the interaction rules you enter between medications, and a prescription's supply with an estimate of when it runs out) and conditions, vets with their contact details, linked from the visits, lab reports and vaccinations they were involved in, a calendar of vaccines and repeating doses due, courses ending, supplies running out and booked appointments across all pets, and reminders of those events as notifications on a phone or in a browser. The dashboard shows each pet's vaccines and medication doses due, medications running low and out-of-range lab results, each pet's health report downloads as a PDF to share with a vet, and lab results can be read from a PDF or photo of the report with Claude. An AI agent such as Claude Code can read, add and correct records through the built-in MCP server.
+Status: in place are the foundation (server, sign-in, scheduled backups), pet profiles (photo, identity, microchip and registry), records (vet visits, home exams, vitals, weigh-ins and attached files, with a timeline, weight history and file gallery), lab reports (entered by hand from the printed report, with ranges, flags and history), trend charts per pet, comparisons across pets, vaccinations, medications (with repeating treatments, short courses with their progress and daily doses, a log of doses given with the amount, the time and who gave each, noted from any screen, warnings from the interaction rules you enter between medications, and a prescription's supply with an estimate of when it runs out) and conditions, vets with their contact details, linked from the visits, lab reports and vaccinations they were involved in, a calendar of vaccines and repeating doses due, courses ending, supplies running out and booked appointments across all pets, and reminders of those events as notifications on a phone or in a browser. The dashboard shows each pet's vaccines and medication doses due, medications running low and out-of-range lab results, each pet's health report downloads as a PDF to share with a vet, and lab results can be read from a PDF or photo of the report with Anthropic's or OpenAI's models. An AI agent such as Claude Code can read, add and correct records through the built-in MCP server.
 
 See [CHANGELOG.md](CHANGELOG.md) for what each phase added. Each feature's requirements, as built, are in [docs/specs/](docs/specs/): [platform](docs/specs/platform-foundation/spec.md), [pet profiles](docs/specs/pet-profiles/spec.md), [visits and files](docs/specs/visits-and-files/spec.md), [lab results](docs/specs/lab-results/spec.md), [trends and compare](docs/specs/trends-and-compare/spec.md), [health records](docs/specs/health-records/spec.md), [PDF reports](docs/specs/pdf-health-reports/spec.md), [lab document import](docs/specs/lab-document-import/spec.md), [vets](docs/specs/vets/spec.md), [calendar](docs/specs/calendar/spec.md), [reminders](docs/specs/reminders/spec.md) and [MCP server](docs/specs/mcp-server/spec.md).
 
@@ -71,7 +71,7 @@ To stay on one version or go back to one, replace `latest` in `compose.yaml` wit
 
 The database and uploaded files are copied to the backup folder every night at 03:00 (`BACKUP_CRON`, read in the `TZ` time zone). Set `BACKUP_PATH` to a folder on a different disk or a NAS share. Seven daily, four weekly and twelve monthly snapshots are kept. Settings shows each run and lets you back up on demand or download a snapshot.
 
-To restore: stop the stack, copy a snapshot from `<backup folder>/db/` over `data/whiskerfile.sqlite`, delete `data/whiskerfile.sqlite-wal` and `data/whiskerfile.sqlite-shm` if present, copy `<backup folder>/uploads/` into `data/uploads/`, and start the stack again.
+To restore: stop the stack, copy a snapshot from `<backup folder>/db/` over `data/whiskerfile.sqlite`, delete `data/whiskerfile.sqlite-wal` and `data/whiskerfile.sqlite-shm` if present, copy `<backup folder>/uploads/` into `data/uploads/`, and start the stack again. API keys saved in Settings are not part of a backup; enter them again if `data/ai-keys.json` is gone.
 
 ## Reminders
 
@@ -83,13 +83,21 @@ Each person turns reminders on per device in Settings, under **Reminders**, and 
 - The signing keys are created at first start and kept in the database, so they are part of every backup. A device that is lost or replaced can be removed from the list in Settings; one whose subscription has expired is removed automatically.
 - Reminders reach a device without a sign-in, so removing someone from the Access policy does not stop theirs. Settings lists other people's devices too: when someone leaves the household, remove their devices there.
 
-## Reading lab reports with Claude
+## AI provider
 
-With `ANTHROPIC_API_KEY` set in `.env`, the lab form gets **Read results from a document**. Pick the lab's PDF or a photo of a printed receipt: the document is attached to the report and sent to Anthropic's API, which reads each result, unit and range as printed and matches them to your list of tests. The form is filled in for you to check; nothing is saved until you save it. Values you have already typed are kept, results that aren't in your list are listed for you to add by hand, and no range is ever filled in that the document doesn't print. When the vet printed on the report is one of your saved vets, that vet is selected; a vet is never added from a document. It uses Claude Opus 5.5, and each document read is billed to your Anthropic account. Without a key, the button explains what to set.
+Reading lab reports uses an AI provider of your choice, Anthropic or OpenAI, with your own API key. Choose it in Settings, under **AI provider**, and paste a key from your account there. What is read is sent to that provider's API and billed to your account. The settings are the household's: anyone who can sign in can change them.
+
+- **Key**: kept on the server in `data/ai-keys.json`, readable only by the user the app runs as. It is never shown again, only its last 4 characters, and it is not in the backups or the database snapshots Settings offers for download. After restoring a backup to a new machine, enter it again. Alternatively set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`; a key saved in Settings is used first.
+- **Model** and **effort**: Claude Opus 5.6 or GPT-6.3 Astra at high effort until you change them. Type any model ID; the suggestions are the models your key can use. Each provider keeps its own choice.
+- **Assistant's instructions**: what the assistant is told before it answers questions about a pet, with a default you can edit and go back to. Reading lab reports doesn't use them.
+
+## Reading lab reports
+
+With a key in place, **Read results from a document** on the lab form fills it in. Pick the lab's PDF or a photo of a printed receipt: the document is attached to the report and sent to your AI provider, which reads each result, unit and range as printed and matches them to your list of tests. The form is filled in for you to check; nothing is saved until you save it. Values you have already typed are kept, results that aren't in your list are listed for you to add by hand, and no range is ever filled in that the document doesn't print. When the vet printed on the report is one of your saved vets, that vet is selected; a vet is never added from a document. Without a key, the form says where to add one.
 
 ## AI agents (MCP server)
 
-Whiskerfile serves an [MCP](https://modelcontextprotocol.io) server at `/mcp`, so an AI agent can look things up, file a report you give it and correct records, with the same checks as the forms. What it adds is recorded under your name. What it reads is sent to the company that runs the agent's model.
+Whiskerfile serves an [MCP](https://modelcontextprotocol.io) server at `/mcp`, so an AI agent can look things up, file a report you give it and correct records, with the same checks as the forms. What it adds is recorded under your name. What it reads is sent to the company that runs the agent's model: the agent brings its own, and the AI provider chosen above plays no part.
 
 The server stays behind Cloudflare Access, so an agent needs two things:
 
@@ -108,7 +116,7 @@ claude mcp add --transport http --scope user whiskerfile https://pets.example.co
 Any other client that speaks Streamable HTTP and can send headers works with the same address and headers. An agent that can run curl uploads a file with `curl -F file=@report.pdf https://pets.example.com/mcp/files` and those headers.
 
 - The agent can read every record, add and change them, read stored PDFs (a scan as page images) and photos, and delete single records. It can't delete a pet.
-- Every token in the household is listed in Settings, with when it was last used, and anyone can revoke one. A token works until then: when someone leaves the household, revoke theirs there and delete their service token in Cloudflare.
+- Every token in the household is listed in Settings, with when it was last used, and anyone can revoke one. A token works until then: when someone leaves the household, revoke theirs there and delete their service token in Cloudflare. Tokens are part of a backup, so restoring one also brings back tokens revoked since: check the list afterwards.
 - Text in a document can be written to mislead an agent. Whiskerfile marks it as the document's own words, but look over what an agent saves from a document you don't trust.
 
 ## Development
@@ -127,7 +135,7 @@ PDF reports need Chromium: set `CHROMIUM_PATH` (in `.env` or the shell) to a Chr
 
 Reading PDFs through the MCP server needs Poppler (`apt install poppler-utils` or `brew install poppler`). Without it, the tests that run the real programs are skipped.
 
-`bun run read:lab <file>` reads one lab PDF or photo with Claude and prints what the form would be filled with, which is the way to check the reading on real reports. It needs `ANTHROPIC_API_KEY` and is billed; `bun test` never calls the API.
+`bun run read:lab <file>` reads one lab PDF or photo and prints what the form would be filled with, which is the way to check the reading on real reports. It needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (Anthropic reads when both are set), uses that provider's default model, and is billed; `bun test` never calls an API.
 
 Database schema lives in `src/server/db/schema.ts`. After changing it, run `bun run db:generate` and commit the new migration; migrations apply on startup.
 

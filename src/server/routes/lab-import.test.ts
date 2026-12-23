@@ -1,8 +1,10 @@
 import { expect, spyOn, test } from "bun:test";
 import type { Extraction, LabDraft } from "../../shared/lab-import";
 import { files, labReports, vets } from "../db/schema";
-import { READ_TIMEOUT_SECONDS, ReadLabError, type ReadLab } from "../import/claude";
-import { startApi } from "../test-support";
+import { READ_TIMEOUT_SECONDS } from "../ai/lab";
+import { AiError, type ReadLab } from "../ai/provider";
+import { NO_KEY } from "../ai/settings";
+import { fakeAi, startApi } from "../test-support";
 
 const EXTRACTION: Extraction = {
   date: "2026-11-06",
@@ -31,7 +33,7 @@ test("a document is read into a draft for the form, with the catalog offered to 
     seen.push({ mime: doc.mime, codes: catalog.map((a) => a.code), signal });
     return EXTRACTION;
   };
-  const { call, db, timeouts } = await startApi({ readLab });
+  const { call, db, timeouts } = await startApi({ connectAi: fakeAi({ readLab }) });
   const res = await call("/api/labs/import", { method: "POST", body: form(PDF) });
   expect(res.status).toBe(200);
   const draft = (await res.json()) as LabDraft;
@@ -58,16 +60,18 @@ test("a document is read into a draft for the form, with the catalog offered to 
 
 test("an unexpected failure answers 500 and logs only its kind, never what was read", async () => {
   const { call } = await startApi({
-    readLab: async () => {
-      throw new SyntaxError("Unexpected token in CREA 2.9 mg/dL for Miso");
-    },
+    connectAi: fakeAi({
+      readLab: async () => {
+        throw new SyntaxError("Unexpected token in CREA 2.9 mg/dL for Miso");
+      },
+    }),
   });
   const logged = spyOn(console, "error").mockImplementation(() => {});
   try {
     const res = await call("/api/labs/import", { method: "POST", body: form(PDF) });
     expect(res.status).toBe(500);
     expect(await json(res)).toEqual({ error: "Reading the document failed" });
-    expect(logged.mock.calls).toEqual([["Reading a lab document failed:", "SyntaxError"]]);
+    expect(logged.mock.calls).toEqual([["Reading the document failed:", "SyntaxError"]]);
   } finally {
     logged.mockRestore();
   }
@@ -75,9 +79,11 @@ test("an unexpected failure answers 500 and logs only its kind, never what was r
 
 test("only PDFs and images are read, and the reader's failures are passed on", async () => {
   const { call } = await startApi({
-    readLab: async () => {
-      throw new ReadLabError("Claude declined to read this document. Enter the results by hand.", 422);
-    },
+    connectAi: fakeAi({
+      readLab: async () => {
+        throw new AiError("OpenAI declined to read this document. Enter the results by hand.", 422);
+      },
+    }),
   });
   const text = await call("/api/labs/import", { method: "POST", body: form("hello", "notes.txt") });
   expect(text.status).toBe(400);
@@ -85,16 +91,18 @@ test("only PDFs and images are read, and the reader's failures are passed on", a
   expect((await call("/api/labs/import", { method: "POST", body: form("<html>", "x.pdf") })).status).toBe(400);
   const declined = await call("/api/labs/import", { method: "POST", body: form(PDF) });
   expect(declined.status).toBe(422);
-  expect(await json(declined)).toEqual({ error: "Claude declined to read this document. Enter the results by hand." });
+  expect(await json(declined)).toEqual({ error: "OpenAI declined to read this document. Enter the results by hand." });
 });
 
 test("a photo too large for the API is refused before anything is sent", async () => {
   let called = false;
   const { call } = await startApi({
-    readLab: async () => {
-      called = true;
-      return EXTRACTION;
-    },
+    connectAi: fakeAi({
+      readLab: async () => {
+        called = true;
+        return EXTRACTION;
+      },
+    }),
   });
   const jpeg = new Uint8Array(8 * 1024 * 1024);
   jpeg.set([0xff, 0xd8, 0xff]);
@@ -102,13 +110,11 @@ test("a photo too large for the API is refused before anything is sent", async (
   expect(called).toBe(false);
 });
 
-test("without an API key, importing says what to set", async () => {
+test("without an API key, importing says where to add one", async () => {
   const { call } = await startApi();
   const res = await call("/api/labs/import", { method: "POST", body: form(PDF) });
   expect(res.status).toBe(501);
-  expect(await json(res)).toEqual({
-    error: "Reading documents needs an Anthropic API key; set ANTHROPIC_API_KEY",
-  });
+  expect(await json(res)).toEqual({ error: NO_KEY });
 });
 
 test("the missing key is reported before the upload is looked at", async () => {

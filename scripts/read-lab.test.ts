@@ -30,13 +30,21 @@ const message = (extraction: object) => ({
   id: "msg_1",
   type: "message",
   role: "assistant",
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   content: [{ type: "text", text: JSON.stringify(extraction) }],
   stop_reason: "end_turn",
   stop_sequence: null,
   usage: { input_tokens: 10, output_tokens: 10 },
 });
 const MESSAGE = message(EXTRACTION);
+const RESPONSE = {
+  id: "resp_1",
+  object: "response",
+  status: "completed",
+  output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(EXTRACTION) }] }],
+};
+const ANTHROPIC = { ANTHROPIC_API_KEY: "test-key", ANTHROPIC_BASE_URL: "https://api.anthropic.com" };
+const OPENAI = { OPENAI_API_KEY: "test-key", OPENAI_BASE_URL: "https://api.openai.com/v1" };
 
 let dir: string;
 beforeAll(async () => {
@@ -47,7 +55,11 @@ beforeAll(async () => {
 });
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
-async function readLab(args: string[], reply: { status: number; body: unknown } = { status: 200, body: MESSAGE }) {
+async function readLab(
+  args: string[],
+  reply: { status: number; body: unknown } = { status: 200, body: MESSAGE },
+  env: Record<string, string> = ANTHROPIC,
+) {
   const proc = Bun.spawn(
     [
       process.execPath,
@@ -60,8 +72,10 @@ async function readLab(args: string[], reply: { status: number; body: unknown } 
       cwd: join(import.meta.dir, ".."),
       env: {
         PATH: process.env.PATH,
-        ANTHROPIC_API_KEY: "test-key",
-        ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+        // Set even when unused, so a developer's .env adds no key.
+        ANTHROPIC_API_KEY: "",
+        OPENAI_API_KEY: "",
+        ...env,
         READ_LAB_TEST_REPLY: JSON.stringify(reply),
       },
       stdout: "pipe",
@@ -109,6 +123,21 @@ test("a report that prints no vet or clinic is read with both left null", async 
   expect(JSON.parse(stdout)).toMatchObject({ lab: "Catalyst One", source: "in_house", vet: null, clinic: null });
 });
 
+test("with only an OpenAI key, OpenAI reads the report into the same draft", async () => {
+  const anthropic = await readLab(["report.pdf"]);
+  const openai = await readLab(["report.pdf"], { status: 200, body: RESPONSE }, OPENAI);
+  expect(openai.exit).toBe(0);
+  expect(openai.stdout).toBe(anthropic.stdout);
+});
+
+test("without a key for either provider, it says which to set and exits 2", async () => {
+  expect(await readLab(["report.pdf"], undefined, {})).toEqual({
+    stdout: "",
+    stderr: "Set ANTHROPIC_API_KEY or OPENAI_API_KEY.\n",
+    exit: 2,
+  });
+});
+
 test("without a file, or with one that isn't a PDF or image, it says so and exits 2", async () => {
   const none = await readLab([]);
   expect(none).toEqual({ stdout: "", stderr: "Usage: bun run read:lab <report.pdf | photo.jpg>\n", exit: 2 });
@@ -127,7 +156,7 @@ test("a failed reading prints its status and message and exits 1", async () => {
   });
   expect(refused).toEqual({
     stdout: "",
-    stderr: "502: The Anthropic API key was refused. Check ANTHROPIC_API_KEY.\n",
+    stderr: "502: Anthropic refused the API key. Check the key in Settings.\n",
     exit: 1,
   });
 });

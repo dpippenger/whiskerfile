@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
+import { AI_PROVIDERS, type AiProvider } from "../../shared/ai";
 import { DOSE_UNITS } from "../../shared/dosing";
 import { CONDITION_KINDS, REPEAT_UNITS, SUPPLY_KINDS } from "../../shared/health";
 import { ANALYTE_CATEGORIES, COMPARATORS, LAB_SOURCES } from "../../shared/labs";
@@ -44,6 +45,24 @@ export const backupRuns = sqliteTable("backup_runs", {
   sizeBytes: integer(),
   error: text(),
 });
+
+/**
+ * The household's choice of AI provider: one row, or none while everything is
+ * at its default. API keys are never here, because anyone in the household can
+ * download a snapshot of the database (src/server/ai/keys.ts).
+ */
+export const aiSettings = sqliteTable(
+  "ai_settings",
+  {
+    id: integer().primaryKey(),
+    provider: text({ enum: AI_PROVIDERS }).notNull(),
+    // Each provider keeps its own model and effort, so switching back finds them unchanged.
+    models: text({ mode: "json" }).$type<Partial<Record<AiProvider, { model: string; effort: string }>>>().notNull(),
+    // Null follows DEFAULT_PROMPT (src/shared/ai.ts), also when a release improves it.
+    prompt: text(),
+  },
+  (t) => [check("ai_settings_one_row", sql`${t.id} = 1`)],
+);
 
 export const chipRegistries = sqliteTable("chip_registries", {
   id: integer().primaryKey({ autoIncrement: true }),

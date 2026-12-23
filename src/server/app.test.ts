@@ -44,6 +44,8 @@ test("requests without a valid Access token are rejected", async () => {
       "/api/pets/1/report.pdf",
       "/api/calendar",
       "/api/reminders",
+      "/api/ai/settings",
+      "/api/ai/models/openai",
       "/api/mcp-tokens",
       "/api/unknown",
     ]) {
@@ -175,6 +177,9 @@ test("writes are rejected without a valid Access token", async () => {
     ["POST", "/api/reminders/devices"],
     ["DELETE", "/api/reminders/devices/1"],
     ["POST", "/api/reminders/devices/1/test"],
+    ["PUT", "/api/ai/settings"],
+    ["PUT", "/api/ai/keys/openai"],
+    ["DELETE", "/api/ai/keys/openai"],
     ["POST", "/api/mcp-tokens"],
     ["DELETE", "/api/mcp-tokens/1"],
   ];

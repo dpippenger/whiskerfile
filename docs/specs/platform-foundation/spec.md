@@ -88,10 +88,10 @@ Pets, records, labs, trends, health records, PDF reports and AI lab import have 
 
 #### Acceptance Criteria
 
-1. THE System SHALL read `PORT` (default 3000), `DATA_DIR`, `BACKUP_DIR`, `BACKUP_CRON` (default `0 3 * * *`), `AUTH_MODE`, `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `CHROMIUM_PATH` and `ANTHROPIC_API_KEY` from `src/server/config.ts`, with `REMINDER_CRON` and `VAPID_SUBJECT` for reminders (`docs/specs/reminders/spec.md`) (manual)
+1. THE System SHALL read `PORT` (default 3000), `DATA_DIR`, `BACKUP_DIR`, `BACKUP_CRON` (default `0 3 * * *`), `AUTH_MODE`, `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `CHROMIUM_PATH`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from `src/server/config.ts`, with `REMINDER_CRON` and `VAPID_SUBJECT` for reminders (`docs/specs/reminders/spec.md`) (manual)
 2. IF Access_Mode is in effect and Team_Domain or AUD_Tag is empty, THE System SHALL refuse to start with an error naming both variables and `AUTH_MODE=dev` (manual)
 3. THE System SHALL serve `GET /healthz` as `ok`, the three manifest icons at `/icon.svg`, `/icon-192.png` and `/icon-512.png` with their content types and `Cache-Control: public, max-age=86400`, the API, and the single-page app at every other path (src/server/static.test.ts for icons; manual for the rest)
-4. WHERE `CHROMIUM_PATH` is set, THE System SHALL provide the PDF printer to routes, and WHERE `ANTHROPIC_API_KEY` is set, the lab document reader; otherwise those features answer 503 (manual; covered by their own specs)
+4. WHERE `CHROMIUM_PATH` is set, THE System SHALL provide the PDF printer to routes; otherwise reports answer 503. The AI features find their key on each request (`docs/specs/ai-providers/spec.md`) and answer 501 without one (manual; covered by their own specs)
 5. THE System SHALL reject request bodies over 36 MB, enough for a 25 MB file in an MCP message, before reading them (manual)
 6. WHILE `NODE_ENV` is not `production`, THE System SHALL serve the frontend with hot reload and browser console forwarding; in production it bundles the frontend at first request (manual)
 
@@ -133,7 +133,7 @@ Pets, records, labs, trends, health records, PDF reports and AI lab import have 
 3. WHEN a signed-in user sends `GET /api/backups`, THE System SHALL return, newest first, every run that still has a Snapshot plus the 20 runs with the highest ids (src/server/app.test.ts)
 4. WHEN a signed-in user requests `GET /api/backups/:id/download` for a run with a Snapshot, THE System SHALL send the file as an attachment named after it; IF the id is invalid, unknown or pruned, THE System SHALL answer 404 `Snapshot not available` (src/server/app.test.ts)
 5. THE Settings Backups card SHALL list each returned run with its local start time, an OK/Failed/Running badge, its size from `sm` width up, a download link when it has a Snapshot and its error when it failed, plus **Back up now** (disabled with `Backing up…` while running) and the empty text `No backups have run yet.` (manual)
-6. THE README SHALL document restore as: stop the stack, copy a Snapshot over `data/whiskerfile.sqlite`, delete the `-wal` and `-shm` files, copy `<backup folder>/uploads/` into `data/uploads/`, and start again (manual)
+6. THE README SHALL document restore as: stop the stack, copy a Snapshot over `data/whiskerfile.sqlite`, delete the `-wal` and `-shm` files, copy `<backup folder>/uploads/` into `data/uploads/`, and start again; and SHALL say that API keys saved in Settings are not in a backup (manual)
 
 ### Requirement 9: Docker deployment
 
@@ -143,7 +143,7 @@ Pets, records, labs, trends, health records, PDF reports and AI lab import have 
 
 1. THE image SHALL build from `oven/bun:1.5.0-slim`, install Chromium, Poppler and tini, run the source with `bun src/server/index.ts` under `/usr/bin/tini --` as a non-root user, and set `NODE_ENV=production`, `DATA_DIR=/data`, `BACKUP_DIR=/backups` and `CHROMIUM_PATH=/usr/bin/chromium` (manual)
 2. THE image SHALL check health every 30 s by fetching `http://localhost:3000/healthz` with a 3 s timeout (manual)
-3. THE compose `app` service SHALL publish no host port, run as `${APP_UID:-1000}:${APP_GID:-1000}`, mount `./data` at `/data` and `${BACKUP_PATH:-./backups}` at `/backups`, and pass only `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `BACKUP_CRON`, `REMINDER_CRON`, `VAPID_SUBJECT`, `ANTHROPIC_API_KEY` and `TZ` (default `UTC`) (manual)
+3. THE compose `app` service SHALL publish no host port, run as `${APP_UID:-1000}:${APP_GID:-1000}`, mount `./data` at `/data` and `${BACKUP_PATH:-./backups}` at `/backups`, and pass only `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `BACKUP_CRON`, `REMINDER_CRON`, `VAPID_SUBJECT`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `TZ` (default `UTC`) (manual)
 4. IF `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` or `TUNNEL_TOKEN` is unset, THE compose file SHALL refuse to start (`:?`) (manual)
 5. THE compose `cloudflared` service SHALL run `tunnel --no-autoupdate run` with `TUNNEL_TOKEN`, reaching the app at `http://app:3000` on the compose network (manual)
 6. THE `.env.example` SHALL list every variable compose reads, with `APP_UID`/`APP_GID` explained (manual)

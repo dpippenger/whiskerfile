@@ -6,6 +6,7 @@ import type { PetHealth } from "../../server/routes/health";
 import type { PetRecords } from "../../server/routes/records";
 import type { MetricOption } from "../../server/routes/series";
 import type { VetWithRecords } from "../../server/routes/vets";
+import type { AiSettings } from "../../shared/ai";
 import type { CalendarData } from "../../shared/calendar";
 import type { ComparePet } from "../../shared/series";
 import { api } from "./api";
@@ -66,3 +67,7 @@ export const useHealth = (petId: number) =>
 
 /** Every pet's dated records; the calendar works out what is due from the browser's date. */
 export const useCalendar = () => useQuery({ queryKey: ["calendar"], queryFn: () => api<CalendarData>("/calendar") });
+
+/** The household's AI provider, model and prompt, and whether there is a key; never the key itself. */
+export const useAiSettings = () =>
+  useQuery({ queryKey: ["ai", "settings"], queryFn: () => api<AiSettings>("/ai/settings") });
