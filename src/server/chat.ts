@@ -26,8 +26,8 @@ export function petTools(tools: RecordTool[], { pet, user, isPetFile }: Scope): 
       {
         name: tool.name,
         description: tool.description,
-        // "List lab reports" is read out as "Reading lab reports".
-        label: tool.title.replace(/^(List|Read) /, ""),
+        // "List lab reports" is read out as "Reading lab reports", "Read a pet's profile" as "Reading profile".
+        label: tool.title.replace(/^(List|Read) (a pet's )?/, ""),
         schema: z.toJSONSchema(input, { io: "input" }),
         run: async (args, signal) => {
           const parsed = input.safeParse(args);

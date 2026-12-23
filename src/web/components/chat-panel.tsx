@@ -248,7 +248,7 @@ function ChatBody({
         <div className="flex items-center gap-2">
           {busy && <LoaderCircle className="size-4 shrink-0 text-primary motion-safe:animate-spin" aria-hidden />}
           {/* Always here: only a change to what is already on the page is announced. */}
-          <p role="status" className="min-w-0 flex-1 truncate text-muted-foreground">
+          <p role="status" className="line-clamp-2 min-w-0 flex-1 text-muted-foreground">
             {busy && last!.activity}
           </p>
           {busy && (
