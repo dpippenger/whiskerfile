@@ -1,22 +1,25 @@
 import { asc } from "drizzle-orm";
 import { draftFromExtraction } from "../../shared/lab-import";
+import { aiFailure } from "../ai/errors";
+import { READ_TIMEOUT_SECONDS } from "../ai/lab";
+import { loadAi, NO_KEY } from "../ai/settings";
 import { analytes } from "../db/schema";
 import { IMAGE_TYPES, sniffMime } from "../files";
 import { error, type AppContext, type Authed } from "../http";
-import { READ_TIMEOUT_SECONDS, ReadLabError } from "../import/claude";
 import { readUpload } from "./files";
 
-/** The API's limit for one image, measured after base64 encoding. */
+/** The lower of the providers' limits (Anthropic's) for one image, measured after base64 encoding. */
 const MAX_IMAGE_BASE64_BYTES = 10 * 1024 * 1024;
 
-export function labImportRoutes({ db, readLab }: AppContext, authed: Authed) {
+export function labImportRoutes(ctx: AppContext, authed: Authed) {
   return {
     // Reads a lab document (multipart "file": a PDF, or a photo the browser has
     // already scaled down) and answers with a draft for the lab form. Nothing is
     // saved; the reader checks the draft and saves it as usual.
     "/api/labs/import": {
       POST: authed(async (req, _user, server) => {
-        if (!readLab) return error(501, "Reading documents needs an Anthropic API key; set ANTHROPIC_API_KEY");
+        const ai = await loadAi(ctx);
+        if (!ai) return error(501, NO_KEY);
         const upload = await readUpload(req);
         if (upload instanceof Response) return upload;
         const bytes = new Uint8Array(await upload.arrayBuffer());
@@ -29,20 +32,17 @@ export function labImportRoutes({ db, readLab }: AppContext, authed: Authed) {
         }
 
         server.timeout(req, READ_TIMEOUT_SECONDS + 15);
-        const catalog = db
+        const catalog = ctx.db
           .select({ id: analytes.id, code: analytes.code, name: analytes.name })
           .from(analytes)
           .orderBy(asc(analytes.sortOrder))
           .all();
         try {
           // The request's signal ends a reading the browser has given up on, so it stops being billed.
-          const extraction = await readLab({ bytes, mime }, catalog, req.signal);
+          const extraction = await ai.client.readLab({ bytes, mime }, catalog, req.signal);
           return Response.json(draftFromExtraction(extraction, catalog));
         } catch (err) {
-          if (err instanceof ReadLabError) return error(err.status, err.message);
-          // Never log the document or what was read from it: they are medical records.
-          console.error("Reading a lab document failed:", err instanceof Error ? err.name : "unknown error");
-          return error(500, "Reading the document failed");
+          return aiFailure(err, "Reading the document");
         }
       }),
     },
