@@ -162,7 +162,8 @@ function Report({ m, assets }: { m: ReportModel; assets: ReportAssets }) {
       {m.trends.length > 0 && (
         <Section title="Lab trends">
           <p className="muted" style={{ marginBottom: "6pt" }}>
-            Each test with two or more results. The shaded band is the reference range printed on each report.
+            Each test with two or more results. Dashed lines are the limits printed on each report, shaded between the
+            two; ▲ is a result above its range and ▼ one below.
           </p>
           <div className="trends">
             {m.trends.map((t, i) => (

@@ -100,7 +100,7 @@ Integration points owned by other specs: pet profiles (pet fields, photo and its
 1. THE Report_Model SHALL build one Trend per test from the in-period lab reports with `labSeries`, which draws only the unit of the most recent numeric result. (`src/server/report/model.test.ts`)
 2. THE Report_Model SHALL keep only Trends with two or more drawn points, so a test with two results in different units gets no Trend. (`src/server/report/model.test.ts`)
 3. THE Report_Model SHALL order Trends by the test catalog's `sortOrder`, not by the order results are met. (`src/server/report/model.test.ts`)
-4. WHEN at least one Trend exists, THE Report_Page SHALL show a "Lab trends" section in two columns, each chart titled with the test name, its code when it differs, and the unit, and SHALL say how many results in another unit were not drawn; with no Trend the section SHALL be left out. (manual)
+4. WHEN at least one Trend exists, THE Report_Page SHALL show a "Lab trends" section in two columns, each chart titled with the test name, its code when it differs, and the unit, and SHALL say how many results in another unit were not drawn; with no Trend the section SHALL be left out. A line above the charts SHALL explain the dashed limits, the shading and the ▲ and ▼ marks. (manual)
 
 ### Requirement 8: Report contents
 

@@ -237,7 +237,7 @@ function Records({ pet, tab, reportId }: { pet: Pet; tab: ProfileTab; reportId?:
         <HealthTab petId={petId} health={health.data} deceasedOn={pet.deceasedOn} onEdit={setDialog} />
       )}
       {labs.data && weights.data && tab === "trends" && (
-        <TrendsTab reports={labs.data} weights={weights.data} units={units} color={pet.chartColor} />
+        <TrendsTab petId={petId} reports={labs.data} weights={weights.data} units={units} color={pet.chartColor} />
       )}
       {labs.data &&
         records.data &&

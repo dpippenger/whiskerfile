@@ -3,18 +3,14 @@ import type { PetRecords } from "../../server/routes/records";
 import { formatDate } from "../../shared/dates";
 import { ENTRY_KIND_LABEL, fromGrams, type Units } from "../../shared/records";
 import { cn } from "../lib/utils";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { ChartLegend, LegendItem, PeriodPicker } from "./charts/chart-parts";
 import { EChart } from "./charts/echart";
+import { changeSince, dateToUtc, formatChange, type ZoomWindow } from "../../shared/series";
 import { weightTrendOption } from "../../shared/trend-options";
 import { Card } from "./ui/card";
 
-/** Signed change in display units, e.g. "+0.12" or "−0.30"; null for the first weight. */
-function change(current: number, previous: number | undefined, units: Units): string | null {
-  if (previous === undefined) return null;
-  const diff = fromGrams(current, units.weight) - fromGrams(previous, units.weight);
-  if (Math.abs(diff) < 0.005) return "0.00";
-  return `${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)}`;
-}
+const twoDecimals = (value: number) => value.toFixed(2);
 
 /** Every weight on record: a trend line and a table, newest first. */
 export function WeightTab({
@@ -28,22 +24,28 @@ export function WeightTab({
   units: Units;
   color: string;
 }) {
-  // Built once per data change, so re-renders don't reset the chart's zoom.
+  const [zoom, setZoom] = useState<ZoomWindow | null>(null);
+  const points = useMemo(
+    () => weights.map((w) => ({ date: w.date, value: fromGrams(w.value, units.weight) })),
+    [weights, units.weight],
+  );
+  // Built once per data change, so re-renders don't redraw the chart.
   const chart = useMemo(
-    () =>
-      weightTrendOption(
-        weights.map((w) => ({ date: w.date, value: fromGrams(w.value, units.weight) })),
-        { color, unit: units.weight, format: (v) => v.toFixed(2) },
-      ),
-    [weights, units.weight, color],
+    () => weightTrendOption(points, { color, unit: units.weight, format: twoDecimals }),
+    [points, units.weight, color],
   );
   if (weights.length === 0) {
     return <Card className="py-12 text-center text-muted-foreground">No weights recorded yet.</Card>;
   }
   const kindOf = new Map(records.entries.map((e) => [e.id, e.kind]));
-  const values = weights.map((w) => fromGrams(w.value, units.weight));
+  const values = points.map((p) => p.value);
   const latest = weights.at(-1)!;
-  const rows = weights.map((w, i) => ({ ...w, change: change(w.value, weights[i - 1]?.value, units) })).reverse();
+  const rows = weights
+    .map((w, i) => {
+      const since = changeSince(points, i);
+      return { ...w, change: since && formatChange(since.change, twoDecimals) };
+    })
+    .reverse();
 
   return (
     <div className="space-y-4">
@@ -61,7 +63,25 @@ export function WeightTab({
             {Math.min(...values).toFixed(2)}–{Math.max(...values).toFixed(2)} {units.weight}
           </p>
         </div>
-        {weights.length > 1 && <EChart option={chart} label="Weight over time" className="h-56 w-full md:h-72" />}
+        {weights.length > 1 && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ChartLegend>
+                <LegendItem kind="line" color={color}>
+                  Weigh-in
+                </LegendItem>
+              </ChartLegend>
+              <PeriodPicker xs={points.map((p) => dateToUtc(p.date))} zoom={zoom} onZoom={setZoom} />
+            </div>
+            <EChart
+              option={chart}
+              label="Weight over time"
+              className="h-64 w-full md:h-80"
+              zoom={zoom}
+              onZoom={setZoom}
+            />
+          </>
+        )}
       </Card>
 
       <Card className="p-0 md:p-0">
