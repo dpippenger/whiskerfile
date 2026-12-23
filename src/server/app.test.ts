@@ -20,6 +20,8 @@ test("requests without a valid Access token are rejected", async () => {
     await token({ email: "a@example.com" }, { exp: "-1m" }),
     await token({ email: "a@example.com" }, { key: otherKey }),
     await token({ sub: "service-token" }),
+    // What Cloudflare signs for an Access service token; it opens /mcp only.
+    await token({ common_name: "abc123.access", sub: "" }),
   ];
   for (const jwt of rejected) {
     for (const path of [
@@ -42,6 +44,7 @@ test("requests without a valid Access token are rejected", async () => {
       "/api/pets/1/report.pdf",
       "/api/calendar",
       "/api/reminders",
+      "/api/mcp-tokens",
       "/api/unknown",
     ]) {
       expect((await get(path, jwt)).status).toBe(401);
@@ -172,6 +175,8 @@ test("writes are rejected without a valid Access token", async () => {
     ["POST", "/api/reminders/devices"],
     ["DELETE", "/api/reminders/devices/1"],
     ["POST", "/api/reminders/devices/1/test"],
+    ["POST", "/api/mcp-tokens"],
+    ["DELETE", "/api/mcp-tokens/1"],
   ];
   for (const [method, path] of writes) {
     expect((await call(path, { method, body: {}, jwt: null })).status).toBe(401);
