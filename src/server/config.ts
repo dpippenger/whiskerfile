@@ -18,6 +18,6 @@ export const config = {
   accessAud: env.CF_ACCESS_AUD ?? "",
   // Prints PDF reports; without it, reports answer 503.
   chromiumPath: env.CHROMIUM_PATH ?? "",
-  // Reads lab documents with Claude; without it, importing answers 501.
-  anthropicApiKey: env.ANTHROPIC_API_KEY ?? "",
+  // API keys for the AI features, each used while none is saved for its provider in Settings.
+  envKeys: { anthropic: env.ANTHROPIC_API_KEY ?? "", openai: env.OPENAI_API_KEY ?? "" },
 };

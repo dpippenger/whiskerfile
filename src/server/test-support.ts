@@ -2,10 +2,11 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AiProvider } from "../shared/ai";
+import type { AiClient, ConnectAi } from "./ai/provider";
 import { apiRoutes } from "./app";
 import { createAuthenticator } from "./auth";
 import { openDb } from "./db";
-import type { ReadLab } from "./import/claude";
 import type { PushTarget, SendPush } from "./push";
 import type { RenderPdf } from "./report/pdf";
 import type { PushMessage } from "../shared/reminders";
@@ -61,16 +62,30 @@ export async function dispatch(routes: object, req: Request, server: FakeServer 
   return new Response("Not found", { status: 404 });
 }
 
+/** An AI provider that does only what the test gives it; anything else asked of it fails the test. */
+export const fakeAi =
+  (client: Partial<AiClient>): ConnectAi =>
+  () => {
+    const unexpected = async () => {
+      throw new Error("The test's AI provider doesn't do this");
+    };
+    return { readLab: unexpected, listModels: unexpected, ...client };
+  };
+
 /**
  * The API with an in-memory database and a local Access signing key, called
  * in process through its route table (see dispatch). No push service is ever
  * called: each notification lands in `pushed`, answered with `pushStatus`'s
  * reply for that device (201, as a push service accepts one, unless set).
+ * Neither is an AI provider: `connectAi` stands in for them (see fakeAi) and
+ * comes with an Anthropic key in the environment unless `envKeys` says
+ * otherwise; without it, no provider has a key.
  */
 export async function startApi(
   opts: {
     renderPdf?: RenderPdf;
-    readLab?: ReadLab;
+    connectAi?: ConnectAi;
+    envKeys?: Partial<Record<AiProvider, string>>;
     pushStatus?: (device: PushTarget) => number | Promise<number>;
   } = {},
 ) {
@@ -99,7 +114,8 @@ export async function startApi(
     dataDir,
     backupDir: join(root, "backups"),
     renderPdf: opts.renderPdf,
-    readLab: opts.readLab,
+    connectAi: opts.connectAi ?? fakeAi({}),
+    envKeys: { anthropic: opts.connectAi ? "anthropic-test-key" : "", openai: "", ...opts.envKeys },
     push: { publicKey: PUSH_PUBLIC_KEY, send },
   };
   const routes = apiRoutes(ctx, authenticate);

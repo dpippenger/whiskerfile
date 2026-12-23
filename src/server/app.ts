@@ -3,6 +3,7 @@ import { unitsInput } from "../shared/records";
 import type { Authenticate } from "./auth";
 import { users } from "./db/schema";
 import { authedWith, error, parseJson, type AppContext } from "./http";
+import { aiRoutes } from "./routes/ai";
 import { backupRoutes } from "./routes/backups";
 import { calendarRoutes } from "./routes/calendar";
 import { fileRoutes } from "./routes/files";
@@ -30,6 +31,7 @@ export function apiRoutes(ctx: AppContext, authenticate: Authenticate) {
         return Response.json(ctx.db.update(users).set(parsed.data).where(eq(users.id, user.id)).returning().get());
       }),
     },
+    ...aiRoutes(ctx, authed),
     ...backupRoutes(ctx, authed),
     ...fileRoutes(ctx, authed),
     ...petRoutes(ctx, authed),
