@@ -12,7 +12,7 @@ These decisions shape the feature:
 - The browser learns of a key only where it comes from and its last 4 characters. There is no way to read a key back.
 - A failure says what the user can do about it, and names the provider.
 
-**Status of live verification.** The feature has not been exercised against either provider's real API; no credentials were available while it was built. The clients are tested with the real SDKs and their `fetch` replaced, and the screens by hand in a browser against a local stand-in for both APIs. That the live APIs accept the default models, efforts and output formats, and answer errors in the shapes assumed here, is marked **(manual, not yet run)**.
+**Status of live verification.** `bun test` never calls a provider: the clients are tested with the real SDKs and their `fetch` replaced. **OpenAI** was checked by hand against the live API on 2026-12-23 with made-up documents: reading a PDF and a photo with the default model and effort, the model list, a refused key, an unknown model, an effort and a model that don't go together, and a damaged PDF and image. Not checked live there: an account without credit, rate limiting, a refusal and a cut-off reply. **Anthropic** has not been checked live; no credentials were available. What depends on its live API is marked **(manual, not yet run for Anthropic)**.
 
 Where a criterion is proven by a test, the test file is named. Criteria checked only by hand are marked "(manual)".
 
@@ -65,7 +65,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 
 1. WHEN a signed-in user requests `GET /api/ai/models/:provider`, THE System SHALL ask that Provider with its own key, whether or not it is the chosen one, and answer with the model ids, newest first. (`ai.test.ts`, `src/server/ai/anthropic.test.ts`, `src/server/ai/openai.test.ts`)
 2. FOR Anthropic, THE list SHALL cover every page and leave out retired models. (`anthropic.test.ts`)
-3. FOR OpenAI, THE list SHALL hold only ids that name a chat model, as far as the id tells: those starting with `gpt-`, `chatgpt-` or `o` and a digit, and fine-tuned ones, without the audio, realtime, live, transcription, speech, image, instruct and search models. (`openai.test.ts`)
+3. FOR OpenAI, THE list SHALL hold only ids that name a chat model, as far as the id tells: those starting with `gpt-`, `chat-`, `chatgpt-` or `o` and a digit, and fine-tuned ones, without the audio, realtime, live, transcription, speech, image and search models. It SHALL also leave out GPT-4 and older, which refuse a request that names an Effort. (`openai.test.ts`; checked live 2026-12-23)
 4. THE request SHALL be made once, with a 15 second limit. (`anthropic.test.ts` for one request; `ai.test.ts` for the route's own timeout)
 5. IF there is no key, THE System SHALL answer 501 `"This needs an API key for your AI provider. Add one in Settings."`. (`ai.test.ts`)
 
@@ -108,7 +108,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 
 2. THE message for a 401 SHALL not repeat the API's, because OpenAI's holds part of the key. (`openai.test.ts`)
 3. IF an error is not the SDK's, THE System SHALL answer 500 and log only the task and the error's name, never its message, a key or anything from a document. (`ai.test.ts`, `src/server/routes/lab-import.test.ts`)
-4. WHEN the live APIs refuse a key, a model or an Effort, THE System SHALL show the messages above. (manual, not yet run)
+4. WHEN the live APIs refuse a key, a model or an Effort, THE System SHALL show the messages above. (manual: OpenAI checked live 2026-12-23; not yet run for Anthropic)
 
 ## Diagrams
 
