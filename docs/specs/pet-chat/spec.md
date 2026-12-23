@@ -90,6 +90,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 2. THE System SHALL fill in the pet's id itself: it is left out of each tool's schema, and a Lookup that gives one SHALL be refused. (`chat.test.ts`)
 3. IF a Lookup of `read_document` names a file that isn't filed under the pet, THE System SHALL refuse it, in the same words as for a file that doesn't exist. (`chat.test.ts`, `routes/chat.test.ts`)
 4. THE System SHALL check the arguments of every Lookup. IF they are invalid, the tool is unknown, or it fails, THE System SHALL tell the model, not the reader, and the answer SHALL go on. (`src/server/ai/chat-loop.test.ts`, `chat.test.ts`)
+5. WHAT the tools call current, past or due SHALL go by the date the browser sent, which can differ from the server's. (`routes/chat.test.ts`)
 
 ### Requirement 6: What the model is told
 

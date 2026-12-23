@@ -66,15 +66,18 @@ export async function* chatLoop(
   provider: AiProvider,
   { tools, signal: stopped }: ChatRequest,
   ask: Ask,
-  timeoutMs = TIMEOUT_MS,
+  deadline = AbortSignal.timeout(TIMEOUT_MS),
 ): AsyncGenerator<ChatPiece, void> {
-  const deadline = AbortSignal.timeout(timeoutMs);
   let answered = false;
   let written = 0;
+  const asking: Ask = (round) => {
+    // What was written before a lookup only led up to it, whatever became of the lookup.
+    if (round.results.length > 0) answered = false;
+    return ask(round);
+  };
   try {
-    for await (const piece of rounds(provider, tools, ask, AbortSignal.any([stopped, deadline]))) {
-      if (piece.type === "tool") answered = false;
-      else {
+    for await (const piece of rounds(provider, tools, asking, AbortSignal.any([stopped, deadline]))) {
+      if (piece.type === "text") {
         written += piece.text.length;
         if (written > MAX_WRITTEN) throw answerCutOff();
         answered ||= piece.text.trim() !== "";

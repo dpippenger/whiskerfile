@@ -292,13 +292,13 @@ test("errors before and in the middle of an answer become messages for the reade
   });
 });
 
-/** An API whose reply begins and then never goes on; `aborted` says whether the request was given up. */
-function hanging() {
-  const state = { aborted: false };
+test("the reader going away ends the request to the API", async () => {
+  let aborted = false;
   const sdk = new Anthropic({
     apiKey: "test-key",
     baseURL: "https://api.anthropic.com",
     logLevel: "off",
+    // The reply begins and then never goes on.
     fetch: async (_url: string | URL | Request, init?: RequestInit) => {
       const body = new ReadableStream({
         start(controller) {
@@ -306,7 +306,7 @@ function hanging() {
           for (const e of begun)
             controller.enqueue(new TextEncoder().encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
           init!.signal!.addEventListener("abort", () => {
-            state.aborted = true;
+            aborted = true;
             controller.error(new DOMException("aborted", "AbortError"));
           });
         },
@@ -314,22 +314,17 @@ function hanging() {
       return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
     },
   });
-  return { sdk, state };
-}
-
-test("the reader going away and the deadline both end the request to the API", async () => {
-  const question = { system: "", messages: [{ role: "user" as const, text: "Hi" }], tools: [] };
   const gone = new AbortController();
-  const first = hanging();
-  const left = anthropicChat(first.sdk, CHOICE)({ ...question, signal: gone.signal });
-  expect((await left.next()).value).toEqual({ type: "text", text: "Her ki" });
-  gone.abort();
-  await expect(left.next()).rejects.toBeInstanceOf(Error);
-  expect(first.state.aborted).toBe(true);
-
-  const second = hanging();
-  const slow = anthropicChat(second.sdk, CHOICE, 20)({ ...question, signal: new AbortController().signal });
-  await slow.next();
-  await expect(slow.next()).rejects.toMatchObject({ status: 504 });
-  expect(second.state.aborted).toBe(true);
+  const chat = anthropicChat(
+    sdk,
+    CHOICE,
+  )({ system: "", messages: [{ role: "user", text: "Hi" }], tools: [], signal: gone.signal });
+  try {
+    expect((await chat.next()).value).toEqual({ type: "text", text: "Her ki" });
+  } finally {
+    // Also when that failed, so the request isn't left open.
+    gone.abort();
+  }
+  await expect(chat.next()).rejects.toBeInstanceOf(Error);
+  expect(aborted).toBe(true);
 });

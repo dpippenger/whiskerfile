@@ -63,9 +63,12 @@ const overlapping =
   (record: View) =>
     (!to || record[start]! <= to) && (!from || !record[end] || record[end] >= from);
 
-/** The tools that change nothing. One about a pet takes its `petId` and shows nothing of any other pet. */
-export function readTools({ db, dataDir }: AppContext): RecordTool[] {
-  const views = () => recordViews(db, localToday());
+/**
+ * The tools that change nothing. One about a pet takes its `petId` and shows nothing of any other pet. `today` decides
+ * what is current and what is due: the server's own day, unless the caller knows the reader's.
+ */
+export function readTools({ db, dataDir }: AppContext, today: () => string = localToday): RecordTool[] {
+  const views = () => recordViews(db, today());
 
   /** A tool that lists one kind of a pet's records; its input always has the pet's id. */
   const petList = <S extends z.ZodObject<typeof onePet>>(

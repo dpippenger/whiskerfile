@@ -6,7 +6,8 @@ import { loadAi, NO_KEY } from "../ai/settings";
 import { petTools, systemPrompt } from "../chat";
 import { pets } from "../db/schema";
 import { error, parseJson, petParam, type AppContext, type Authed } from "../http";
-import { isPetFile, recordTools } from "../tools/records";
+import { readTools } from "../tools/read";
+import { isPetFile } from "../tools/records";
 
 /** Well under the silence, of about two minutes, after which Cloudflare gives up on a reply. */
 const HEARTBEAT_MS = 15_000;
@@ -19,7 +20,6 @@ const HEARTBEAT_MS = 15_000;
 export function streamAnswer(
   request: AbortSignal,
   answer: (signal: AbortSignal) => AsyncIterable<ChatPiece>,
-  heartbeatMs = HEARTBEAT_MS,
 ): Response {
   const closed = new AbortController();
   const signal = AbortSignal.any([request, closed.signal]);
@@ -30,7 +30,7 @@ export function streamAnswer(
       if (!signal.aborted) controller.enqueue(encoder.encode(`${line}\n`));
     };
     const event = (value: ChatEvent) => send(JSON.stringify(value));
-    const heartbeat = setInterval(send, heartbeatMs, "");
+    const heartbeat = setInterval(send, HEARTBEAT_MS, "");
     try {
       for await (const piece of answer(signal)) event(piece);
       event({ type: "done" });
@@ -66,13 +66,17 @@ export function chatRoutes(ctx: AppContext, authed: Authed) {
         const ai = await loadAi(ctx);
         if (!ai) return error(501, NO_KEY);
 
-        const { messages } = parsed.data;
+        const { messages, today } = parsed.data;
         const system = systemPrompt(ai.settings.prompt, pet, parsed.data);
-        const tools = petTools(recordTools(ctx), {
-          pet,
-          user,
-          isPetFile: (fileId) => isPetFile(ctx.db, pet.id, fileId),
-        });
+        const tools = petTools(
+          // The reader's day, as in the prompt: the server's can be another.
+          readTools(ctx, () => today),
+          {
+            pet,
+            user,
+            isPetFile: (fileId) => isPetFile(ctx.db, pet.id, fileId),
+          },
+        );
         // Bun would close the connection after 10 quiet seconds; the answer has its own deadline.
         server.timeout(req, 0);
         return streamAnswer(req.signal, (signal) => ai.client.chat({ system, messages, tools, signal }));

@@ -23,7 +23,12 @@ const call = (name: string, args: unknown = {}): ToolCall => ({ id: `call_${++id
 type Round = { text?: string; calls?: ToolCall[] | "paused" };
 
 /** Runs the loop with a model that follows `script`, whose last entry repeats for good. */
-async function run(script: Round[], tools: ChatTool[] = [], signal = new AbortController().signal, timeoutMs?: number) {
+async function run(
+  script: Round[],
+  tools: ChatTool[] = [],
+  signal = new AbortController().signal,
+  deadline?: AbortSignal,
+) {
   const rounds: { results: ToolResult[]; last: boolean }[] = [];
   const ask: Ask = async function* ({ results, last }) {
     const { text, calls = [] } = script[Math.min(rounds.length, script.length - 1)]!;
@@ -34,7 +39,7 @@ async function run(script: Round[], tools: ChatTool[] = [], signal = new AbortCo
   const pieces: ChatPiece[] = [];
   let thrown: unknown = null;
   try {
-    for await (const piece of chatLoop("openai", { system: "", messages: [], tools, signal }, ask, timeoutMs)) {
+    for await (const piece of chatLoop("openai", { system: "", messages: [], tools, signal }, ask, deadline)) {
       pieces.push(piece);
     }
   } catch (err) {
@@ -123,6 +128,13 @@ test("an answer is never silence: nothing written after the last lookup is an er
   );
 });
 
+test("what led up to a lookup is no answer, even when there was no such tool to announce", async () => {
+  const { rounds, pieces, thrown } = await run([{ text: "Let me look.", calls: [call("save_pet")] }, {}]);
+  expect(rounds).toHaveLength(2);
+  expect(pieces).toEqual([{ type: "text", text: "Let me look." }]);
+  expect(thrown).toMatchObject({ message: expect.stringContaining("gave no answer") });
+});
+
 test("an answer too long to be sent back with the next question is cut off with an error", async () => {
   const { pieces, thrown } = await run([{ text: "a".repeat(90_001) }]);
   expect(pieces).toEqual([]);
@@ -165,7 +177,12 @@ const stuck = tool("visits", (_args, signal) => {
 });
 
 test("the deadline ends a running lookup and says so", async () => {
-  const { thrown } = await run([{ calls: [call("visits")] }], [stuck], undefined, 10);
+  const deadline = new AbortController();
+  const visits = tool("visits", (args, signal) => {
+    queueMicrotask(() => deadline.abort());
+    return stuck.run(args, signal);
+  });
+  const { thrown } = await run([{ calls: [call("visits")] }], [visits], undefined, deadline.signal);
   expect(thrown).toMatchObject({ status: 504, message: expect.stringContaining("OpenAI took too long to answer") });
 });
 

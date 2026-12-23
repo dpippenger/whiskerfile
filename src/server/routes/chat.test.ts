@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { DEFAULT_PROMPT } from "../../shared/ai";
 import type { ChatEvent } from "../../shared/chat";
 import { AiError, type Chat, type ChatPiece, type ChatRequest } from "../ai/provider";
@@ -9,6 +9,8 @@ import { streamAnswer } from "./chat";
 const errors = spyOn(console, "error").mockImplementation(() => {});
 afterEach(() => {
   errors.mockClear();
+  jest.useRealTimers();
+  setSystemTime();
 });
 
 const PET = {
@@ -144,21 +146,24 @@ test("the browser going away stops the answer, and is no failure", async () => {
 });
 
 test("empty lines keep a quiet stream open, and stop with it", async () => {
+  jest.useFakeTimers();
   const go = Promise.withResolvers<void>();
   const answer = async function* (): AsyncGenerator<ChatPiece, void> {
     await go.promise;
     yield text("Well.");
   };
-  const reader = streamAnswer(new AbortController().signal, answer, 1).body!.getReader();
+  const reader = streamAnswer(new AbortController().signal, answer).body!.getReader();
   const read = async () => new TextDecoder().decode((await reader.read()).value);
+  jest.advanceTimersByTime(30_000);
   expect([await read(), await read()]).toEqual(["\n", "\n"]);
   go.resolve();
   let rest = "";
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
     rest += new TextDecoder().decode(chunk.value);
   }
-  // Nothing follows the end: a heartbeat to a closed stream would throw.
-  expect(rest).toEndWith('{"type":"text","text":"Well."}\n{"type":"done"}\n');
+  expect(rest).toBe('{"type":"text","text":"Well."}\n{"type":"done"}\n');
+  // None is left to beat on a closed stream.
+  expect(jest.getTimerCount()).toBe(0);
 });
 
 test("the record tools read the pet in the path, its documents included, and no other pet's", async () => {
@@ -213,4 +218,26 @@ test("the record tools read the pet in the path, its documents included, and no 
   for (const tool of tools.filter((t) => t.name !== "read_document")) {
     expect(await run(tool.name)).not.toMatch(/zeus|6\.1/i);
   }
+});
+
+test("what is current and what is due go by the reader's day, not the server's", async () => {
+  // It is already the 27th where the server is.
+  setSystemTime(new Date(2026, 10, 27, 1));
+  let tools: ChatRequest["tools"] = [];
+  const { ask, call, id } = await start(async function* (request) {
+    tools = request.tools;
+    yield text("Well.");
+  });
+  const course = { startDate: "2026-11-20", endDate: "2026-11-26", dosesPerDay: 2 };
+  const body = { drug: "Amoxicillin", dose: "", frequency: "", reason: "", notes: "", ...course };
+  expect((await call(`/api/pets/${id}/medications`, { method: "POST", body })).status).toBe(201);
+  const medications = async (today: string) => {
+    await (await ask({ ...BODY, today })).text();
+    const [part] = await tools.find((t) => t.name === "list_medications")!.run({}, new AbortController().signal);
+    return (JSON.parse((part as { text: string }).text) as { records: object[] }).records;
+  };
+  expect(await medications("2026-11-26")).toMatchObject([{ state: "current", nextDoseDue: "2026-11-20" }]);
+  const [past] = await medications("2026-11-27");
+  expect(past).toMatchObject({ state: "past" });
+  expect(past).not.toHaveProperty("nextDoseDue");
 });

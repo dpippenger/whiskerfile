@@ -237,8 +237,8 @@ test("errors before and in the middle of an answer become messages for the reade
   expect(midway.thrown).toMatchObject({ status: 503, message: "OpenAI is busy. Try again in a minute." });
 });
 
-test("the reader going away and the deadline both end the request to the API", async () => {
-  let aborted = 0;
+test("the reader going away ends the request to the API", async () => {
+  let aborted = false;
   const sdk = new OpenAI({
     apiKey: "test-key",
     baseURL: "https://api.openai.com/v1",
@@ -250,7 +250,7 @@ test("the reader going away and the deadline both end the request to the API", a
           const begun = events([says("Her kidneys")], null).slice(0, 3);
           for (const e of begun) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`));
           init!.signal!.addEventListener("abort", () => {
-            aborted++;
+            aborted = true;
             controller.error(new DOMException("aborted", "AbortError"));
           });
         },
@@ -258,16 +258,17 @@ test("the reader going away and the deadline both end the request to the API", a
       return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
     },
   });
-  const question = { system: "", messages: [{ role: "user" as const, text: "Hi" }], tools: [] };
   const gone = new AbortController();
-  const left = openaiChat(sdk, CHOICE)({ ...question, signal: gone.signal });
-  expect((await left.next()).value).toEqual({ type: "text", text: "Her ki" });
-  gone.abort();
-  await expect(left.next()).rejects.toBeInstanceOf(Error);
-  expect(aborted).toBe(1);
-
-  const slow = openaiChat(sdk, CHOICE, 20)({ ...question, signal: new AbortController().signal });
-  await slow.next();
-  await expect(slow.next()).rejects.toMatchObject({ status: 504 });
-  expect(aborted).toBe(2);
+  const chat = openaiChat(
+    sdk,
+    CHOICE,
+  )({ system: "", messages: [{ role: "user", text: "Hi" }], tools: [], signal: gone.signal });
+  try {
+    expect((await chat.next()).value).toEqual({ type: "text", text: "Her ki" });
+  } finally {
+    // Also when that failed, so the request isn't left open.
+    gone.abort();
+  }
+  await expect(chat.next()).rejects.toBeInstanceOf(Error);
+  expect(aborted).toBe(true);
 });
