@@ -5,6 +5,7 @@ import { formatSize } from "../components/attachments";
 import { AiProviderSettings } from "../components/ai-settings";
 import { Page } from "../components/page";
 import { CatalogSettings } from "../components/catalog-settings";
+import { McpSettings } from "../components/mcp-settings";
 import { RegistriesSettings } from "../components/registries-settings";
 import { RemindersSettings } from "../components/reminders-settings";
 import { UnitsSettings } from "../components/units-settings";
@@ -79,6 +80,7 @@ export function Settings() {
             )}
           </Card>
           <AiProviderSettings />
+          <McpSettings />
         </div>
         <div className="space-y-4">
           <RemindersSettings />

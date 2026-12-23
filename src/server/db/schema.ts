@@ -527,8 +527,35 @@ export const reminderLog = sqliteTable(
   (t) => [uniqueIndex("reminder_log_once").on(t.userId, t.eventKey, t.eventDate, t.stage)],
 );
 
+/**
+ * An access token for the MCP server (src/server/mcp.ts), made in Settings.
+ * It decides whose name goes on what is added with it. Only its hash is kept:
+ * the token itself is shown once, and a database snapshot can't be used to
+ * sign in.
+ */
+export const mcpTokens = sqliteTable(
+  "mcp_tokens",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    userId: integer()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // What it is for, as its owner named it: "Claude Code on the laptop".
+    name: text().notNull(),
+    // SHA-256 of the token, hex.
+    hash: text().notNull().unique(),
+    // The token's last 4 characters, to tell tokens apart.
+    last4: text().notNull(),
+    createdAt: integer().notNull(),
+    // Accurate to a minute; null until it is first used.
+    lastUsedAt: integer(),
+  },
+  (t) => [index("mcp_tokens_user").on(t.userId)],
+);
+
 export type User = typeof users.$inferSelect;
 export type PushDevice = typeof pushDevices.$inferSelect;
+export type McpToken = typeof mcpTokens.$inferSelect;
 export type ChipRegistry = typeof chipRegistries.$inferSelect;
 export type StoredFile = typeof files.$inferSelect;
 export type Vet = typeof vets.$inferSelect;

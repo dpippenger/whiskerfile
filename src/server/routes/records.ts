@@ -200,47 +200,46 @@ function saveEntry(
   });
 }
 
-export function recordRoutes({ db }: AppContext, authed: Authed) {
-  const authorName = users.name;
+/** A pet's visits and home exams, and the readings and files recorded outside them, newest first. */
+export function petRecords(db: Db, petId: number): PetRecords {
+  const entryRows = db
+    .select({ entry: entries, author: users.name })
+    .from(entries)
+    .innerJoin(users, eq(users.id, entries.createdBy))
+    .where(eq(entries.petId, petId))
+    .orderBy(desc(entries.date), desc(entries.id))
+    .all();
+  const readings = db
+    .select({ m: measurements, author: users.name })
+    .from(measurements)
+    .innerJoin(users, eq(users.id, measurements.createdBy))
+    .where(eq(measurements.petId, petId))
+    .orderBy(desc(measurements.date), desc(measurements.id))
+    .all();
 
-  function records(petId: number): PetRecords {
-    const entryRows = db
-      .select({ entry: entries, author: authorName })
-      .from(entries)
-      .innerJoin(users, eq(users.id, entries.createdBy))
-      .where(eq(entries.petId, petId))
-      .orderBy(desc(entries.date), desc(entries.id))
-      .all();
-    const readings = db
-      .select({ m: measurements, author: authorName })
-      .from(measurements)
-      .innerJoin(users, eq(users.id, measurements.createdBy))
-      .where(eq(measurements.petId, petId))
-      .orderBy(desc(measurements.date), desc(measurements.id))
-      .all();
+  const filed = attachmentsWithFiles(db, petId, undefined, desc(attachments.date), desc(attachments.id));
 
-    const filed = attachmentsWithFiles(db, petId, undefined, desc(attachments.date), desc(attachments.id));
-
-    const vitalsByEntry = new Map<number, Partial<Record<Vital, number>>>();
-    for (const { m } of readings) {
-      if (m.entryId == null) continue;
-      const vitals = vitalsByEntry.get(m.entryId) ?? {};
-      vitals[m.kind] = m.value;
-      vitalsByEntry.set(m.entryId, vitals);
-    }
-    return {
-      entries: entryRows.map(({ entry, author }) => ({
-        ...entry,
-        author,
-        vitals: vitalsByEntry.get(entry.id) ?? {},
-        attachments: filed.filter((a) => a.entryId === entry.id),
-      })),
-      measurements: readings.filter(({ m }) => m.entryId == null).map(({ m, author }) => ({ ...m, author })),
-      // Lab report documents are listed with their report, not here.
-      attachments: filed.filter((a) => a.entryId == null && a.labReportId == null),
-    };
+  const vitalsByEntry = new Map<number, Partial<Record<Vital, number>>>();
+  for (const { m } of readings) {
+    if (m.entryId == null) continue;
+    const vitals = vitalsByEntry.get(m.entryId) ?? {};
+    vitals[m.kind] = m.value;
+    vitalsByEntry.set(m.entryId, vitals);
   }
+  return {
+    entries: entryRows.map(({ entry, author }) => ({
+      ...entry,
+      author,
+      vitals: vitalsByEntry.get(entry.id) ?? {},
+      attachments: filed.filter((a) => a.entryId === entry.id),
+    })),
+    measurements: readings.filter(({ m }) => m.entryId == null).map(({ m, author }) => ({ ...m, author })),
+    // Lab report documents are listed with their report, not here.
+    attachments: filed.filter((a) => a.entryId == null && a.labReportId == null),
+  };
+}
 
+export function recordRoutes({ db }: AppContext, authed: Authed) {
   const standalone = (id: number) =>
     db
       .select()
@@ -254,7 +253,7 @@ export function recordRoutes({ db }: AppContext, authed: Authed) {
       GET: authed<"/api/pets/:id/records">((req) => {
         const petId = petParam(db, req.params.id);
         if (!petId) return error(404, "Pet not found");
-        return Response.json(records(petId));
+        return Response.json(petRecords(db, petId));
       }),
     },
 

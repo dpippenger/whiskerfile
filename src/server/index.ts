@@ -2,10 +2,11 @@ import { createRemoteJWKSet } from "jose";
 import index from "../web/index.html";
 import { connectAi } from "./ai/connect";
 import { apiRoutes } from "./app";
-import { createAuthenticator, type AuthOptions } from "./auth";
+import { createAuthenticator, createMcpAuthenticator, type AuthOptions } from "./auth";
 import { failInterruptedRuns, runBackup } from "./backup";
 import { config } from "./config";
 import { openDb } from "./db";
+import { mcpRoutes } from "./mcp";
 import { vapidKeys, webPush } from "./push";
 import { sendReminders } from "./reminders";
 import { chromiumPdf } from "./report/pdf";
@@ -55,15 +56,18 @@ Bun.cron(config.reminderCron, async () => {
   }
 });
 
+const auth = authOptions();
 const server = Bun.serve({
   port: config.port,
-  // Uploads are capped at 25 MB; this rejects anything far larger before it is read.
-  maxRequestBodySize: 32 * 1024 * 1024,
+  // Uploads are capped at 25 MB, which is 33.4 MB in an MCP message's base64; this
+  // rejects anything far larger before it is read.
+  maxRequestBodySize: 36 * 1024 * 1024,
   development: process.env.NODE_ENV !== "production" && { hmr: true, console: true },
   routes: {
     "/healthz": new Response("ok"),
     ...staticRoutes,
-    ...apiRoutes(ctx, createAuthenticator(db, authOptions())),
+    ...apiRoutes(ctx, createAuthenticator(db, auth)),
+    ...mcpRoutes(ctx, createMcpAuthenticator(db, auth)),
     "/*": index,
   },
 });

@@ -28,9 +28,10 @@ function documentPart({ bytes, mime }: LabDocument): OpenAI.Responses.ResponseIn
       { type: "input_image", image_url: url, detail: "auto" };
 }
 
-// The list holds every kind of model, and only the id tells them apart.
-const CHAT = /^(ft:)?(gpt-|chatgpt-|o\d)/;
-const OTHER_KIND = /audio|realtime|live|transcribe|tts|image|instruct|search/;
+// The list holds every kind of model, and only the id tells them apart. GPT-4 and older chat, but
+// refuse any request that names an effort, so offering them would only lead to that error.
+const CHAT = /^(ft:)?(gpt-|chat-|chatgpt-|o\d)/;
+const OTHER_KIND = /^(ft:)?gpt-[34]|audio|realtime|live|transcribe|tts|image|search/;
 
 /** OpenAI's API with the household's model and effort. */
 export function openaiAi(

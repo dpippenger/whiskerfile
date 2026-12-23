@@ -11,6 +11,7 @@ import { fileRoutes } from "./routes/files";
 import { healthRoutes } from "./routes/health";
 import { labImportRoutes } from "./routes/lab-import";
 import { labRoutes } from "./routes/labs";
+import { mcpTokenRoutes } from "./routes/mcp-tokens";
 import { petRoutes } from "./routes/pets";
 import { recordRoutes } from "./routes/records";
 import { registryRoutes } from "./routes/registries";
@@ -47,6 +48,7 @@ export function apiRoutes(ctx: AppContext, authenticate: Authenticate) {
     ...calendarRoutes(ctx, authed),
     ...reminderRoutes(ctx, authed),
     ...reportRoutes(ctx, authed),
+    ...mcpTokenRoutes(ctx, authed),
     "/api/*": authed(() => error(404, "Not found")),
   };
 }
