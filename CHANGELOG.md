@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- Calendar: opens when the browser reports a language such as `en-US@posix`, instead of showing an error. The first day of the week now follows the browser's resolved locale.
 - Dashboard: left open past midnight, it moves on to the new day instead of still showing yesterday's doses as given today.
 - Forms: a date, time or number left half typed, or a date that doesn't exist, is pointed out instead of being saved as empty. A failed refresh no longer replaces the page and loses the form being filled in. A form closes once the page shows what it saved, so opening the record again can't bring the old values back, and a save that finishes after its form was cancelled leaves the next form open.
 - Medications: **Mark as given** without a connection says so at once, instead of logging the dose later with the time the connection came back.
