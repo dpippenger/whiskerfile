@@ -186,27 +186,32 @@ function Records({ pet, tab, reportId }: { pet: Pet; tab: ProfileTab; reportId?:
   const report = reportId ? labs.data?.find((r) => r.id === reportId) : undefined;
   return (
     <div className="space-y-4">
-      {/* Phones: the button gets its own full-width row above tabs that share the width. */}
-      <div className="flex flex-col-reverse gap-3 @2xl/main:flex-row @2xl/main:items-center @2xl/main:justify-between">
-        <nav aria-label="Records" className="flex gap-1 overflow-x-auto rounded-lg bg-background-secondary p-1">
-          {TABS.map(({ tab: t, label, path }) => (
-            <Link
-              key={t}
-              href={`/pets/${petId}${path}`}
-              aria-current={t === tab ? "page" : undefined}
-              className={cn(
-                "inline-flex min-h-11 shrink-0 grow items-center justify-center rounded-md px-3 text-sm font-medium text-muted-foreground @2xl/main:grow-0 @2xl/main:px-4 md:min-h-9",
-                t === tab && "bg-elevated text-foreground shadow-sm",
-              )}
-            >
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <Button variant="primary" onClick={() => setDialog({ mode: "choose" })}>
-          <Plus className="size-4" aria-hidden />
-          Add record
-        </Button>
+      {/* Use the width beside the details panel to keep every tab visible. */}
+      <div className="@container/records">
+        <div className="flex flex-col-reverse gap-3 @2xl/records:flex-row @2xl/records:items-center @2xl/records:justify-between">
+          <nav
+            aria-label="Records"
+            className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-background-secondary p-1 @lg/records:grid-cols-6 @2xl/records:flex"
+          >
+            {TABS.map(({ tab: t, label, path }) => (
+              <Link
+                key={t}
+                href={`/pets/${petId}${path}`}
+                aria-current={t === tab ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-11 items-center justify-center rounded-lg px-1 text-sm font-medium text-muted-foreground hover:bg-white/5 hover:text-foreground @2xl/records:px-3 md:min-h-9",
+                  t === tab && "bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary",
+                )}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <Button variant="primary" onClick={() => setDialog({ mode: "choose" })}>
+            <Plus className="size-4" aria-hidden />
+            Add record
+          </Button>
+        </div>
       </div>
 
       {error && <p className="text-danger">{error.message}</p>}
@@ -373,12 +378,12 @@ export function PetProfile({ id, tab = "timeline", reportId }: { id: number; tab
       }
     >
       {query.error && <p className="text-danger">{query.error.message}</p>}
-      <div className="grid gap-4 lg:grid-cols-[minmax(280px,360px)_1fr] lg:items-start">
+      <div className="grid grid-cols-1 gap-5 @4xl/main:grid-cols-[minmax(260px,30%)_minmax(0,1fr)] @4xl/main:items-start">
         {/* Phones: details move below the records, so logging a weight needs no scrolling. */}
-        <Card className="space-y-4 max-lg:order-last">
-          <PetPhoto pet={pet} className="aspect-square w-full max-lg:hidden" />
-          <div className="flex flex-wrap gap-1.5 max-lg:hidden">{badges}</div>
-          <h2 className="text-sm font-semibold text-foreground-secondary lg:hidden">Details</h2>
+        <Card className="space-y-4 @max-4xl/main:order-last">
+          <PetPhoto pet={pet} className="aspect-square w-full @max-4xl/main:hidden" />
+          <div className="flex flex-wrap gap-1.5 @max-4xl/main:hidden">{badges}</div>
+          <h2 className="text-sm font-semibold text-foreground-secondary @4xl/main:hidden">Details</h2>
           <dl className="divide-y divide-border">
             {pet.breed && <Detail label="Breed">{pet.breed}</Detail>}
             <Detail label="Sex">{SEX_LABEL[pet.sex]}</Detail>
@@ -414,7 +419,7 @@ export function PetProfile({ id, tab = "timeline", reportId }: { id: number; tab
         </Card>
 
         <div className="min-w-0 space-y-4">
-          <div className="flex items-center gap-4 lg:hidden">
+          <div className="flex items-center gap-4 @4xl/main:hidden">
             <PetPhoto pet={pet} className="size-20" />
             <div className="flex flex-wrap gap-1.5">{badges}</div>
           </div>

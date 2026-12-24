@@ -143,7 +143,7 @@ Criteria name the test that proves them. Criteria marked "(manual)" are checked 
 2. THE profile SHALL show badges for species, Age (when known) and "In memory" for a Deceased_Pet. (manual)
 3. THE Details card SHALL list Breed (when set), Sex, Spayed / neutered, Born ("About" before the date for an Estimated_DOB, when set), Passed away (when set), Coat and Eyes (when set), Microchip (Requirement 6.7), and Usual vet (when set: the vet's name as a link to its page, and its phone as a `tel:` link). (manual)
 4. WHERE the pet has notes, THE profile SHALL show them above the records with their line breaks kept. (manual)
-5. WHILE the screen is narrower than the `lg` breakpoint, THE profile SHALL show a small photo with the badges above the records and move the Details card below them; on wider screens the card sits on the left with a large photo. (manual)
+5. WHILE the main area is narrower than the `@4xl/main` breakpoint, THE profile SHALL show a small photo with the badges above the records and move the Details card below them; in wider layouts the card sits on the left with a large photo. The six record tabs wrap onto two rows when space is tight. (manual)
 6. IF the address names no pet — an unknown id, or one that is not an integer (`/pets/abc`, `/pets/1.5`) — THE profile and the edit page SHALL show "Pet not found" instead of an empty content area. IF a pet already shown cannot be read again for any other reason, such as on coming back to the tab without a connection, THEN both pages SHALL show the error above their content and keep any form being filled in. (`src/web/routes/forms.test.tsx`)
 
 ### Requirement 10: Dashboard pet list
@@ -159,7 +159,10 @@ Criteria name the test that proves them. Criteria marked "(manual)" are checked 
 5. WHERE the pet has a weight, THE Dashboard_Card SHALL show the latest in the member's weight unit to two decimals with its date, the change from the previous weight when it is at least 0.005, and a sparkline in the Chart_Color when there are two or more weights. (manual)
 6. THE Dashboard_Card SHALL show vaccine-due and out-of-range lab alerts for living pets, as specified in the health-records spec. (`src/web/lib/alerts.test.ts`)
 7. WHERE there are no pets, THE dashboard SHALL show "No pets yet" with an "Add pet" link; otherwise "Add pet" sits in the page header. (manual)
-8. THE dashboard SHALL lay cards out in one, two or three columns by the width of the main area, not the viewport. (manual)
+8. THE dashboard SHALL lay cards out from top to bottom in one, two or three columns according to the width of the main area. (manual)
+9. THE dashboard SHALL support case-insensitive search by name, species or breed and show matching pet counts for "All pets", "With alerts" and "In memory". When there are no matches, "Show all pets" clears both the search and the filter. (`src/web/routes/doses.test.tsx`)
+10. "With alerts" SHALL count a pet once if it has a vaccine or repeating dose due, a low or exhausted supply, a flagged result on the latest report, or a course with missed doses or doses still to give today. (`src/web/routes/doses.test.tsx`, `src/web/lib/alerts.test.ts`)
+11. THE Dashboard_Card SHALL link weight to Weight, vaccines and medications to Health, and flagged results to the specific lab report. "Mark as given" stays separate from the links. (`src/web/routes/doses.test.tsx`)
 
 ## Diagrams
 

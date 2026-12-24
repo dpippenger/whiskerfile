@@ -178,6 +178,17 @@ test("the month lists living pets' events, and what is late is called out", asyn
   expect(late[1]).toMatch(/Blood pressure recheck.*Miso.*Nov.*20.*Not recorded/);
 });
 
+test("the calendar opens when the browser's language is not a tag Intl.Locale accepts", async () => {
+  // Chromium reports the POSIX locale this way; the week's first day comes from the resolved locale instead.
+  Object.defineProperty(navigator, "language", { value: "en-US@posix", configurable: true });
+  try {
+    await open();
+    expect(rtl.within(page.getByRole("table", { name: "Month" })).getAllByRole("columnheader")).toHaveLength(7);
+  } finally {
+    delete (navigator as { language?: string }).language;
+  }
+});
+
 test("what is late depends only on the day the browser says it is", async () => {
   // The same records a month and a half earlier: nothing is late yet.
   const screen = await open("2026-10-10");

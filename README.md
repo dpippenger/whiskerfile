@@ -12,7 +12,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what each phase added. Each feature's requi
 
 Every screen works on a desktop and on a phone. The pets below are sample data (`bun run seed:dev`), with drawn portraits in place of photos.
 
-**Dashboard**: every pet at a glance, with vaccines and doses due, out-of-range lab results and the latest weight.
+**Dashboard** — Search by name, species or breed, or select **With alerts** to see which pets need attention. Select a weight, vaccine, medication or flagged lab result to open its records.
 
 ![The dashboard: one card per pet with alerts and a weight sparkline](docs/images/dashboard.png)
 

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Search the dashboard by name, species or breed. **With alerts** shows pets with vaccines or doses due, missed doses, low supplies or flagged lab results. **In memory** shows pets who have passed away. Select a weight, vaccine, medication or lab result to open the related records. All six record tabs now fit on a phone without scrolling sideways.
 - Chat: **Ask about a pet**, on every screen, opens a panel to ask about one pet's health, such as how a lab value has changed or when a vaccine was last given. Your AI provider looks up that pet's records and documents, and no other pet's, and the panel shows what is being read while the answer is written. It can't change anything, and the conversation isn't saved. It needs an API key (see **AI provider** below) and follows the instructions set there.
 - AI agents: Whiskerfile serves its own MCP server at `/mcp`, so an agent such as Claude Code can read every kind of record, file a report, add and correct records with the same checks as the forms, delete single records, and read stored PDFs and photos. It stays behind Cloudflare Access (with an Access service token) and also needs a token made in Settings, under **AI agents**, whose owner's name goes on what is added. The image now includes Poppler, which reads the PDFs. See the README for setting one up.
 - Settings: **AI provider** chooses who reads lab documents, Anthropic or OpenAI, with the API key, model, effort and the assistant's instructions (which can be reset to the default). A key saved there is kept in its own file on the server, is never sent back to the browser and is not in backups, so it has to be entered again after a restore to a new machine; `ANTHROPIC_API_KEY` and the new `OPENAI_API_KEY` still work while none is saved. The default Anthropic model is now Claude Opus 5.6. Messages about a failed reading name the provider and say when it is the key, the model or the account's credit.
@@ -25,6 +26,7 @@
 
 ### Fixed
 
+- Calendar: opens when the browser reports a language such as `en-US@posix`, instead of showing an error. The first day of the week now follows the browser's resolved locale.
 - Dashboard: left open past midnight, it moves on to the new day instead of still showing yesterday's doses as given today.
 - Forms: a date, time or number left half typed, or a date that doesn't exist, is pointed out instead of being saved as empty. A failed refresh no longer replaces the page and loses the form being filled in. A form closes once the page shows what it saved, so opening the record again can't bring the old values back, and a save that finishes after its form was cancelled leaves the next form open.
 - Medications: **Mark as given** without a connection says so at once, instead of logging the dose later with the time the connection came back.

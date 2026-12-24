@@ -2,8 +2,9 @@ import { Pencil } from "lucide-react";
 import type { ButtonHTMLAttributes } from "react";
 import { cn } from "../../lib/utils";
 
+export const primaryAction = "bg-primary text-background hover:bg-primary/90";
 const VARIANTS = {
-  primary: "bg-foreground text-background hover:-translate-y-px hover:shadow-lg",
+  primary: primaryAction,
   secondary: "border border-border-strong bg-elevated text-foreground hover:bg-card-hover",
   ghost: "text-muted-foreground hover:bg-white/5 hover:text-foreground",
 };

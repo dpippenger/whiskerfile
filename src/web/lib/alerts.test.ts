@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { petAlerts } from "./alerts";
+import { hasAlerts, petAlerts } from "./alerts";
 
 const TODAY = "2026-11-18";
 const dose = (id: number, vaccine: string, dateGiven: string, dueDate: string | null) => ({
@@ -176,4 +176,43 @@ test("a pet that has passed away raises no alerts", () => {
       TODAY,
     ),
   ).toEqual({ due: [], doses: [], courses: [], supplies: [], lab: null });
+});
+
+test("a pet has alerts for each kind of warning, and not for a course that only counts its days", () => {
+  const TODAY_TWICE = [TODAY, TODAY];
+  const cases: [string, object, boolean][] = [
+    ["nothing recorded", {}, false],
+    ["a vaccine overdue", { vaccinations: [dose(1, "FVRCP", "2025-10-14", "2026-10-14")] }, true],
+    ["a repeating dose due", { medications: [repeating(1, "Bravecto", "2026-08-01")] }, true],
+    // Today's doses are given, so only the supply warns.
+    ["a supply running low", { medications: [supplied(1, "Methimazole", 12, { doseDates: TODAY_TWICE })] }, true],
+    ["a flagged lab result", { latestLab }, true],
+    [
+      "a course with a dose missed",
+      {
+        medications: [
+          course(1, "Amoxicillin", {
+            dosesPerDay: 2,
+            doseDates: ["2026-11-15", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-17", ...TODAY_TWICE],
+          }),
+        ],
+      },
+      true,
+    ],
+    [
+      "a course with a dose still to give today",
+      { medications: [course(1, "Prednisolone", { startDate: TODAY, dosesPerDay: 2, doseDates: [TODAY] })] },
+      true,
+    ],
+    ["a course that only counts its days", { medications: [course(1, "Gabapentin")] }, false],
+    [
+      "a course whose doses today are all given",
+      { medications: [course(1, "Prednisolone", { startDate: TODAY, dosesPerDay: 2, doseDates: TODAY_TWICE })] },
+      false,
+    ],
+  ];
+  for (const [name, records, expected] of cases) {
+    const pet = { deceasedOn: null, vaccinations: [], medications: [], latestLab: null, ...records };
+    expect([name, hasAlerts(petAlerts(pet, TODAY))]).toEqual([name, expected]);
+  }
 });

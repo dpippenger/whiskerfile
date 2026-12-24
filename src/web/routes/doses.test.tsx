@@ -2,7 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import type { queries, within } from "@testing-library/react/pure";
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
-import { medicationDoses, medications, medicationSupplies } from "../../server/db/schema";
+import { analytes, medicationDoses, medications, medicationSupplies } from "../../server/db/schema";
 import { startApi } from "../../server/test-support";
 import { settled, testQueryClient } from "../test-support";
 
@@ -180,6 +180,74 @@ async function openCourses(view: View) {
 }
 
 const text = (element: Element) => element.textContent!.replace(/\s+/g, " ");
+
+test("dashboard search and filters narrow the same list and can be cleared together", async () => {
+  const { post, miso } = await start();
+  await post("/api/pets", { ...pet("Scout"), species: "dog", breed: "Beagle" });
+  await post(`/api/pets/${miso}/medications`, course("Daily", { startDate: "2026-11-26", dosesPerDay: 1 }));
+  show("dashboard", miso);
+
+  const names = () => page.getAllByRole("heading", { level: 2 }).map(text);
+  const search = await page.findByRole("searchbox");
+  const find = (value: string) => rtl.fireEvent.change(search, { target: { value } });
+  expect(names()).toEqual(["Miso", "Scout", "Pepper"]);
+  find("  BEAGle ");
+  expect(names()).toEqual(["Scout"]);
+  find("cat");
+  expect(names()).toEqual(["Miso", "Pepper"]);
+  rtl.fireEvent.click(page.getByRole("button", { name: /In memory 1/ }));
+  expect(names()).toEqual(["Pepper"]);
+  find("miso");
+  expect(page.getByText("No matching pets")).toBeTruthy();
+  rtl.fireEvent.click(page.getByRole("button", { name: "Show all pets" }));
+  expect(names()).toEqual(["Miso", "Scout", "Pepper"]);
+
+  rtl.fireEvent.click(page.getByRole("button", { name: /With alerts 1/ }));
+  expect(names()).toEqual(["Miso"]);
+  expect(page.getByText("Daily").closest("a")?.getAttribute("href")).toBe(`/pets/${miso}/health`);
+  rtl.fireEvent.click(page.getByRole("button", { name: "Mark Daily as given" }));
+  expect(await page.findByText("No current alerts")).toBeTruthy();
+  expect(page.getByRole("button", { name: /With alerts 0/, pressed: true })).toBeTruthy();
+  setSystemTime(new Date(2026, 10, 27, 7));
+  rtl.act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(names()).toEqual(["Miso"]);
+});
+
+test("the dashboard counts a pet once across alerts and links to the matching records", async () => {
+  const { post, miso, db } = await start();
+  await post(`/api/pets/${miso}/measurements`, { kind: "weight", value: 4000, date: "2026-11-25" });
+  await post(`/api/pets/${miso}/vaccinations`, {
+    vaccine: "Rabies",
+    dateGiven: "2025-11-25",
+    dueDate: "2026-11-25",
+    lot: null,
+    vetId: null,
+    notes: null,
+  });
+  const analyteId = db
+    .select()
+    .from(analytes)
+    .all()
+    .find((a) => a.code === "BUN")!.id;
+  const report = await post(`/api/pets/${miso}/labs`, {
+    date: "2026-11-25",
+    source: "in_house",
+    lab: "Clinic",
+    accession: null,
+    notes: null,
+    entryId: null,
+    vetId: null,
+    fileIds: [],
+    results: [{ analyteId, valueText: "39", unit: "mg/dL", refLow: 16, refHigh: 37 }],
+  });
+  show("dashboard", miso);
+  rtl.fireEvent.click(await page.findByRole("button", { name: /With alerts 1/ }));
+  const destination = (item: string) => page.getByText(item).closest("a")?.getAttribute("href");
+  expect(destination("Miso")).toBe(`/pets/${miso}`);
+  expect(destination("Miso’s weight")).toBe(`/pets/${miso}/weight`);
+  expect(destination("Rabies overdue")).toBe(`/pets/${miso}/health`);
+  expect(destination("BUN 39")).toBe(`/pets/${miso}/labs/${report}`);
+});
 
 test("the dashboard lists doses that are overdue or near, and one tap marks one as given", async () => {
   const screen = await open("dashboard");

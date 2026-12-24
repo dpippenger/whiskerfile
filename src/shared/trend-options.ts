@@ -7,13 +7,13 @@ import { changeSince, dateToUtc, formatChange, rangeBand, utcToDate, type LabPoi
 // in a printed report they are drawn for paper.
 
 export const CHART_THEME = {
-  text: "#8a8f98",
+  text: "#aaaabd",
   strong: "#f7f8f8",
   /** What the chart sits on: rings points, and fills hollow ones. */
-  surface: "#0f1011",
+  surface: "#1b1b27",
   grid: "rgba(255, 255, 255, 0.06)",
-  tooltipBg: "#191a1d",
-  tooltipBorder: "rgba(255, 255, 255, 0.11)",
+  tooltipBg: "#272736",
+  tooltipBorder: "rgba(255, 255, 255, 0.16)",
   band: "rgba(74, 222, 128, 0.1)",
   limit: "rgba(74, 222, 128, 0.5)",
   flag: { high: "#fb7185", low: "#fbbf24", normal: "#4ade80" } as Record<Flag, string>,

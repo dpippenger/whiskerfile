@@ -58,52 +58,61 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh">
       <aside
         className={cn(
-          "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-background-secondary p-3 transition-[width] duration-200 md:flex",
+          "sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-border bg-background-secondary p-3 transition-[width] duration-200 md:flex",
           rail ? "w-[68px]" : "w-60",
         )}
       >
-        <div className="flex h-11 items-center gap-2 px-2.5">
-          <Logo className="size-6 shrink-0" />
-          {!rail && <span className="text-base font-bold tracking-tight">Whiskerfile</span>}
+        <div className="flex h-14 shrink-0 items-center gap-2.5 px-1.5">
+          <Logo className="size-8 shrink-0" />
+          {!rail && <span className="text-xl font-bold tracking-tight">Whiskerfile</span>}
         </div>
-        <button
-          type="button"
-          onClick={() => setLogging(true)}
-          aria-label="Log a dose"
-          title={rail ? "Log a dose" : undefined}
-          className="mt-4 flex min-h-11 items-center gap-3 rounded-lg border border-border-strong bg-elevated px-3 font-medium transition duration-200 hover:bg-card-hover"
-        >
-          <Pill className="size-4 shrink-0" aria-hidden />
-          {!rail && "Log a dose"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setAsking(true)}
-          aria-label="Ask about a pet"
-          title={rail ? "Ask about a pet" : undefined}
-          className="mt-2 flex min-h-11 items-center gap-3 rounded-lg border border-border-strong bg-elevated px-3 font-medium transition duration-200 hover:bg-card-hover"
-        >
-          <MessageCircleQuestionMark className="size-4 shrink-0" aria-hidden />
-          {!rail && "Ask about a pet"}
-        </button>
-        <nav className="mt-3 flex flex-1 flex-col gap-1">
+        <nav className="mt-5 flex flex-col gap-1">
           {NAV.map(({ href, label, icon: Icon, section }) => (
             <Link
               key={href}
               href={href}
+              aria-label={label}
               title={rail ? label : undefined}
               className={cn(
-                "flex min-h-11 items-center gap-3 rounded-lg border border-transparent px-3 text-white/60 transition duration-200 hover:bg-white/5 hover:text-foreground",
-                section.test(location) && "border-white/10 bg-white/10 text-foreground",
+                "flex min-h-11 items-center gap-3 rounded-lg border border-transparent px-3 font-medium text-muted-foreground transition duration-200 hover:bg-white/5 hover:text-foreground",
+                section.test(location) &&
+                  "border-primary/15 bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary",
               )}
               aria-current={section.test(location) ? "page" : undefined}
             >
-              <Icon className="size-4 shrink-0" aria-hidden />
+              <Icon className="size-[18px] shrink-0" aria-hidden />
               {!rail && label}
             </Link>
           ))}
         </nav>
-        {!rail && me.data && <p className="truncate px-3 pb-2 text-xs text-muted-foreground">{me.data.email}</p>}
+        <div className="mt-5 flex flex-1 flex-col gap-2 border-t border-border pt-5">
+          {!rail && <p className="mb-1 px-3 text-xs font-medium text-muted-foreground">Quick actions</p>}
+          <button
+            type="button"
+            onClick={() => setLogging(true)}
+            aria-label="Log a dose"
+            title={rail ? "Log a dose" : undefined}
+            className="flex min-h-11 items-center gap-3 rounded-lg border border-border-strong bg-elevated px-3 font-medium transition duration-200 hover:bg-card-hover"
+          >
+            <Pill className="size-[18px] shrink-0 text-info" aria-hidden />
+            {!rail && "Log a dose"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAsking(true)}
+            aria-label="Ask about a pet"
+            title={rail ? "Ask about a pet" : undefined}
+            className="flex min-h-11 items-center gap-3 rounded-lg border border-border-strong bg-elevated px-3 font-medium transition duration-200 hover:bg-card-hover"
+          >
+            <MessageCircleQuestionMark className="size-[18px] shrink-0 text-primary" aria-hidden />
+            {!rail && "Ask about a pet"}
+          </button>
+        </div>
+        {!rail && me.data && (
+          <p className="truncate border-t border-border px-3 pt-4 pb-2 text-xs text-muted-foreground">
+            {me.data.email}
+          </p>
+        )}
         <button
           type="button"
           onClick={toggleRail}
@@ -126,27 +135,27 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-label="Ask about a pet"
             className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-elevated"
           >
-            <MessageCircleQuestionMark className="size-4" aria-hidden />
+            <MessageCircleQuestionMark className="size-5 text-primary" aria-hidden />
           </button>
           <button
             type="button"
             onClick={() => setLogging(true)}
-            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-border-strong bg-elevated px-3 text-sm font-medium"
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-border-strong bg-elevated px-3 text-sm font-medium max-[360px]:px-2"
           >
-            <Pill className="size-4" aria-hidden />
+            <Pill className="size-4 text-info max-[360px]:hidden" aria-hidden />
             Log a dose
           </button>
         </header>
         <main className="@container/main min-w-0 flex-1 p-4 pb-24 md:p-6 md:pb-6 lg:p-8">{children}</main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 flex border-t border-border bg-background-secondary pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-background-secondary pb-[env(safe-area-inset-bottom)] md:hidden">
         {NAV.map(({ href, label, icon: Icon, section }) => (
           <Link
             key={href}
             href={href}
             className={cn(
-              "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs text-white/60",
+              "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs font-medium text-muted-foreground",
               section.test(location) && "text-primary",
             )}
             aria-current={section.test(location) ? "page" : undefined}
