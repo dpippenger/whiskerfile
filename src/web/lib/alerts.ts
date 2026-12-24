@@ -40,3 +40,20 @@ export function petAlerts(
   const lab = pet.latestLab?.flagged.length ? pet.latestLab : null;
   return { due, doses, courses, supplies, lab };
 }
+
+export type PetAlerts = ReturnType<typeof petAlerts>;
+
+/**
+ * Whether a pet belongs under the dashboard's "With alerts": anything due, low
+ * or flagged, or a course with a dose missed or still to give today. A course
+ * that only counts its days is not an alert.
+ */
+export function hasAlerts({ due, doses, courses, supplies, lab }: PetAlerts) {
+  return (
+    due.length > 0 ||
+    doses.length > 0 ||
+    supplies.length > 0 ||
+    !!lab ||
+    courses.some(({ missed, doses }) => missed > 0 || (doses && doses.given < doses.perDay))
+  );
+}

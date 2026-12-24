@@ -28,7 +28,7 @@ import { Badge } from "../components/ui/badge";
 import { Button, primaryAction } from "../components/ui/button";
 import { Input } from "../components/ui/field";
 import { Card } from "../components/ui/card";
-import { petAlerts } from "../lib/alerts";
+import { hasAlerts, petAlerts, type PetAlerts } from "../lib/alerts";
 import { usePets } from "../lib/queries";
 import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
@@ -46,8 +46,6 @@ const addPet = (
     Add pet
   </Link>
 );
-
-type PetAlerts = ReturnType<typeof petAlerts>;
 
 function RecordLink({
   href,
@@ -235,16 +233,6 @@ function PetCard({ pet, alerts, today, units }: { pet: PetSummary; alerts: PetAl
       <DosesDue petId={pet.id} doses={alerts.doses} />
       <Courses petId={pet.id} courses={alerts.courses} />
     </article>
-  );
-}
-
-function hasAlerts({ due, doses, courses, supplies, lab }: PetAlerts) {
-  return (
-    due.length > 0 ||
-    doses.length > 0 ||
-    supplies.length > 0 ||
-    !!lab ||
-    courses.some(({ missed, doses }) => missed > 0 || (doses && doses.given < doses.perDay))
   );
 }
 
