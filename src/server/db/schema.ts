@@ -11,6 +11,7 @@ import {
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
 import { AI_PROVIDERS, type AiProvider } from "../../shared/ai";
+import type { SavedTurn } from "../../shared/chat";
 import { DOSE_UNITS } from "../../shared/dosing";
 import { CONDITION_KINDS, REPEAT_UNITS, SUPPLY_KINDS } from "../../shared/health";
 import { ANALYTE_CATEGORIES, COMPARATORS, LAB_SOURCES } from "../../shared/labs";
@@ -134,6 +135,25 @@ export const pets = sqliteTable("pets", {
   createdAt: integer().notNull(),
   updatedAt: integer().notNull(),
 });
+
+/** Opt-in history belonging to the member who saved it. Never part of the pet's medical records. */
+export const chats = sqliteTable(
+  "chats",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    userId: integer()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    petId: integer()
+      .notNull()
+      .references(() => pets.id, { onDelete: "cascade" }),
+    title: text().notNull(),
+    turns: text({ mode: "json" }).$type<SavedTurn[]>().notNull(),
+    revision: integer().notNull().default(1),
+    updatedAt: integer().notNull(),
+  },
+  (t) => [index("chats_user_updated").on(t.userId, t.updatedAt), index("chats_pet").on(t.petId)],
+);
 
 /**
  * A vet visit or a home exam. Deleting the pet deletes these, and their vitals;

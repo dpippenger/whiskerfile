@@ -1,0 +1,6 @@
+claude/agents/
+claude/commands/
+claude/skills/
+claude/rules/
+claude/templates/
+claude/scheduled_tasks.lock

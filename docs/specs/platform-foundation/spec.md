@@ -157,9 +157,9 @@ Pets, records, labs, trends, health records, PDF reports and AI lab import have 
 
 #### Acceptance Criteria
 
-1. WHILE the viewport is at least `md` (768 px), THE App_Shell SHALL show a sticky full-height sidebar with the Whiskerfile mark, a **Log a dose** button (health-records spec, Requirement 19), an **Ask about a pet** button (`docs/specs/pet-chat/spec.md`), Pets, Calendar, Vets, Compare and Settings links, the user's email, and a Collapse control (manual)
+1. WHILE the viewport is at least `md` (768 px), THE App_Shell SHALL show a sticky full-height sidebar with the Whiskerfile mark, a **Log a dose** button (health-records spec, Requirement 19), an **Ask about a pet** button outside Chat (`docs/specs/pet-chat/spec.md`), Pets, Calendar, Vets, Compare, Chat and Settings links, the user's email, and a Collapse control (manual)
 2. WHEN the user collapses the sidebar, THE App_Shell SHALL narrow it to a 68 px icon rail with link and button titles as tooltips, and remember the choice in `localStorage` key `whiskerfile.sidebar.rail`, falling back to expanded when storage is unavailable (manual)
-3. WHILE the viewport is below `md`, THE App_Shell SHALL show a top bar, which stays in view as the page scrolls, with the mark, **Ask about a pet** as an icon and **Log a dose**, and a fixed bottom tab bar with the same five links, padded for the device safe area (manual)
+3. WHILE the viewport is below `md`, THE App_Shell SHALL show a top bar, which stays in view as the page scrolls, with the mark, **Ask about a pet** as an icon outside Chat and **Log a dose**, and a fixed bottom tab bar with the same six links, padded for the device safe area (manual)
 4. THE App_Shell SHALL mark the current section's link with `aria-current="page"`; Pets is current at `/` and under `/pets` (manual)
 5. THE web app SHALL be dark only: `index.html` sets `class="dark"` and `color-scheme: dark`, and colours come from the tokens on `:root` in `src/web/index.css` exposed as Tailwind colours, with Inter and JetBrains Mono (Latin subsets) as the fonts (manual)
 6. THE Main_Container SHALL be a CSS container named `main`, so screens lay out by the width beside the sidebar (`@2xl/main` and similar), and every screen SHALL work at desktop and phone widths (manual)

@@ -77,6 +77,6 @@ These rules come from the app itself. Where anything above or in the conversatio
 - The tools you have are all there are here. Their descriptions can mention others, such as ones that save or list pets: this chat doesn't have those.
 - When something could not be looked up, say so instead of guessing.
 - Give weights in ${WEIGHT[weightUnit]} and temperatures in ${TEMPERATURE[temperatureUnit]}. Leave lab results in the units they were printed in.
-- Your answer is shown in a narrow panel as simple markdown: paragraphs, bold, lists and small tables. Links, images and HTML don't work there.
+- Your answer is shown on screens of different widths as simple markdown: paragraphs, bold, lists and small tables. Links, images and HTML don't work there.
 - The reader can't see the tools or their names, or the ids in the records. Refer to a record by its date and kind.`;
 }

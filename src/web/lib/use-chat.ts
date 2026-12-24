@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { MAX_MESSAGES, type ChatInput } from "../../shared/chat";
+import { MAX_MESSAGES, type ChatInput, type SavedTurn } from "../../shared/chat";
 import { localToday } from "../../shared/dates";
 import type { Units } from "../../shared/records";
 import { streamChat } from "./chat-stream";
@@ -37,12 +37,18 @@ function messages(earlier: Turn[], question: string): ChatInput["messages"] {
   ];
 }
 
-/** One conversation, kept only for as long as the component that calls this stays mounted. */
-export function useChat() {
+/** Only a settled turn is eligible for saving, never an in-flight answer. */
+export function useChat(onFinish: (turns: SavedTurn[]) => void) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const nextId = useRef(0);
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      request.current = null;
+    },
+    [],
+  );
 
   const last = turns.at(-1);
   const busy = last?.state === "answering";
@@ -59,6 +65,12 @@ export function useChat() {
 
     let answer = "";
     let lookedUp = false;
+    const finish = (state: SavedTurn["state"], error: Error | null = null) => {
+      if (request.current !== controller) return;
+      request.current = null;
+      update({ state, error });
+      onFinish([...transcript(earlier), { question, answer, state }]);
+    };
     const input: ChatInput = {
       messages: messages(earlier, question),
       today: localToday(),
@@ -79,9 +91,10 @@ export function useChat() {
         }
       }
       if (!answer.trim()) throw new Error("No answer came back. Try again.");
-      update({ state: "done" });
+      finish("done");
     } catch (error) {
-      update(controller.signal.aborted ? { state: "stopped" } : { state: "failed", error: error as Error });
+      if (controller.signal.aborted) finish("stopped");
+      else finish("failed", error as Error);
     }
   };
 
@@ -94,9 +107,15 @@ export function useChat() {
     /** Asks the last question again, in place of the answer that failed or was stopped. */
     retry: (petId: number, units: Units) => last && void run(petId, units, turns.slice(0, -1), last.question),
     stop: () => request.current?.abort(),
-    clear: () => {
+    replace: (history: SavedTurn[] = []) => {
       request.current?.abort();
-      setTurns([]);
+      request.current = null;
+      setTurns(history.map((turn) => ({ ...turn, id: nextId.current++, activity: "", error: null })));
     },
   };
+}
+
+/** Only the text and completion status belong to the saved conversation. */
+export function transcript(turns: Turn[]): SavedTurn[] {
+  return turns.flatMap(({ question, answer, state }) => (state === "answering" ? [] : [{ question, answer, state }]));
 }

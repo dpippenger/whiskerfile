@@ -11,7 +11,7 @@ These decisions shape the feature:
 - It uses the read tools made for the MCP server (`docs/specs/mcp-server/spec.md`), so both see the records the same way.
 - A document comes from outside the household, and its text can be written to mislead a model. The answer is therefore shown without links, images or HTML: nothing in it can make the page load an address or lead the reader to one.
 - The household's prompt comes first and the app's own rules last. The rules explain what the server enforces anyway; none of the protections above depends on the model following them.
-- A conversation lives in the open page and nowhere else. The browser sends the whole of it with each question and the server keeps nothing.
+- Chats start in memory. Members can choose to keep transcripts in their account. The browser sends recent context with each question whether or not the chat is saved.
 - An answer ends whole or with a reason. A connection that drops half way must not make half an answer look like a finished one, since that could leave out the "but call your vet now".
 
 Where a criterion is proven by a test, the test file is named. Criteria checked only by hand are marked "(manual)".
@@ -37,7 +37,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 
 #### Acceptance Criteria
 
-1. THE App_Shell SHALL open the Chat_Panel from every screen: with **Ask about a pet** in the sidebar on desktop, and with an icon of that name in the top bar on phones. (`src/web/components/chat-panel.test.tsx`)
+1. THE App_Shell SHALL offer the Chat_Panel outside the full Chat page with **Ask about a pet** in the sidebar on desktop, and with an icon of that name in the top bar on phones. (`src/web/components/chat-panel.test.tsx`)
 2. THE Chat_Panel SHALL start on the pet whose page is open, or on the only living pet; otherwise one has to be picked. Pets that have passed away can be picked. (`chat-panel.test.tsx`; the only pet manual)
 3. WHILE nothing has been asked, THE Chat_Panel SHALL offer questions to ask with one press, and say that answers come from an AI that can be wrong, reads the pet's records without changing them, and sends the question and what it reads to the Provider. For a pet that has passed away it SHALL offer only questions that look back. (`chat-panel.test.tsx`; the words manual)
 4. IF a question is blank or longer than 4,000 characters, no pet is picked, or an answer is still being written, THE Chat_Panel SHALL send nothing and keep what was typed; the last case aside, it SHALL say why or go to the input. (`chat-panel.test.tsx`)
@@ -46,14 +46,14 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 
 ### Requirement 2: The conversation
 
-**User Story:** As a pet owner, I want to ask further about an answer, and to know that the conversation isn't kept.
+**User Story:** As a pet owner, I want to ask further about an answer, and to choose which conversations to keep.
 
 #### Acceptance Criteria
 
 1. THE Chat_Panel SHALL send each question with the Turns before it that got an answer, whole or in part, the browser's date, and the reader's weight and temperature units. (`chat-panel.test.tsx`)
 2. WHILE the Chat_Panel is closed or another screen is opened, THE conversation SHALL be kept and an answer SHALL go on being written; opening another pet's page SHALL NOT move the conversation to that pet. (`chat-panel.test.tsx`)
-3. WHEN **New chat** is pressed or another pet is picked, THE Chat_Panel SHALL end an answer being written and start over. (`chat-panel.test.tsx`)
-4. THE System SHALL store no part of a conversation, in the browser or on the server, and the Chat_Panel SHALL say that reloading, a new chat or another pet clears it. (manual)
+3. WHEN starting over in a temporary chat, THE Chat_Panel SHALL stop a running answer. In a saved conversation, wait for the reply or press **Stop** before switching. (`chat-panel.test.tsx`)
+4. THE System SHALL keep conversations in memory until the member explicitly chooses **Save chat**. Drafts are never stored. See Requirement 10. (`src/server/routes/chat.test.ts`, `chat-panel.test.tsx`)
 5. A request SHALL hold at most 60 messages, taking turns and starting and ending with a question. WHEN a conversation outgrows that, THE Chat_Panel SHALL leave out its earliest questions and say so. (`src/shared/chat.test.ts`, `chat-panel.test.tsx`)
 
 ### Requirement 3: The answer as it is written
@@ -137,6 +137,16 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 1. THE Chat_Panel SHALL be a dialog named "Ask about a pet". WHEN it opens, focus SHALL go to the question; WHEN it closes, back to where it was. (`chat-panel.test.tsx` for the name and what asks for the focus; manual)
 2. THE Chat_Panel SHALL announce a finished answer once, as a whole, and what is being read as it changes, both politely. (`chat-panel.test.tsx` for when each joins its live region; not checked with a screen reader)
 
+### Requirement 10: Saved conversations
+
+**User Story:** As a household member, I want to return to a conversation on any device and continue where I left off.
+
+1. The **Chat** page at `/chat` shares the active pet, draft and answer stream with the quick panel. Saved chats appear alongside the conversation or in a drawer on narrow screens. Search matches titles and pet names. (`chat-panel.test.tsx`, layout manual)
+2. **Save chat** asks for a title and explains that household database backups include saved messages. Once saved, completed, stopped and failed replies update the transcript. Retry replaces the last attempt. The transcript excludes tool calls, error details and drafts. (`chat-panel.test.tsx`)
+3. Authenticated members can list and create their own chats at `/api/chats` and read, update or delete their own chats at `/api/chats/:id`. The list includes summaries only, most recently updated first. Reading history makes no provider request. Each chat stays with one pet. Deleting that pet removes its chats across accounts. (`src/server/routes/chat.test.ts`, `src/server/app.test.ts`)
+4. The active chat can be renamed or deleted with confirmation. Updates require the current revision. A conflict leaves the local answer visible and offers to save a copy. (`chat-panel.test.tsx`)
+5. Starting a new chat, changing the pet or opening a saved chat asks before discarding a draft, changes that could not be saved or, on the Chat page, a temporary conversation; declining keeps them. A question typed while a saved chat loads is kept. Leaving the Chat page with nothing asked and no draft releases the pet, so the quick panel again starts on the open page's pet. (`chat-panel.test.tsx`)
+
 ## Diagrams
 
 ```mermaid
@@ -203,7 +213,7 @@ sequenceDiagram
 
 ## Out of Scope
 
-- Keeping, searching, sharing or exporting conversations.
+- Sharing or exporting conversations.
 - Questions about several pets at once; **Compare** shows them side by side.
 - Adding or changing records from the chat. An AI agent can do that through the MCP server.
 - Attaching a file to a question. File it under the pet first.
