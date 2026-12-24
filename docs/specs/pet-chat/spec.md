@@ -145,6 +145,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 2. **Save chat** asks for a title and explains that household database backups include saved messages. Once saved, completed, stopped and failed replies update the transcript. Retry replaces the last attempt. The transcript excludes tool calls, error details and drafts. (`chat-panel.test.tsx`)
 3. Authenticated members can list and create their own chats at `/api/chats` and read, update or delete their own chats at `/api/chats/:id`. The list includes summaries only, most recently updated first. Reading history makes no provider request. Each chat stays with one pet. Deleting that pet removes its chats across accounts. (`src/server/routes/chat.test.ts`, `src/server/app.test.ts`)
 4. The active chat can be renamed or deleted with confirmation. Updates require the current revision. A conflict leaves the local answer visible and offers to save a copy. (`chat-panel.test.tsx`)
+5. Starting a new chat, changing the pet or opening a saved chat asks before discarding a draft, changes that could not be saved or, on the Chat page, a temporary conversation; declining keeps them. A question typed while a saved chat loads is kept. Leaving the Chat page with nothing asked and no draft releases the pet, so the quick panel again starts on the open page's pet. (`chat-panel.test.tsx`)
 
 ## Diagrams
 

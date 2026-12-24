@@ -18,6 +18,7 @@ let page: ReturnType<typeof within<typeof queries>>;
 
 const globals = globalThis as unknown as Record<string, unknown>;
 const realFetch = globalThis.fetch;
+let realConfirm: typeof window.confirm;
 
 beforeAll(async () => {
   // Only the DOM comes from happy-dom; see lab-form.test.tsx.
@@ -47,6 +48,7 @@ beforeAll(async () => {
   GlobalRegistrator.register({ url: "http://whiskerfile.test/" });
   Object.assign(globalThis, native);
   rtl = await import("@testing-library/react/pure");
+  realConfirm = window.confirm;
   globals.IS_REACT_ACT_ENVIRONMENT = true;
   ({ AppShell } = await import("./app-shell"));
   ({ Markdown } = await import("./markdown"));
@@ -57,6 +59,7 @@ beforeAll(async () => {
 afterEach(async () => {
   await settled(rtl.cleanup);
   globalThis.fetch = realFetch;
+  window.confirm = realConfirm;
   setSystemTime();
 });
 
@@ -475,6 +478,144 @@ test("a competing edit leaves a follow-up readable and offers to save it separat
   expect(await (await call(path)).json()).toMatchObject({ title: "New title elsewhere" });
   expect(await (await call("/api/chats")).json()).toHaveLength(2);
 });
+
+/** Answers every discard prompt with `answer`; the list returned grows by one with each prompt. */
+function confirmWith(answer: boolean) {
+  const prompts: string[] = [];
+  window.confirm = (message) => {
+    prompts.push(String(message));
+    return answer;
+  };
+  return prompts;
+}
+
+test("the full page left with nothing asked frees the pet for the next page's panel", async () => {
+  const { route, openPanel, press } = await open("/pets/1");
+  press("Open full chat");
+  expect(page.getByLabelText<HTMLSelectElement>("Pet").value).toBe("1");
+  /** Leaves for `path` and opens the panel there, which is a new dialog after the full page. */
+  const panelAt = async (path: string) => {
+    rtl.act(() => route.navigate(path));
+    const panel = await openPanel();
+    return {
+      chosen: panel.getByLabelText<HTMLSelectElement>("Pet").selectedOptions[0]?.text,
+      press: (name: string) => rtl.fireEvent.click(panel.getByRole("button", { name })),
+    };
+  };
+  const next = await panelAt("/pets/2");
+  expect(next.chosen).toBe("Zeus");
+
+  // Expanded with no pet chosen: none is held either.
+  next.press("Close");
+  const home = await panelAt("/");
+  expect(home.chosen).toBe("Choose a pet");
+  home.press("Open full chat");
+  expect((await panelAt("/pets/1")).chosen).toBe("Miso");
+});
+
+test("discarding a draft or an unsaved chat asks first, and declining keeps both", async () => {
+  const { ask, type, press, input, log } = await open();
+  await (await ask("How is she?")).send(text("Well."), DONE);
+  const declined = confirmWith(false);
+  type("And her");
+  press("New chat");
+  expect(declined).toEqual(["Discard your unsaved messages?"]);
+  expect(log()).toContain("Well.");
+  expect(input().value).toBe("And her");
+
+  // In the full page a temporary chat is protected even with no draft.
+  type("");
+  press("Open full chat");
+  const newChat = () => rtl.fireEvent.click(page.getByRole("button", { name: "New chat" }));
+  newChat();
+  expect(declined).toHaveLength(2);
+  expect(page.getByRole("log").textContent).toContain("Well.");
+  rtl.fireEvent.change(page.getByLabelText("Pet"), { target: { value: "2" } });
+  expect(declined).toHaveLength(3);
+  expect(page.getByRole("log").textContent).toContain("Well.");
+
+  const accepted = confirmWith(true);
+  newChat();
+  expect(accepted).toHaveLength(1);
+  expect(page.getByRole("log").textContent).toBe("");
+});
+
+test("a saved chat whose follow-up could not be saved is not left without asking", async () => {
+  const { ask, press, panel, call } = await open();
+  await (await ask("Weight?")).send(text("4 kg"), DONE);
+  press("Save chat");
+  press("Save");
+  await panel.findByText("Saved to your account");
+  const data = (await (await call("/api/chats/1")).json()) as object;
+  await call("/api/chats/1", { method: "PUT", body: { ...data, title: "New title elsewhere" } });
+  await (await ask("When?")).send(text("Last week."), DONE);
+  await panel.findByText(/Changes not saved/);
+
+  const declined = confirmWith(false);
+  press("New chat");
+  expect(declined).toHaveLength(1);
+  expect(panel.getByText("Last week.")).toBeTruthy();
+  confirmWith(true);
+  press("New chat");
+  expect(panel.getByRole("log").textContent).toBe("");
+});
+
+test("a failed follow-up is saved as unfinished and can be asked again after resuming", async () => {
+  const { ask, press, panel, call, asked } = await open();
+  await (await ask("First?")).send(text("One"), DONE);
+  press("Save chat");
+  press("Save");
+  await panel.findByText("Saved to your account");
+  await (await ask("Next?")).send({ type: "error", message: "Anthropic is overloaded" });
+  expect(panel.getByRole("alert").textContent).toBe("Anthropic is overloaded");
+  await rtl.waitFor(async () =>
+    expect(await (await call("/api/chats/1")).json()).toMatchObject({
+      revision: 2,
+      turns: [{ answer: "One" }, { question: "Next?", answer: "", state: "failed" }],
+    }),
+  );
+  await panel.findByText("Saved to your account");
+
+  press("Open full chat");
+  rtl.fireEvent.click(page.getByRole("button", { name: "New chat" }));
+  rtl.fireEvent.click(await page.findByRole("button", { name: /First\?/ }));
+  // The provider's error is not saved; the turn still reads as unfinished.
+  await page.findByText("This answer was not finished.");
+  expect(page.queryByRole("alert")).toBeNull();
+  rtl.fireEvent.click(page.getByRole("button", { name: "Try again" }));
+  await rtl.waitFor(() => expect(asked).toHaveLength(3));
+  expect(asked[2]!.body.messages.map((m) => m.text)).toEqual(["First?", "One", "Next?"]);
+});
+
+test("a question typed while a saved chat loads is kept", async () => {
+  const { ask, press, panel } = await open();
+  await (await ask("Weight?")).send(text("4 kg"), DONE);
+  press("Save chat");
+  press("Save");
+  await panel.findByText("Saved to your account");
+  press("Open full chat");
+  rtl.fireEvent.click(page.getByRole("button", { name: "New chat" }));
+  rtl.fireEvent.click(
+    rtl.within(await page.findByRole("list", { name: "Choose a pet" })).getByRole("button", { name: /Zeus/ }),
+  );
+
+  // The saved chat's own request waits until the test lets it through.
+  const inner = globalThis.fetch;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => void (release = resolve));
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url === "/api/chats/1") await held;
+    return inner(url, init);
+  }) as unknown as typeof fetch;
+
+  rtl.fireEvent.click(page.getByRole("button", { name: /Weight\?/ }));
+  const input = () => page.getByLabelText<HTMLTextAreaElement>("Your question");
+  rtl.fireEvent.change(input(), { target: { value: "And today?" } });
+  await rtl.act(async () => release());
+  await page.findByText("4 kg");
+  expect(input().value).toBe("And today?");
+});
+
 test("an answer can't load or link to anything, or bring in HTML; its text stays", () => {
   const { container } = rtl.render(
     <Markdown

@@ -243,7 +243,7 @@ function ChatBody({ session, full, onClose }: { session: Conversation; full: boo
       title="Open full chat"
       className="px-3"
       onClick={() => {
-        setPicked(petId);
+        if (petId) setPicked(petId);
         onClose();
         navigate("/chat");
       }}
@@ -546,10 +546,18 @@ function ChatBody({ session, full, onClose }: { session: Conversation; full: boo
 /** A single mounted session follows the reader from the quick panel to the full workspace. */
 export function ChatPanel({ open, full, onClose }: { open: boolean; full: boolean; onClose: () => void }) {
   const session = useConversation();
+  const { setPicked } = session;
+  const idle = !session.chat.turns.length && !session.draft;
   const close = () => {
-    if (!session.chat.turns.length && !session.draft) session.setPicked(null);
+    if (idle) setPicked(null);
     onClose();
   };
+  // Leaving the full page with nothing asked frees the pet, just as closing the panel does.
+  const [wasFull, setWasFull] = useState(full);
+  if (wasFull !== full) {
+    setWasFull(full);
+    if (!full && idle) setPicked(null);
+  }
   if (!full)
     return (
       <Dialog open={open} onClose={close} title="Ask about a pet" side="wide" dismissible>

@@ -86,7 +86,8 @@ export function useConversation() {
         chat.replace(turns);
         setPicked(String(summary.petId));
         setSaved(summary);
-        setDraft("");
+        // Only the draft that was given up for this chat goes, not one typed while it loaded.
+        setDraft((now) => (now === draft ? "" : now));
         setUnsaved(false);
       }),
     remove: (current: ChatSummary) =>
