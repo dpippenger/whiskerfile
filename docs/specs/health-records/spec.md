@@ -221,6 +221,8 @@ This spec covers the three record types, their validation and API, the Health ta
 4. THE timeline SHALL show a course with a pill icon, drug, Usual_Dose and strength (Requirement 20.5), and `medicationDates()` wording from its Medication_State: "Starts {date}" while `upcoming`, else "Started {date}", then ", stopped {end}" once the course is `past` (ended, or the pet is a Deceased_Pet) or ", until {end}" otherwise. (`src/web/lib/timeline-items.test.ts`)
 5. THE timeline SHALL show a condition with a heart-pulse icon, title, kind badge and "{date}", adding ", resolved {date}" when resolved. (manual)
 6. THE dose, course and condition rows SHALL each have an edit button opening the same form as the Health tab. (manual)
+7. THE `timelineItems()` function SHALL return one item for each day that has medication doses in the Dose_Log, holding every dose of every medication given that day, earliest first with an untimed dose before the timed ones, placed among the day's records by its newest dose. (`src/web/lib/timeline-items.test.ts`)
+8. THE timeline SHALL show that item as "Doses given" with the date and, for each dose, the drug, the amount given, the Dose_Time, the author and its notes, each with an edit button opening the dose form. (manual)
 
 ### Requirement 12: Next dose of a repeating medication
 
@@ -568,7 +570,7 @@ stateDiagram-v2
 - Giving a refill back when its Supply_Entry is deleted or changed to a count; Refills_Remaining are corrected on the medication form.
 - Supply of food or of anything that is not a medication (the food-and-diet spec decides that separately), and supply in the PDF report or on the timeline.
 - Scheduled times of day for a day's doses (a Dose_Time records when a dose was given, not when one is due), a dose that is due on some days only, and a course length in weeks; Doses_Per_Day is one number for every day of the course.
-- Doses on the timeline or in the PDF report, logging a dose of a drug that is not one of the pet's courses, and logging one dose for several pets at once.
+- Doses in the PDF report, logging a dose of a drug that is not one of the pet's courses, and logging one dose for several pets at once.
 - Changing the supply estimate for a dose that strayed from the Usual_Dose: it counts by schedule (Requirement 15.4), and a new count corrects it.
 - Dose calculation, drug catalogs, built-in or suggested drug interactions, converting between a strength and an amount, and a structured frequency; strength and frequency are free text, and the only interactions are the Interaction_Rules the household enters.
 - Interaction rules between drug names or across pets, rules with food or conditions, notes on a rule, a rule that refuses a dose outright, a countdown to when a dose may next be given, and interaction warnings on the Calendar, in reminders or in the PDF report.
