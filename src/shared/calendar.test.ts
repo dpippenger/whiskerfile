@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appointmentInput, calendarEvents, type CalendarData } from "./calendar";
+import { appointmentInput, calendarEvents, givenDoses, type CalendarData } from "./calendar";
 
 const appointment = (fields: object = {}) => ({
   date: "2026-12-08",
@@ -210,6 +210,8 @@ test("a course with doses per day is on the calendar on the next day that still 
         daily(2, "Clavaseptin", ["2026-11-26", "2026-11-26"]),
         // Nothing logged since the 23rd: late since the 24th.
         daily(3, "Doxycycline", ["2026-11-23", "2026-11-23"]),
+        // One of the 24th's three given and nothing since: that day is still short.
+        daily(6, "Gabapentin", ["2026-11-24"], { dosesPerDay: 3 }),
         // Every dose of the course's last day given: only the last day shows.
         daily(4, "Metronidazole", ["2026-11-29", "2026-11-29"]),
         // A dose missed on a course that has since ended is history.
@@ -223,10 +225,11 @@ test("a course with doses per day is on the calendar on the next day that still 
   ).toEqual([
     ["dose-5", "2026-11-20", "Cefalexin due", "past"],
     ["dose-3", "2026-11-24", "Doxycycline due", "overdue"],
-    ["dose-1", "2026-11-26", "Amoxicillin due", "today"],
+    ["dose-6", "2026-11-24", "Gabapentin due (1 of 3 given)", "overdue"],
+    ["dose-1", "2026-11-26", "Amoxicillin due (1 of 2 given)", "today"],
     ["dose-2", "2026-11-27", "Clavaseptin due", "upcoming"],
   ]);
-  expect(events.filter((e) => e.kind === "medication")).toHaveLength(5);
+  expect(events.filter((e) => e.kind === "medication")).toHaveLength(6);
 });
 
 test("a pet that has passed away has no events, whatever the date of passing", () => {
@@ -320,4 +323,34 @@ test("a medication's supply is on the calendar the day it runs out, late until a
     { key: "supply-3", date: "2026-11-26", title: "Prednisolone runs out", status: "today", time: null },
     { key: "supply-1", date: "2026-12-10", title: "Methimazole runs out", status: "upcoming", time: null },
   ]);
+});
+
+test("the doses given are grouped by day and medication, for living pets only", () => {
+  const dose = (id: number, medicationId: number, petId: number, drug: string, date: string, time: string | null) => ({
+    id,
+    medicationId,
+    petId,
+    drug,
+    date,
+    time,
+    dose: time ? "1/2 pill" : null,
+  });
+  const given = givenDoses(
+    [
+      dose(1, 7, 1, "Methimazole", "2026-11-25", "08:00"),
+      dose(2, 9, 3, "Prednisolone", "2026-11-25", "09:00"),
+      dose(3, 8, 1, "Bravecto", "2026-11-26", null),
+      dose(4, 7, 1, "Methimazole", "2026-11-26", "08:05"),
+      dose(5, 5, 2, "Apoquel", "2026-11-26", "12:00"),
+      dose(6, 7, 1, "Methimazole", "2026-11-26", "19:30"),
+    ],
+    [MISO, BISCUIT, { id: 3, name: "Pepper", chartColor: "#ec4899", deceasedOn: "2026-11-25" }],
+  );
+  expect(given.map((g) => [g.key, g.pet.name, g.drug, g.doses.map((d) => d.time)])).toEqual([
+    ["given-2026-11-25-7", "Miso", "Methimazole", ["08:00"]],
+    ["given-2026-11-26-5", "Biscuit", "Apoquel", ["12:00"]],
+    ["given-2026-11-26-8", "Miso", "Bravecto", [null]],
+    ["given-2026-11-26-7", "Miso", "Methimazole", ["08:05", "19:30"]],
+  ]);
+  expect(given[3]!.doses[0]).toEqual({ id: 4, time: "08:05", dose: "1/2 pill" });
 });

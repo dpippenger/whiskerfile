@@ -8,14 +8,14 @@ import type {
   MeasurementWithAuthor,
   PetRecords,
 } from "../../server/routes/records";
-import { formatDate, localToday } from "../../shared/dates";
+import { formatDate, formatTime, localToday } from "../../shared/dates";
 import { describeDose } from "../../shared/dosing";
 import { CONDITION_KIND_LABEL } from "../../shared/health";
 import { ENTRY_KIND_LABEL, formatVital, VITAL_LABEL, VITALS, type Units } from "../../shared/records";
 import { FileChip, FileChips, fileRef } from "./attachments";
 import type { HealthEditing } from "./health-tab";
 import { LabReportRow } from "./labs";
-import { medicationDates, timelineItems, type TimelineItem } from "../lib/timeline-items";
+import { medicationDates, timelineItems, type TimelineDose, type TimelineItem } from "../lib/timeline-items";
 import { Badge } from "./ui/badge";
 import { EditButton } from "./ui/button";
 import { VetLink } from "./vets";
@@ -142,6 +142,52 @@ function HealthRow({
   );
 }
 
+/** What a pet was given on one day: each dose with its drug, amount, time and who gave it, open to correction. */
+function DosesRow({
+  date,
+  doses,
+  onEdit,
+}: {
+  date: string;
+  doses: TimelineDose[];
+  onEdit: (dose: TimelineDose["dose"]) => void;
+}) {
+  return (
+    <div className="rounded-xl border border-border bg-card px-4 py-2">
+      <div className="flex items-center gap-3">
+        <Pill className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <p className="flex flex-wrap items-center gap-x-2">
+          <span className="font-medium">Doses given</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{formatDate(date)}</span>
+        </p>
+      </div>
+      <ul aria-label={`Doses given ${formatDate(date)}`} className="pl-7">
+        {doses.map((given) => (
+          <li key={given.dose.id} className="flex items-center gap-3">
+            <div className="min-w-0 flex-1 py-1">
+              <p className="text-sm">
+                {given.drug}
+                {given.dose.dose && <span className="text-foreground-secondary"> {given.dose.dose}</span>}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {given.dose.time && `${formatTime(given.dose.time)} · `}
+                {given.dose.author}
+              </p>
+              {given.dose.notes && (
+                <p className="text-xs whitespace-pre-wrap text-foreground-secondary">{given.dose.notes}</p>
+              )}
+            </div>
+            <EditButton
+              label={`Edit ${given.drug} dose${given.dose.time ? ` of ${formatTime(given.dose.time)}` : ""}`}
+              onClick={() => onEdit(given.dose)}
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // Each row is returned with its key; the caller sets it on the wrapper it renders.
 /* oxlint-disable react/jsx-key */
 function itemRow(
@@ -214,6 +260,11 @@ function itemRow(
         />,
       ];
     }
+    case "doses":
+      return [
+        `g${item.date}`,
+        <DosesRow date={item.date} doses={item.doses} onEdit={(record) => onEdit({ mode: "dose", record })} />,
+      ];
     case "condition": {
       const c = item.record;
       return [

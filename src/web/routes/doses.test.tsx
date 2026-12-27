@@ -555,6 +555,9 @@ test("the medication form takes the usual dose, the refills and the days of warn
   rtl.fireEvent.change(input("Usual dose"), { target: { value: "0.25" } });
   rtl.fireEvent.change(input("Refills remaining"), { target: { value: "3" } });
   rtl.fireEvent.change(input("Warn when supply is under"), { target: { value: "" } });
+  // Off unless asked for, so a daily medication does not fill the timeline.
+  expect(input("Show doses given on the timeline").checked).toBe(false);
+  rtl.fireEvent.click(input("Show doses given on the timeline"));
   rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
   // Sixty tablets at a quarter a day last 240 days from the count.
   await rtl.waitFor(() =>
@@ -567,7 +570,12 @@ test("the medication form takes the usual dose, the refills and the days of warn
     .from(medications)
     .all()
     .find((m) => m.drug === "Atenolol");
-  expect(saved).toMatchObject({ amountPerDose: 0.25, refillsRemaining: 3, supplyWarnDays: null });
+  expect(saved).toMatchObject({
+    amountPerDose: 0.25,
+    refillsRemaining: 3,
+    supplyWarnDays: null,
+    dosesOnTimeline: true,
+  });
 });
 
 test("a dose marked as given carries the time, which everyone sees and which can be corrected", async () => {

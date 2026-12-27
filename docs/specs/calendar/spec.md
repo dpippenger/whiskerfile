@@ -2,7 +2,7 @@
 
 ## Introduction
 
-What is coming up for a household's pets was scattered: vaccine due dates on each pet's Health tab and dashboard card, a medication's last day on its own row, and the next vet visit nowhere at all. The Calendar is one screen, in the main navigation, that lists those dates for every living pet, a month at a time: a month grid on wide screens and an agenda list on phones, with the things that are already late called out above it.
+What is coming up for a household's pets was scattered: vaccine due dates on each pet's Health tab and dashboard card, a medication's last day on its own row, and the next vet visit nowhere at all. The Calendar is one screen, in the main navigation, that lists those dates for every living pet, with the medication doses the household has logged as given, a month at a time (a month grid on wide screens and an agenda list on phones) or one day at a time, laid out by the clock, with the things that are already late called out above it.
 
 The Calendar holds one new record type, the appointment: a day, an optional time, a vet and a reason for a visit that has not happened yet. Once the day comes, an appointment is turned into a vet visit, with the visit form already filled in from it.
 
@@ -18,10 +18,13 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 
 - **Appointment**: a row in `appointments`: a pet, a date, and optionally a time, a vet (a link to a saved vet, see `docs/specs/vets/spec.md`), a reason and notes.
 - **Calendar_Data**: the body of `GET /api/calendar`: every pet, vaccine dose, medication course with a stop date, a repeat interval or doses per day, and Appointment, as stored.
+- **Logged_Dose**: a dose in a medication's dose log as `GET /api/calendar/doses` returns it: id, medication id, pet id, drug, date, time and the amount given.
+- **Given_Doses**: the doses of one medication logged for one pet on one day, computed in the browser by `givenDoses()` in `src/shared/calendar.ts` from the Logged_Doses of a Month. It is history: it has no Event_Status and is not a Calendar_Event.
 - **Calendar_Event**: one dated item computed in the browser by `calendarEvents()` in `src/shared/calendar.ts`. Its kind is `vaccine`, `medication`, `dose`, `supply` or `appointment`.
 - **Event_Status**: `overdue`, `past`, `today` or `upcoming`, computed for a Calendar_Event from Local_Today.
 - **Latest_Dose**, **Deceased_Pet**, **Local_Today**, **Repeat_Interval**, **Doses_Per_Day**, **Last_Dose**, **Next_Dose**, **Amount_Per_Dose**, **Refills_Remaining**, **Warning_Days**, **Quantity_On_Hand**, **Run_Out_Date**, **Supply_Status**: as in `docs/specs/health-records/spec.md`.
 - **Month**: a calendar month written `YYYY-MM`.
+- **Day view**: the Calendar screen showing one day, named by the address's `day` parameter (`YYYY-MM-DD`), in place of the Month grid and the Agenda.
 - **Calendar screen**: `/calendar`. **Month grid**: its week-by-week table of the chosen Month. **Agenda**: its list of the chosen Month's days that have events.
 
 ## Requirements
@@ -74,7 +77,7 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 7. THE `monthWeeks()` function in `src/shared/dates.ts` SHALL return the whole weeks that cover a Month, each of seven consecutive dates starting on the given weekday, so the first and last weeks may hold days of the neighbouring months. (`src/shared/dates.test.ts`)
 8. THE function SHALL return one `dose` event for each course that has a Next_Dose (`nextDoseDue()`: the Last_Dose plus the Repeat_Interval, the start date while no dose is logged, and none when that falls after the course's end date), dated on it and titled "{drug} due". (`src/shared/calendar.test.ts`)
 
-9. THE function SHALL return one `dose` event, with the same key and title, for each course with Doses_Per_Day that has a next daily dose (`nextDailyDose()`, health-records spec Requirement 14.8: the last day a dose was logged while that day is short of its doses, the day after once it has them all, the start date while none is logged, and none after the course's end date). Its Event_Status follows criterion 5, so a course in progress with nothing logged since an earlier day is `overdue`, and one that has ended is `past`. A course has a Repeat_Interval or Doses_Per_Day, never both, so it has at most one `dose` event. (`src/shared/calendar.test.ts`)
+9. THE function SHALL return one `dose` event, with the same key, for each course with Doses_Per_Day that has a next daily dose (`nextDailyDose()`, health-records spec Requirement 14.8: the last day a dose was logged while that day is short of its doses, the day after once it has them all, the start date while none is logged, and none after the course's end date). Its Event_Status follows criterion 5, so a course in progress with nothing logged since an earlier day is `overdue`, and one that has ended is `past`. A course has a Repeat_Interval or Doses_Per_Day, never both, so it has at most one `dose` event. WHEN the day the event is dated on already has doses logged, its title SHALL be "{drug} due ({given} of {Doses_Per_Day} given)", so that a dose just logged is seen to have counted; otherwise it is "{drug} due". (`src/shared/calendar.test.ts`)
 
 10. THE function SHALL return one `supply` event for each course that has a Supply_Status (`supplyStatus()`, health-records spec Requirement 15: none without Doses_Per_Day, an Amount_Per_Dose and a Quantity_On_Hand, none once the course has ended, and none when the supply lasts through the course's end date), dated on its Run_Out_Date, keyed `supply-{course id}` and titled "{drug} runs out", whether or not the course has Warning_Days. A supply that has run out is `overdue` until a refill or a count moves the date. (`src/shared/calendar.test.ts`)
 
@@ -134,6 +137,19 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 6. WHEN an Appointment is saved, deleted or recorded as a visit from the pet's page, THE list SHALL show the change without a reload. (`src/web/routes/calendar.test.tsx`)
 7. THE list SHALL judge "Not recorded" and "Today" from Local_Today, read again each minute and whenever the tab is shown again, as the Calendar screen does. (manual)
 
+### Requirement 9: Doses given
+
+**User Story:** As a household member, I want to see what each pet was given on a day, so that I can tell a dose was logged and nobody gives it twice.
+
+#### Acceptance Criteria
+
+1. WHEN `GET /api/calendar/doses?month={Month}` is called, THE System SHALL return the Logged_Doses dated in that Month, for any medication, oldest day first, then by time with an untimed dose first, with no status; IF `month` is not a Month, THEN it SHALL respond 400 with "Name a month as YYYY-MM". The Month is the one the browser shows, so the server reads no clock, and the dose log is kept out of Calendar_Data, which the reminders and a pet's page read too. THE Calendar screen SHALL read the Month shown, or the Month of the day in the Day view, and WHILE that Month's Logged_Doses are being read it SHALL say "Loading the doses given…" and SHALL NOT say "Nothing on this day." or "Nothing this month.", so that a day is never called empty before its doses are known; IF they cannot be read, THEN it SHALL show the server's message and still neither of the two. (`src/server/routes/calendar.test.ts`, `src/server/app.test.ts`; `src/web/routes/calendar.test.tsx` for the loading note)
+2. THE `givenDoses()` function SHALL return one Given_Doses for each medication on each day it has a dose logged, with the pet, the drug and that day's doses (id, time and amount) earliest first, ordered by date, then pet name, then drug, and none for a Deceased_Pet. (`src/shared/calendar.test.ts`)
+3. THE Agenda SHALL list a day's Given_Doses after that day's events, each with a tick, "{drug} given" (with "×{n}" for more than one dose), the pet's name and chart colour, and each dose's time and amount as far as they were kept; a day with doses given and nothing due is listed too. THE Month grid SHALL show each as one muted line with a tick, the drug and "×{n}", with the pet and the times as its tooltip. (`src/web/routes/calendar.test.tsx` for the Agenda; the grid is manual)
+4. Given_Doses SHALL follow the Month shown and the pet filter, SHALL never appear under "Needs attention", and SHALL lead to the pet's Health tab, where a dose is corrected. (`src/web/routes/calendar.test.tsx`)
+5. THE screen SHALL offer a **Month** and **Day** switch. WHEN the address's `day` parameter is a real date, THE screen SHALL show the Day view in place of the Month grid and the Agenda, on phones and wide screens alike: that day's weekday and date as the heading, and one list of the day's events and of each dose given that day (one line a dose, with its pet, drug and amount), those with no time first and the rest in time order with the time beside each, or "Nothing on this day." The "Needs attention" block and the pet filter stay as they are. (`src/web/routes/calendar.test.tsx`)
+6. In the Day view **Previous day** and **Next day** SHALL step one day and **Today** SHALL show Local_Today, each adding a step to the address's history; **Month** SHALL return to the Month that day is in. **Day** SHALL open Local_Today while its Month is shown, otherwise the first day of the Month shown. A day's number in the Month grid and a day's heading in the Agenda SHALL open that day. (`src/web/routes/calendar.test.tsx`; the Agenda heading is manual)
+
 ## Diagrams
 
 ### Data Model
@@ -166,6 +182,9 @@ flowchart LR
     events --> attention["Needs attention"]
     events --> grid["Month grid"]
     events --> agenda["Agenda"]
+    doses["GET /api/calendar/doses<br/>one month's logged doses"] --> given["givenDoses(doses, pets)"]
+    given --> grid
+    given --> agenda
 ```
 
 ### State Machine: an Appointment
@@ -235,9 +254,10 @@ stateDiagram-v2
 - An iCalendar (`.ics`) feed or any export to another calendar (see the Introduction).
 - Notifications and reminders for Calendar events; they are the reminders feature (`docs/specs/reminders/spec.md`), which reads the same events.
 - A second event on the day a supply starts to count as low; the Calendar marks the day it runs out, and the Health tab and the dashboard carry the warning.
-- An event for each dose of each day of a course, or for each day of it; the Calendar shows the next day that wants a dose and the last day, and the Health tab and the dashboard show the day count and the doses missed.
-- Events for the start of a medication, conditions, lab reports, birthdays, or past visits and weigh-ins; the pet's timeline is the history.
+- An event for each dose still to come of a course, or for each day of it; the Calendar shows the next day that wants a dose and the last day (and the doses already given, Requirement 9), and the Health tab and the dashboard show the day count and the doses missed.
+- Events for the start of a medication, conditions, lab reports, birthdays, or past visits and weigh-ins; the pet's timeline is the history. Doses given are the one piece of history the Calendar shows.
+- Correcting or logging a dose from the Calendar, and doses given in the reminders.
 - Repeating appointments, appointments for several pets at once, an appointment's duration, and moving an Appointment to another pet.
 - Appointments on the dashboard, the vet's page and the PDF health report, and other Calendar events on the pet's page (its Health tab already shows them).
-- Week and day views, and dragging an event to another day.
+- A week view, hour slots or durations in the Day view (it is a list in time order), and dragging an event to another day.
 - Per-pet or per-user permissions and edit history.

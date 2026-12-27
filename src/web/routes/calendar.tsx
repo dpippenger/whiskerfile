@@ -1,9 +1,25 @@
-import { CalendarClock, ChevronLeft, ChevronRight, Pill, Plus, Syringe, TriangleAlert } from "lucide-react";
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Pill, Plus, Syringe, TriangleAlert } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "wouter";
-import { calendarEvents, type CalendarAppointment, type CalendarEvent } from "../../shared/calendar";
-import { addMonths, formatDate, formatTime, isIsoMonth, monthOf, monthWeeks } from "../../shared/dates";
+import {
+  calendarEvents,
+  givenDoses,
+  type CalendarAppointment,
+  type CalendarEvent,
+  type CalendarPet,
+  type GivenDoses,
+} from "../../shared/calendar";
+import {
+  addDays,
+  addMonths,
+  formatDate,
+  formatTime,
+  isIsoDate,
+  isIsoMonth,
+  monthOf,
+  monthWeeks,
+} from "../../shared/dates";
 import { ENTRY_KIND_LABEL } from "../../shared/records";
 import { AppointmentForm } from "../components/appointment-form";
 import { Page } from "../components/page";
@@ -12,7 +28,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Select } from "../components/ui/field";
-import { useCalendar } from "../lib/queries";
+import { useCalendar, useCalendarDoses } from "../lib/queries";
 import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
 import { cn } from "../lib/utils";
@@ -54,12 +70,23 @@ function EventLink({
   );
 }
 
-function PetDot({ event }: { event: CalendarEvent }) {
-  return <span className="size-2 shrink-0 rounded-full" style={{ background: event.pet.chartColor }} aria-hidden />;
+function PetDot({ pet }: { pet: CalendarPet }) {
+  return <span className="size-2 shrink-0 rounded-full" style={{ background: pet.chartColor }} aria-hidden />;
 }
 
 /** A full-width row, for the agenda and the overdue list (which shows each event's date). */
-function EventRow({ event, showDate = false, onOpen }: { event: CalendarEvent; showDate?: boolean; onOpen: Open }) {
+function EventRow({
+  event,
+  showDate = false,
+  showTime = true,
+  onOpen,
+}: {
+  event: CalendarEvent;
+  showDate?: boolean;
+  /** Off where the row sits beside its time already. */
+  showTime?: boolean;
+  onOpen: Open;
+}) {
   const Icon = ICON[event.kind];
   return (
     <EventLink
@@ -73,10 +100,10 @@ function EventRow({ event, showDate = false, onOpen }: { event: CalendarEvent; s
           {event.title}
         </span>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <PetDot event={event} />
+          <PetDot pet={event.pet} />
           <span className="truncate">{event.pet.name}</span>
           {showDate && <span className="shrink-0 tabular-nums">· {formatDate(event.date)}</span>}
-          {event.time && <span className="shrink-0 tabular-nums">· {formatTime(event.time)}</span>}
+          {showTime && event.time && <span className="shrink-0 tabular-nums">· {formatTime(event.time)}</span>}
         </span>
       </span>
       {event.status === "overdue" && (
@@ -106,7 +133,7 @@ function EventChip({ event, onOpen }: { event: CalendarEvent; onOpen: Open }) {
         (event.status === "today" || event.status === "upcoming") && "bg-white/5",
       )}
     >
-      <PetDot event={event} />
+      <PetDot pet={event.pet} />
       <span className="sr-only">{event.pet.name}:</span>
       {event.time && <span className="shrink-0 text-muted-foreground tabular-nums">{formatTime(event.time)}</span>}
       <span className="truncate" title={`${event.pet.name} · ${event.title}`}>
@@ -115,6 +142,107 @@ function EventChip({ event, onOpen }: { event: CalendarEvent; onOpen: Open }) {
     </EventLink>
   );
 }
+
+/** "8:05 AM (1/2 pill), 7:30 PM": each dose's time and amount, as far as they were kept. */
+const givenDetail = (given: GivenDoses) =>
+  given.doses
+    .map(({ time, dose }) => (time ? formatTime(time) + (dose ? ` (${dose})` : "") : dose))
+    .filter(Boolean)
+    .join(", ");
+
+/** "Methimazole given", with "×2" for more than one dose that day. */
+const givenTitle = ({ drug, doses }: GivenDoses) => `${drug} given${doses.length > 1 ? ` ×${doses.length}` : ""}`;
+
+/** Doses given, in the agenda (a medication's of the day) or the day view (each one): done, so quieter than what is due. */
+function GivenRow({ pet, title, detail }: { pet: CalendarPet; title: string; detail: string | null }) {
+  return (
+    <Link
+      href={`/pets/${pet.id}/health`}
+      className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition hover:bg-white/5"
+    >
+      <Check className="size-4 shrink-0 text-success" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-foreground-secondary">{title}</span>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <PetDot pet={pet} />
+          <span className="shrink-0">{pet.name}</span>
+          {detail && <span className="truncate tabular-nums">· {detail}</span>}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+/** The same in a day's cell of the month grid: one line, the times in its tooltip. */
+function GivenChip({ given }: { given: GivenDoses }) {
+  const detail = givenDetail(given);
+  return (
+    <Link
+      href={`/pets/${given.pet.id}/health`}
+      className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs text-muted-foreground transition hover:bg-white/10"
+    >
+      <PetDot pet={given.pet} />
+      <span className="sr-only">{given.pet.name}:</span>
+      <Check className="size-3 shrink-0 text-success" aria-hidden />
+      {/* The tick says "given"; the count stays in view when a long name is cut short. */}
+      <span className="truncate" title={`${given.pet.name} · ${givenTitle(given)}${detail && ` · ${detail}`}`}>
+        {given.drug}
+        <span className="sr-only"> given</span>
+      </span>
+      {given.doses.length > 1 && <span className="shrink-0 tabular-nums">×{given.doses.length}</span>}
+    </Link>
+  );
+}
+
+/**
+ * One day by the clock: what is due or booked and each dose given, the ones
+ * with no time first, then the rest in time order with the time beside each.
+ */
+function DayTimeline({
+  events,
+  given,
+  unread,
+  onOpen,
+}: {
+  events: CalendarEvent[];
+  given: GivenDoses[];
+  /** The month's doses are not read (still loading, or the read failed), so an empty day cannot be called empty. */
+  unread: boolean;
+  onOpen: Open;
+}) {
+  const items = [
+    ...events.map((event) => ({
+      key: event.key,
+      time: event.time,
+      row: <EventRow event={event} showTime={false} onOpen={onOpen} />,
+    })),
+    ...given.flatMap(({ pet, drug, doses }) =>
+      doses.map(({ id, time, dose }) => ({
+        key: `given-${id}`,
+        time,
+        row: <GivenRow pet={pet} title={`${drug} given`} detail={dose} />,
+      })),
+    ),
+  ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  if (items.length === 0) {
+    return unread ? null : <p className="py-8 text-center text-muted-foreground">Nothing on this day.</p>;
+  }
+  return (
+    <ol aria-label="Day" className="rounded-xl border border-border bg-card p-2">
+      {items.map(({ key, time, row }) => (
+        <li key={key} className="flex items-center gap-2">
+          <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+            {time && formatTime(time)}
+          </span>
+          <div className="min-w-0 flex-1 border-l border-border pl-1">{row}</div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The view switch's button for the view that is showing. */
+const PRESSED = "aria-pressed:bg-elevated aria-pressed:text-foreground";
 
 type DialogState =
   | { mode: "appointment"; appointment?: CalendarAppointment }
@@ -127,8 +255,8 @@ function dialogTitle(state: Exclude<DialogState, null>): string {
 }
 
 /**
- * What is due, ending and booked for every living pet, a month at a time: a
- * grid on wide screens, an agenda on phones. Every status on the page is
+ * What is due, ending, booked and given for every living pet, a month at a time (a
+ * grid on wide screens, an agenda on phones) or one day by the clock. Every status on the page is
  * judged from the browser's date; `today` fixes that date instead (for tests).
  */
 export function Calendar({ today: fixedToday }: { today?: string }) {
@@ -140,8 +268,11 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
   const [dialog, setDialog] = useState<DialogState>(null);
 
   const thisMonth = monthOf(today);
+  // A day in the address is the day view; its month is the one to go back to.
+  const dayParam = params.get("day") ?? "";
+  const day = isIsoDate(dayParam) ? dayParam : null;
   const monthParam = params.get("month") ?? "";
-  const month = isIsoMonth(monthParam) ? monthParam : thisMonth;
+  const month = day ? monthOf(day) : isIsoMonth(monthParam) ? monthParam : thisMonth;
   const pets = (calendar.data?.pets ?? []).filter((pet) => !pet.deceasedOn);
   const petId = pets.find((pet) => String(pet.id) === params.get("pet"))?.id ?? null;
 
@@ -153,23 +284,39 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
     events.filter((event) => monthOf(event.date) === month),
     (event) => event.date,
   );
+  // Only the month in view (a day's month in the Day view) is read: the dose log only grows.
+  const doses = useCalendarDoses(month);
+  const given = givenDoses(doses.data ?? [], calendar.data?.pets ?? []).filter(
+    ({ pet }) => petId == null || pet.id === petId,
+  );
+  const givenByDay = Map.groupBy(given, ({ date }) => date);
+  /** The month's days that have something due or given, in date order. */
+  const days = [...new Set([...byDay.keys(), ...givenByDay.keys()])].sort();
 
-  /** Changes the month, pet or linked appointment in the address; the current month and an empty value are the bare address. */
-  const show = (key: "month" | "pet" | "appointment", value: string, replace = false) =>
+  /**
+   * Changes the month, day, pet or linked appointment in the address. The
+   * current month and an empty value are left out, so the bare address is this month.
+   */
+  const go = (changes: Partial<Record<"month" | "day" | "pet" | "appointment", string>>, replace = false) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (value && value !== thisMonth) next.set(key, value);
-        else next.delete(key);
+        for (const [key, value] of Object.entries(changes)) {
+          if (value && !(key === "month" && value === thisMonth)) next.set(key, value);
+          else next.delete(key);
+        }
         return next;
       },
       { replace },
     );
+  const openDay = (date: string) => go({ day: date, month: "" });
+  /** One day or one month back or forward, as the view goes. */
+  const step = (by: number) => (day ? openDay(addDays(day, by)) : go({ month: addMonths(month, by) }));
   const queryClient = useQueryClient();
   // Refetched on every close, a cancel included: a refused save means the list is out of date.
   const close = () => {
     setDialog(null);
-    if (params.has("appointment")) show("appointment", "", true);
+    if (params.has("appointment")) go({ appointment: "" }, true);
     void queryClient.invalidateQueries({ queryKey: ["calendar"] });
   };
   // A reminder's address names its appointment: that form is open until it is closed.
@@ -194,6 +341,7 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
       }
     >
       {calendar.error && <p className="text-danger">{calendar.error.message}</p>}
+      {doses.error && <p className="text-danger">{doses.error.message}</p>}
       {calendar.data && pets.length === 0 && (
         <p className="text-muted-foreground">Add a pet to see its vaccines, medications and appointments here.</p>
       )}
@@ -215,22 +363,40 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button aria-label="Previous month" className="px-3" onClick={() => show("month", addMonths(month, -1))}>
+        <Button aria-label={day ? "Previous day" : "Previous month"} className="px-3" onClick={() => step(-1)}>
           <ChevronLeft className="size-4" aria-hidden />
         </Button>
-        <Button aria-label="Next month" className="px-3" onClick={() => show("month", addMonths(month, 1))}>
+        <Button aria-label={day ? "Next day" : "Next month"} className="px-3" onClick={() => step(1)}>
           <ChevronRight className="size-4" aria-hidden />
         </Button>
         <h2 aria-live="polite" className="mr-auto px-1 text-lg font-semibold">
-          {formatDate(`${month}-01`, { month: "long", year: "numeric" })}
+          {day
+            ? formatDate(day, { weekday: "long", month: "long", day: "numeric", year: "numeric" })
+            : formatDate(`${month}-01`, { month: "long", year: "numeric" })}
         </h2>
-        <Button variant="ghost" onClick={() => show("month", thisMonth)}>
+        <div role="group" aria-label="View" className="flex gap-1">
+          <Button variant="ghost" aria-pressed={!day} className={PRESSED} onClick={() => go({ day: "", month })}>
+            Month
+          </Button>
+          {/* Today while its month is shown, else the month's first day. */}
+          <Button
+            variant="ghost"
+            aria-pressed={!!day}
+            className={PRESSED}
+            onClick={() => {
+              if (!day) openDay(month === thisMonth ? today : `${month}-01`);
+            }}
+          >
+            Day
+          </Button>
+        </div>
+        <Button variant="ghost" onClick={() => (day ? openDay(today) : go({ month: thisMonth }))}>
           Today
         </Button>
         <Select
           aria-label="Pet"
           value={petId ?? ""}
-          onChange={(e) => show("pet", e.target.value, true)}
+          onChange={(e) => go({ pet: e.target.value }, true)}
           className="w-full @md/main:w-auto @md/main:max-w-56"
         >
           <option value="">All pets</option>
@@ -242,90 +408,135 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
         </Select>
       </div>
 
+      {/* Until the month's doses are read, nothing here may say that none were given; a failed read says so above. */}
+      {doses.isPending && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading the doses given…
+        </p>
+      )}
+
+      {day && (
+        <DayTimeline
+          events={events.filter((event) => event.date === day)}
+          given={givenByDay.get(day) ?? []}
+          unread={!doses.isSuccess}
+          onOpen={open}
+        />
+      )}
+
       {/* Wide screens: the month as a grid of weeks. */}
-      <table
-        aria-label="Month"
-        className="hidden w-full table-fixed border-separate border-spacing-0 overflow-hidden rounded-xl border border-border bg-card @3xl/main:table"
-      >
-        <thead>
-          <tr>
-            {weeks[0]!.map((day) => (
-              <th
-                key={day}
-                scope="col"
-                abbr={formatDate(day, { weekday: "long" })}
-                className="border-b border-border px-2 py-2 text-left text-xs font-medium text-muted-foreground"
-              >
-                {formatDate(day, { weekday: "short" })}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {weeks.map((week) => (
-            <tr key={week[0]}>
-              {week.map((day) => {
-                const inMonth = monthOf(day) === month;
-                return (
-                  <td
-                    key={day}
-                    className={cn(
-                      "h-28 border-t border-l border-border p-1.5 align-top first:border-l-0",
-                      !inMonth && "bg-background-secondary text-muted-foreground/40",
-                    )}
-                  >
-                    <time
-                      dateTime={day}
-                      aria-current={day === today ? "date" : undefined}
+      {!day && (
+        <table
+          aria-label="Month"
+          className="hidden w-full table-fixed border-separate border-spacing-0 overflow-hidden rounded-xl border border-border bg-card @3xl/main:table"
+        >
+          <thead>
+            <tr>
+              {weeks[0]!.map((date) => (
+                <th
+                  key={date}
+                  scope="col"
+                  abbr={formatDate(date, { weekday: "long" })}
+                  className="border-b border-border px-2 py-2 text-left text-xs font-medium text-muted-foreground"
+                >
+                  {formatDate(date, { weekday: "short" })}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {weeks.map((week) => (
+              <tr key={week[0]}>
+                {week.map((date) => {
+                  const inMonth = monthOf(date) === month;
+                  return (
+                    <td
+                      key={date}
                       className={cn(
-                        "mb-1 flex size-6 items-center justify-center rounded-full text-xs tabular-nums",
-                        day === today && "bg-primary font-semibold text-background",
+                        "h-28 border-t border-l border-border p-1.5 align-top first:border-l-0",
+                        !inMonth && "bg-background-secondary text-muted-foreground/40",
                       )}
                     >
-                      {Number(day.slice(8))}
-                    </time>
-                    {inMonth && (
-                      <ul className="space-y-1">
-                        {byDay.get(day)?.map((event) => (
-                          <li key={event.key}>
-                            <EventChip event={event} onOpen={open} />
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+                      {/* The day's number opens that day by the clock. */}
+                      <button
+                        type="button"
+                        disabled={!inMonth}
+                        aria-label={formatDate(date, { weekday: "long", month: "long", day: "numeric" })}
+                        onClick={() => openDay(date)}
+                        className="mb-1 block rounded-full transition enabled:hover:bg-white/10"
+                      >
+                        <time
+                          dateTime={date}
+                          aria-current={date === today ? "date" : undefined}
+                          className={cn(
+                            "flex size-6 items-center justify-center rounded-full text-xs tabular-nums",
+                            date === today && "bg-primary font-semibold text-background",
+                          )}
+                        >
+                          {Number(date.slice(8))}
+                        </time>
+                      </button>
+                      {inMonth && (
+                        <ul className="space-y-1">
+                          {byDay.get(date)?.map((event) => (
+                            <li key={event.key}>
+                              <EventChip event={event} onOpen={open} />
+                            </li>
+                          ))}
+                          {givenByDay.get(date)?.map((doses) => (
+                            <li key={doses.key}>
+                              <GivenChip given={doses} />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
 
-      {/* Phones: only the days that have something, as a list. */}
-      <div className="@3xl/main:hidden">
-        {byDay.size === 0 && <p className="py-8 text-center text-muted-foreground">Nothing this month.</p>}
-        <ol aria-label="Agenda" className="space-y-4">
-          {[...byDay].map(([day, dayEvents]) => (
-            <li key={day}>
-              <h3
-                className={cn(
-                  "border-b border-border px-2 pb-1 text-xs font-medium text-muted-foreground",
-                  day === today && "text-primary",
-                )}
-              >
-                {formatDate(day, { weekday: "short", month: "short", day: "numeric" })}
-              </h3>
-              <ul>
-                {dayEvents.map((event) => (
-                  <li key={event.key}>
-                    <EventRow event={event} onOpen={open} />
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ol>
-      </div>
+      {/* Phones: only the days that have something, as a list; a day's heading opens that day by the clock. */}
+      {!day && (
+        <div className="@3xl/main:hidden">
+          {days.length === 0 && doses.isSuccess && (
+            <p className="py-8 text-center text-muted-foreground">Nothing this month.</p>
+          )}
+          <ol aria-label="Agenda" className="space-y-4">
+            {days.map((date) => (
+              <li key={date}>
+                <h3 className="border-b border-border">
+                  <button
+                    type="button"
+                    onClick={() => openDay(date)}
+                    className={cn(
+                      "flex min-h-9 w-full items-center px-2 text-left text-xs font-medium text-muted-foreground transition hover:text-foreground",
+                      date === today && "text-primary",
+                    )}
+                  >
+                    {formatDate(date, { weekday: "short", month: "short", day: "numeric" })}
+                  </button>
+                </h3>
+                <ul>
+                  {byDay.get(date)?.map((event) => (
+                    <li key={event.key}>
+                      <EventRow event={event} onOpen={open} />
+                    </li>
+                  ))}
+                  {givenByDay.get(date)?.map((doses) => (
+                    <li key={doses.key}>
+                      <GivenRow pet={doses.pet} title={givenTitle(doses)} detail={givenDetail(doses)} />
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
 
       <Dialog open={shown !== null} onClose={close} title={shown ? dialogTitle(shown) : ""}>
         {shown?.mode === "appointment" && (

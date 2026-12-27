@@ -351,6 +351,8 @@ export const medications = sqliteTable(
     // running out to warn.
     refillsRemaining: integer(),
     supplyWarnDays: integer(),
+    // Whether its doses given are listed on the pet's timeline: for a treatment given now and then, not every day.
+    dosesOnTimeline: integer({ mode: "boolean" }).notNull().default(false),
     createdBy: integer()
       .notNull()
       .references(() => users.id),

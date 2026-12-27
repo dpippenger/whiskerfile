@@ -88,6 +88,8 @@ export const medicationInput = z
     refillsRemaining: wholeNumber(0, 99, REFILLS).default(null),
     // How many days before the supply runs out it counts as low; empty for no warning.
     supplyWarnDays: wholeNumber(1, 365, WARN_DAYS).default(null),
+    // Whether each dose given is listed on the pet's timeline; off keeps a daily medication from filling it.
+    dosesOnTimeline: z.boolean().default(false),
     // The rules to set or remove, one for each medication named; every other rule stays as it is.
     interactions: z
       .array(interactionInput)
@@ -280,7 +282,8 @@ export const courseEndDate = (startDate: string, days: number) => addDays(startD
 /** The dates and the doses per day that a medication's doses are counted against. */
 export type Daily = { startDate: string; endDate: string | null; dosesPerDay: number | null };
 
-const dosesOn = (doseDates: string[], day: string) => doseDates.filter((date) => date === day).length;
+/** How many of the doses logged on `doseDates` were given on `day`. */
+export const dosesOn = (doseDates: string[], day: string) => doseDates.filter((date) => date === day).length;
 
 /**
  * Doses given against doses expected over a course, from its first day through

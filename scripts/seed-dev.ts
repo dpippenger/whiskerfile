@@ -497,6 +497,7 @@ for (const [name, drug, doseUnit, repeatEvery, repeatUnit, givenDaysAgo] of repe
     notes: null,
     repeatEvery,
     repeatUnit,
+    dosesOnTimeline: true,
   });
   for (const days of givenDaysAgo) await call(`/medications/${id}/doses`, "POST", { date: daysAgo(days), notes: null });
 }

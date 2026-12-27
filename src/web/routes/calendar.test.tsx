@@ -210,7 +210,10 @@ test("the month comes from the address and steps with the buttons", async () => 
   expect(page.getByRole("heading", { level: 2, name: /January 2027/ })).toBeTruthy();
   expect(screen.visited).toEqual(["/calendar?month=2026-12", "/calendar?month=2027-01"]);
   expect(screen.agenda()).toEqual([]);
-  expect(page.getByText("Nothing this month.")).toBeTruthy();
+  // Said once the month's doses have been read, not before: the request cannot have been answered yet.
+  expect(page.queryByText("Nothing this month.")).toBeNull();
+  expect(page.getByRole("status").textContent).toBe("Loading the doses given…");
+  expect(await page.findByText("Nothing this month.")).toBeTruthy();
 
   rtl.fireEvent.click(page.getByRole("button", { name: "Today" }));
   expect(page.getByRole("heading", { level: 2, name: /November 2026/ })).toBeTruthy();
@@ -290,6 +293,123 @@ test("a supply is on the day it runs out, and late once that day has passed", as
   const upcoming = screen.inAgenda().getByRole("link", { name: /Benazepril runs out/ });
   expect(upcoming.getAttribute("href")).toBe(`/pets/${screen.miso}/health`);
   expect(screen.agenda().find((day) => day.includes("Benazepril"))).toMatch(/Nov(ember)? 29/);
+});
+
+test("the doses given are listed on their day, apart from what is due", async () => {
+  const screen = await open(TODAY, "/calendar", "calendar", async (post, miso) => {
+    const id = await post(`/api/pets/${miso}/medications`, {
+      drug: "Methimazole",
+      dose: "",
+      frequency: "",
+      startDate: "2026-11-20",
+      endDate: "",
+      reason: "",
+      notes: "",
+      dosesPerDay: 2,
+    });
+    const give = (date: string, time: string, dose = "") =>
+      post(`/api/medications/${id}/doses`, { date, time, dose, notes: "" });
+    await give("2026-11-25", "08:00", "1/2 pill");
+    await give("2026-11-25", "19:30", "1/2 pill");
+    await give("2026-11-26", "08:05");
+    await give("2026-10-31", "08:00");
+  });
+  // The month's doses are read on their own, after the calendar.
+  await screen.inAgenda().findByRole("link", { name: /Methimazole given ×2/ });
+  // Both of the 25th's doses on one line; the 26th has its first, so the second is what is due.
+  const days = screen.agenda();
+  expect(days.find((day) => /Nov(ember)? 25/.test(day))).toMatch(
+    /Methimazole given ×2.*Miso.*8:00\sAM \(1\/2 pill\), 7:30\sPM \(1\/2 pill\)/,
+  );
+  const today = days.find((day) => /Nov(ember)? 26/.test(day))!;
+  expect(today).toMatch(/Methimazole due \(1 of 2 given\).*Today.*Methimazole given.*8:05\sAM/);
+  expect(today).not.toContain("×");
+  // October's dose belongs to October, and a dose given is never something late.
+  expect(days.join()).not.toMatch(/Oct/);
+  expect(screen.attention()!.textContent).not.toContain("given");
+  const given = screen.inAgenda().getByRole("link", { name: /Methimazole given ×2/ });
+  expect(given.getAttribute("href")).toBe(`/pets/${screen.miso}/health`);
+
+  // The grid has room for one line a medication; a day's number opens that day by the clock.
+  const grid = rtl.within(page.getByRole("table", { name: "Month" }));
+  expect(grid.getByRole("link", { name: /Miso: Methimazole given ×2/ })).toBeTruthy();
+  rtl.fireEvent.click(grid.getByRole("button", { name: /November 25/ }));
+  expect(screen.visited.at(-1)).toBe("/calendar?day=2026-11-25");
+  expect(page.getByRole("heading", { level: 2, name: /Wednesday, November 25, 2026/ })).toBeTruthy();
+  expect(page.queryByRole("table", { name: "Month" })).toBeNull();
+  expect(page.queryByRole("list", { name: "Agenda" })).toBeNull();
+  const day = () => screen.texts(page.getByRole("list", { name: "Day" })).map((item) => item.textContent);
+  // Each dose on its own line, beside its time.
+  expect(day()).toHaveLength(2);
+  expect(day()[0]).toMatch(/^8:00\sAM.*Methimazole given.*Miso.*1\/2 pill/);
+  expect(day()[1]).toMatch(/^7:30\sPM.*Methimazole given.*Miso.*1\/2 pill/);
+
+  // What has no time comes first; the arrows step a day at a time.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Next day" }));
+  expect(day()).toHaveLength(2);
+  expect(day()[0]).toMatch(/^Methimazole due \(1 of 2 given\).*Miso.*Today/);
+  expect(day()[1]).toMatch(/^8:05\sAM.*Methimazole given/);
+  rtl.fireEvent.click(page.getByRole("button", { name: "Previous day" }));
+  rtl.fireEvent.click(page.getByRole("button", { name: "Previous day" }));
+  expect(screen.visited.at(-1)).toBe("/calendar?day=2026-11-24");
+  expect(document.body.textContent).toContain("Nothing on this day.");
+  rtl.fireEvent.click(page.getByRole("button", { name: "Today" }));
+  expect(screen.visited.at(-1)).toBe("/calendar?day=2026-11-26");
+  // Back to the month the day is in.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Month" }));
+  expect(screen.visited.at(-1)).toBe("/calendar");
+  expect(screen.agenda().length).toBeGreaterThan(0);
+
+  // The pet filter covers them too: Zeus was given nothing.
+  rtl.fireEvent.change(page.getByRole("combobox", { name: "Pet" }), { target: { value: String(screen.zeus) } });
+  expect(screen.agenda().join()).not.toContain("given");
+  // The Day view starts on today while its month is shown, and keeps the filter.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Day" }));
+  expect(screen.visited.at(-1)).toBe(`/calendar?pet=${screen.zeus}&day=2026-11-26`);
+  expect(document.body.textContent).toContain("Nothing on this day.");
+});
+
+test("a month whose doses are still being read is not called empty", async () => {
+  await open();
+  await rtl.waitFor(() => expect(page.queryByRole("status")).toBeNull());
+  // October's doses wait until the test lets them through.
+  const answer = globalThis.fetch;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    if (path.includes("/calendar/doses?month=2026-10")) await held;
+    return answer(path, init);
+  }) as typeof fetch;
+
+  rtl.fireEvent.click(page.getByRole("button", { name: "Previous month" }));
+  rtl.fireEvent.click(page.getByRole("button", { name: "Day" }));
+  expect(page.getByRole("heading", { level: 2, name: /October 1, 2026/ })).toBeTruthy();
+  expect(page.getByRole("status").textContent).toBe("Loading the doses given…");
+  expect(document.body.textContent).not.toContain("Nothing on this day.");
+
+  release();
+  await page.findByText("Nothing on this day.");
+  expect(page.queryByRole("status")).toBeNull();
+});
+
+test("a month whose doses could not be read says so, and is not called empty", async () => {
+  await open();
+  await rtl.waitFor(() => expect(page.queryByRole("status")).toBeNull());
+  const answer = globalThis.fetch;
+  globalThis.fetch = (async (path: string, init?: RequestInit) =>
+    path.includes("/calendar/doses?month=2027-01")
+      ? Response.json({ error: "The doses could not be read" }, { status: 500 })
+      : answer(path, init)) as typeof fetch;
+
+  // January 2027 has no events, so only its doses could fill it.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Next month" }));
+  rtl.fireEvent.click(page.getByRole("button", { name: "Next month" }));
+  await page.findByText("The doses could not be read");
+  expect(page.queryByRole("status")).toBeNull();
+  expect(page.queryByText("Nothing this month.")).toBeNull();
+  rtl.fireEvent.click(page.getByRole("button", { name: "Day" }));
+  expect(page.getByRole("heading", { level: 2, name: /January 1, 2027/ })).toBeTruthy();
+  expect(page.queryByText("Nothing on this day.")).toBeNull();
 });
 
 test("an address that names an appointment opens its form, as a reminder's does", async () => {

@@ -215,6 +215,7 @@ export function MedicationForm({
   };
   // In the order shown, so a refused rule's error ("interactions.1.hoursApart") finds its row.
   const ruled = others.filter((m) => changed.includes(m.id));
+  const [dosesOnTimeline, setDosesOnTimeline] = useState(record?.dosesOnTimeline ?? false);
   const { id, form, setForm, errors, field, submit, actions } = useHealthForm(
     petId,
     "medications",
@@ -249,6 +250,7 @@ export function MedicationForm({
       amountPerDose: optionalNumber(amountPerDose),
       refillsRemaining: optionalNumber(refillsRemaining),
       supplyWarnDays: optionalNumber(supplyWarnDays),
+      dosesOnTimeline,
       interactions: ruled.map((m) => {
         const { kind, hours } = ruleOf(m.id);
         if (kind !== "hours") return { medicationId: m.id, hoursApart: null, remove: kind === "none" };
@@ -392,6 +394,21 @@ export function MedicationForm({
             </Select>
           </div>
         </Field>
+        <div className="sm:col-span-2">
+          <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={dosesOnTimeline}
+              onChange={(e) => setDosesOnTimeline(e.target.checked)}
+            />
+            Show doses given on the timeline
+          </label>
+          <p className="text-xs text-muted-foreground">
+            For a treatment given now and then, such as a flea treatment. Every dose is on the Health tab and the
+            Calendar either way.
+          </p>
+        </div>
       </div>
       {others.length > 0 && (
         <fieldset className="space-y-3">

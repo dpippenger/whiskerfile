@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { date, optionalText, optionalTime } from "./fields";
-import { nextDailyDose, nextDoseDue, vaccineStatus, type Repeating } from "./health";
+import { dosesOn, nextDailyDose, nextDoseDue, vaccineStatus, type Repeating } from "./health";
 import { supplyStatus, type Supplied, type SupplyCount } from "./supply";
 import { vetIdInput } from "./vets";
 
@@ -53,6 +53,22 @@ export type CalendarData = {
   } & Repeating &
     Supplied)[];
   appointments: CalendarAppointment[];
+};
+
+/**
+ * A dose logged for one of a pet's medications, as `GET /api/calendar/doses`
+ * returns a month of them: oldest day first and earliest in a day first (a
+ * dose with no time before the timed ones). Kept out of `CalendarData`, which
+ * the reminders and a pet's page read too: the log only grows.
+ */
+export type LoggedDose = {
+  id: number;
+  medicationId: number;
+  petId: number;
+  drug: string;
+  date: string;
+  time: string | null;
+  dose: string | null;
 };
 
 /** `overdue` wants something done (a vaccine to book, a visit to record); `past` does not. */
@@ -119,13 +135,15 @@ export function calendarEvents(data: CalendarData, today: string): CalendarEvent
       if (due) {
         // A dose missed on a course that has since ended wants nothing done.
         const ended = course.endDate != null && course.endDate < today;
+        // Some of a day's doses given: say so, or the logged ones look lost.
+        const given = dosesOn(course.doseDates, due);
         events.push({
           kind: "dose",
           key: `dose-${course.id}`,
           date: due,
           time: null,
           pet,
-          title: `${course.drug} due`,
+          title: given ? `${course.drug} due (${given} of ${course.dosesPerDay} given)` : `${course.drug} due`,
           status: status(due, ended ? "past" : "overdue"),
         });
       }
@@ -163,5 +181,35 @@ export function calendarEvents(data: CalendarData, today: string): CalendarEvent
       (a.time ?? "").localeCompare(b.time ?? "") ||
       a.pet.name.localeCompare(b.pet.name) ||
       a.title.localeCompare(b.title),
+  );
+}
+
+/** The doses of one medication given to a pet on one day, earliest first. */
+export type GivenDoses = {
+  /** Unique across days and medications, e.g. "given-2026-12-27-3". */
+  key: string;
+  date: string;
+  pet: CalendarPet;
+  drug: string;
+  doses: { id: number; time: string | null; dose: string | null }[];
+};
+
+/**
+ * What the living pets were given, as logged: one entry for each medication
+ * on each day it has a dose, by date, then pet name, then drug. History, so
+ * it has no status and nothing here is ever due or late.
+ */
+export function givenDoses(doses: LoggedDose[], pets: CalendarPet[]): GivenDoses[] {
+  const groups = new Map<string, GivenDoses>();
+  for (const { id, medicationId, petId, drug, date, time, dose } of doses) {
+    const pet = pets.find((p) => p.id === petId);
+    if (!pet || pet.deceasedOn) continue;
+    const key = `given-${date}-${medicationId}`;
+    const group = groups.get(key) ?? { key, date, pet, drug, doses: [] };
+    group.doses.push({ id, time, dose });
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.pet.name.localeCompare(b.pet.name) || a.drug.localeCompare(b.drug),
   );
 }

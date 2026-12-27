@@ -19,12 +19,37 @@ export type TimelineItem = Dated &
     | { type: "vaccination"; record: PetHealth["vaccinations"][number] }
     | { type: "medication"; record: PetHealth["medications"][number] }
     | { type: "condition"; record: PetHealth["conditions"][number] }
+    /** Every dose of any medication given on one day, earliest first (one with no time before the timed ones). */
+    | { type: "doses"; doses: TimelineDose[] }
   );
+type Course = PetHealth["medications"][number];
+export type TimelineDose = { drug: string; dose: Course["doses"][number] };
+
+/**
+ * One item for each day that has doses logged for the medications set to show
+ * them (a daily one would fill the timeline), placed among the day's records
+ * by its newest dose.
+ */
+function doseDays(courses: Course[]): TimelineItem[] {
+  const given = courses
+    .filter((course) => course.dosesOnTimeline)
+    .flatMap((course) => course.doses.map((dose) => ({ drug: course.drug, dose })));
+  return [...Map.groupBy(given, ({ dose }) => dose.date)].map(([date, doses]) => ({
+    type: "doses" as const,
+    date,
+    createdAt: Math.max(...doses.map(({ dose }) => dose.createdAt)),
+    doses: doses.sort(
+      (a, b) =>
+        (a.dose.time ?? "").localeCompare(b.dose.time ?? "") || a.drug.localeCompare(b.drug) || a.dose.id - b.dose.id,
+    ),
+  }));
+}
 
 /**
  * Visits, standalone readings and files, lab reports, vaccine doses, the start
- * of each medication and each condition in one list, newest day first, newest
- * entry first within a day.
+ * of each medication, each day's doses given (of the medications that show
+ * them) and each condition in one list, newest day first, newest entry first
+ * within a day.
  */
 export function timelineItems(records: PetRecords, labs: LabReportWithResults[], health: PetHealth): TimelineItem[] {
   const items: TimelineItem[] = [
@@ -59,6 +84,7 @@ export function timelineItems(records: PetRecords, labs: LabReportWithResults[],
       createdAt: record.createdAt,
       record,
     })),
+    ...doseDays(health.medications),
     ...health.conditions.map((record) => ({
       type: "condition" as const,
       date: record.date,
