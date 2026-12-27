@@ -210,7 +210,9 @@ test("the month comes from the address and steps with the buttons", async () => 
   expect(page.getByRole("heading", { level: 2, name: /January 2027/ })).toBeTruthy();
   expect(screen.visited).toEqual(["/calendar?month=2026-12", "/calendar?month=2027-01"]);
   expect(screen.agenda()).toEqual([]);
-  // Said once the month's doses have been read, not before.
+  // Said once the month's doses have been read, not before: the request cannot have been answered yet.
+  expect(page.queryByText("Nothing this month.")).toBeNull();
+  expect(page.getByRole("status").textContent).toBe("Loading the doses given…");
   expect(await page.findByText("Nothing this month.")).toBeTruthy();
 
   rtl.fireEvent.click(page.getByRole("button", { name: "Today" }));
@@ -388,6 +390,26 @@ test("a month whose doses are still being read is not called empty", async () =>
   release();
   await page.findByText("Nothing on this day.");
   expect(page.queryByRole("status")).toBeNull();
+});
+
+test("a month whose doses could not be read says so, and is not called empty", async () => {
+  await open();
+  await rtl.waitFor(() => expect(page.queryByRole("status")).toBeNull());
+  const answer = globalThis.fetch;
+  globalThis.fetch = (async (path: string, init?: RequestInit) =>
+    path.includes("/calendar/doses?month=2027-01")
+      ? Response.json({ error: "The doses could not be read" }, { status: 500 })
+      : answer(path, init)) as typeof fetch;
+
+  // January 2027 has no events, so only its doses could fill it.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Next month" }));
+  rtl.fireEvent.click(page.getByRole("button", { name: "Next month" }));
+  await page.findByText("The doses could not be read");
+  expect(page.queryByRole("status")).toBeNull();
+  expect(page.queryByText("Nothing this month.")).toBeNull();
+  rtl.fireEvent.click(page.getByRole("button", { name: "Day" }));
+  expect(page.getByRole("heading", { level: 2, name: /January 1, 2027/ })).toBeTruthy();
+  expect(page.queryByText("Nothing on this day.")).toBeNull();
 });
 
 test("an address that names an appointment opens its form, as a reminder's does", async () => {

@@ -201,13 +201,13 @@ function GivenChip({ given }: { given: GivenDoses }) {
 function DayTimeline({
   events,
   given,
-  loading,
+  unread,
   onOpen,
 }: {
   events: CalendarEvent[];
   given: GivenDoses[];
-  /** The month's doses are not read yet, so an empty day cannot be called empty. */
-  loading: boolean;
+  /** The month's doses are not read (still loading, or the read failed), so an empty day cannot be called empty. */
+  unread: boolean;
   onOpen: Open;
 }) {
   const items = [
@@ -225,7 +225,7 @@ function DayTimeline({
     ),
   ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
   if (items.length === 0) {
-    return loading ? null : <p className="py-8 text-center text-muted-foreground">Nothing on this day.</p>;
+    return unread ? null : <p className="py-8 text-center text-muted-foreground">Nothing on this day.</p>;
   }
   return (
     <ol aria-label="Day" className="rounded-xl border border-border bg-card p-2">
@@ -408,7 +408,7 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
         </Select>
       </div>
 
-      {/* Until the month's doses are read, nothing here may say that none were given. */}
+      {/* Until the month's doses are read, nothing here may say that none were given; a failed read says so above. */}
       {doses.isPending && (
         <p role="status" className="text-sm text-muted-foreground">
           Loading the doses given…
@@ -419,7 +419,7 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
         <DayTimeline
           events={events.filter((event) => event.date === day)}
           given={givenByDay.get(day) ?? []}
-          loading={doses.isPending}
+          unread={!doses.isSuccess}
           onOpen={open}
         />
       )}
@@ -502,7 +502,7 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
       {/* Phones: only the days that have something, as a list; a day's heading opens that day by the clock. */}
       {!day && (
         <div className="@3xl/main:hidden">
-          {days.length === 0 && !doses.isPending && (
+          {days.length === 0 && doses.isSuccess && (
             <p className="py-8 text-center text-muted-foreground">Nothing this month.</p>
           )}
           <ol aria-label="Agenda" className="space-y-4">
