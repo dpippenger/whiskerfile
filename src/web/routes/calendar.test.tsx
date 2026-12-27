@@ -311,6 +311,8 @@ test("the doses given are listed on their day, apart from what is due", async ()
     await give("2026-11-26", "08:05");
     await give("2026-10-31", "08:00");
   });
+  // The month's doses are read on their own, after the calendar.
+  await screen.inAgenda().findByRole("link", { name: /Methimazole given ×2/ });
   // Both of the 25th's doses on one line; the 26th has its first, so the second is what is due.
   const days = screen.agenda();
   expect(days.find((day) => /Nov(ember)? 25/.test(day))).toMatch(

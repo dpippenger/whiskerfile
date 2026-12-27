@@ -282,7 +282,8 @@ export const courseEndDate = (startDate: string, days: number) => addDays(startD
 /** The dates and the doses per day that a medication's doses are counted against. */
 export type Daily = { startDate: string; endDate: string | null; dosesPerDay: number | null };
 
-const dosesOn = (doseDates: string[], day: string) => doseDates.filter((date) => date === day).length;
+/** How many of the doses logged on `doseDates` were given on `day`. */
+export const dosesOn = (doseDates: string[], day: string) => doseDates.filter((date) => date === day).length;
 
 /**
  * Doses given against doses expected over a course, from its first day through

@@ -15,7 +15,7 @@ import { ENTRY_KIND_LABEL, formatVital, VITAL_LABEL, VITALS, type Units } from "
 import { FileChip, FileChips, fileRef } from "./attachments";
 import type { HealthEditing } from "./health-tab";
 import { LabReportRow } from "./labs";
-import { medicationDates, timelineItems, type GivenDose, type TimelineItem } from "../lib/timeline-items";
+import { medicationDates, timelineItems, type TimelineDose, type TimelineItem } from "../lib/timeline-items";
 import { Badge } from "./ui/badge";
 import { EditButton } from "./ui/button";
 import { VetLink } from "./vets";
@@ -143,7 +143,15 @@ function HealthRow({
 }
 
 /** What a pet was given on one day: each dose with its drug, amount, time and who gave it, open to correction. */
-function DosesRow({ date, doses, onEdit }: { date: string; doses: GivenDose[]; onEdit: (dose: GivenDose) => void }) {
+function DosesRow({
+  date,
+  doses,
+  onEdit,
+}: {
+  date: string;
+  doses: TimelineDose[];
+  onEdit: (dose: TimelineDose["dose"]) => void;
+}) {
   return (
     <div className="rounded-xl border border-border bg-card px-4 py-2">
       <div className="flex items-center gap-3">
@@ -171,7 +179,7 @@ function DosesRow({ date, doses, onEdit }: { date: string; doses: GivenDose[]; o
             </div>
             <EditButton
               label={`Edit ${given.drug} dose${given.dose.time ? ` of ${formatTime(given.dose.time)}` : ""}`}
-              onClick={() => onEdit(given)}
+              onClick={() => onEdit(given.dose)}
             />
           </li>
         ))}
@@ -255,7 +263,7 @@ function itemRow(
     case "doses":
       return [
         `g${item.date}`,
-        <DosesRow date={item.date} doses={item.doses} onEdit={({ dose }) => onEdit({ mode: "dose", record: dose })} />,
+        <DosesRow date={item.date} doses={item.doses} onEdit={(record) => onEdit({ mode: "dose", record })} />,
       ];
     case "condition": {
       const c = item.record;

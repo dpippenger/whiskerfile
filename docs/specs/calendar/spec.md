@@ -17,8 +17,9 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 ## Glossary
 
 - **Appointment**: a row in `appointments`: a pet, a date, and optionally a time, a vet (a link to a saved vet, see `docs/specs/vets/spec.md`), a reason and notes.
-- **Calendar_Data**: the body of `GET /api/calendar`: every pet, vaccine dose, medication course with a stop date, a repeat interval or doses per day, logged medication dose, and Appointment, as stored.
-- **Given_Doses**: the doses of one medication logged for one pet on one day, computed in the browser by `givenDoses()` in `src/shared/calendar.ts`. It is history: it has no Event_Status and is not a Calendar_Event.
+- **Calendar_Data**: the body of `GET /api/calendar`: every pet, vaccine dose, medication course with a stop date, a repeat interval or doses per day, and Appointment, as stored.
+- **Logged_Dose**: a dose in a medication's dose log as `GET /api/calendar/doses` returns it: id, medication id, pet id, drug, date, time and the amount given.
+- **Given_Doses**: the doses of one medication logged for one pet on one day, computed in the browser by `givenDoses()` in `src/shared/calendar.ts` from the Logged_Doses of a Month. It is history: it has no Event_Status and is not a Calendar_Event.
 - **Calendar_Event**: one dated item computed in the browser by `calendarEvents()` in `src/shared/calendar.ts`. Its kind is `vaccine`, `medication`, `dose`, `supply` or `appointment`.
 - **Event_Status**: `overdue`, `past`, `today` or `upcoming`, computed for a Calendar_Event from Local_Today.
 - **Latest_Dose**, **Deceased_Pet**, **Local_Today**, **Repeat_Interval**, **Doses_Per_Day**, **Last_Dose**, **Next_Dose**, **Amount_Per_Dose**, **Refills_Remaining**, **Warning_Days**, **Quantity_On_Hand**, **Run_Out_Date**, **Supply_Status**: as in `docs/specs/health-records/spec.md`.
@@ -58,7 +59,7 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 
 #### Acceptance Criteria
 
-1. WHEN `GET /api/calendar` is called, THE System SHALL return Calendar_Data: `pets` (id, name, chart colour and `deceasedOn`) in case-insensitive name order; `vaccinations` (id, pet id, vaccine, date given and due date) for every dose; `medications` (id, pet id, drug, start date, end date, `repeatEvery`, `repeatUnit`, `dosesPerDay`, `amountPerDose`, `refillsRemaining`, `supplyWarnDays`, the Last_Dose as `lastDose`, the Quantity_On_Hand as `supply` (`{ date, quantity }`, or null) and, as `doseDates`, the date of every dose logged for a course with Doses_Per_Day, oldest first, empty for any other) for every course that has an end date, a Repeat_Interval or Doses_Per_Day; `doses` (id, medication id, pet id, drug, date, time and the amount given) for every dose logged for any medication, oldest day first, then by time with an untimed dose first; and `appointments` (id, pet id, date, time, vet id, reason and notes) for every Appointment. (`src/server/routes/calendar.test.ts`)
+1. WHEN `GET /api/calendar` is called, THE System SHALL return Calendar_Data: `pets` (id, name, chart colour and `deceasedOn`) in case-insensitive name order; `vaccinations` (id, pet id, vaccine, date given and due date) for every dose; `medications` (id, pet id, drug, start date, end date, `repeatEvery`, `repeatUnit`, `dosesPerDay`, `amountPerDose`, `refillsRemaining`, `supplyWarnDays`, the Last_Dose as `lastDose`, the Quantity_On_Hand as `supply` (`{ date, quantity }`, or null) and, as `doseDates`, the date of every dose logged for a course with Doses_Per_Day, oldest first, empty for any other) for every course that has an end date, a Repeat_Interval or Doses_Per_Day; and `appointments` (id, pet id, date, time, vet id, reason and notes) for every Appointment. (`src/server/routes/calendar.test.ts`)
 2. THE response SHALL carry no status and no computed date (a Last_Dose, the dates of the doses logged and a Quantity_On_Hand are stored; the Next_Dose and the Run_Out_Date are not sent), and the server SHALL NOT read its own clock to build it. (`src/server/routes/calendar.test.ts` for the body; the clock is manual)
 
 ### Requirement 4: Calendar events
@@ -142,11 +143,12 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 
 #### Acceptance Criteria
 
-1. THE `givenDoses()` function SHALL return one Given_Doses for each medication on each day it has a dose logged, with the pet, the drug and that day's doses (id, time and amount) earliest first, ordered by date, then pet name, then drug, and none for a Deceased_Pet. (`src/shared/calendar.test.ts`)
-2. THE Agenda SHALL list a day's Given_Doses after that day's events, each with a tick, "{drug} given" (with "×{n}" for more than one dose), the pet's name and chart colour, and each dose's time and amount as far as they were kept; a day with doses given and nothing due is listed too. THE Month grid SHALL show each as one muted line with a tick, the drug and "×{n}", with the pet and the times as its tooltip. (`src/web/routes/calendar.test.tsx` for the Agenda; the grid is manual)
-3. Given_Doses SHALL follow the Month shown and the pet filter, SHALL never appear under "Needs attention", and SHALL lead to the pet's Health tab, where a dose is corrected. (`src/web/routes/calendar.test.tsx`)
-4. THE screen SHALL offer a **Month** and **Day** switch. WHEN the address's `day` parameter is a real date, THE screen SHALL show the Day view in place of the Month grid and the Agenda, on phones and wide screens alike: that day's weekday and date as the heading, and one list of the day's events and of each dose given that day (one line a dose, with its pet, drug and amount), those with no time first and the rest in time order with the time beside each, or "Nothing on this day." The "Needs attention" block and the pet filter stay as they are. (`src/web/routes/calendar.test.tsx`)
-5. In the Day view **Previous day** and **Next day** SHALL step one day and **Today** SHALL show Local_Today, each adding a step to the address's history; **Month** SHALL return to the Month that day is in. **Day** SHALL open Local_Today while its Month is shown, otherwise the first day of the Month shown. A day's number in the Month grid and a day's heading in the Agenda SHALL open that day. (`src/web/routes/calendar.test.tsx`; the Agenda heading is manual)
+1. WHEN `GET /api/calendar/doses?month={Month}` is called, THE System SHALL return the Logged_Doses dated in that Month, for any medication, oldest day first, then by time with an untimed dose first, with no status; IF `month` is not a Month, THEN it SHALL respond 400 with "Name a month as YYYY-MM". The Month is the one the browser shows, so the server reads no clock, and the dose log is kept out of Calendar_Data, which the reminders and a pet's page read too. THE Calendar screen SHALL read the Month shown, or the Month of the day in the Day view. (`src/server/routes/calendar.test.ts`, `src/server/app.test.ts`)
+2. THE `givenDoses()` function SHALL return one Given_Doses for each medication on each day it has a dose logged, with the pet, the drug and that day's doses (id, time and amount) earliest first, ordered by date, then pet name, then drug, and none for a Deceased_Pet. (`src/shared/calendar.test.ts`)
+3. THE Agenda SHALL list a day's Given_Doses after that day's events, each with a tick, "{drug} given" (with "×{n}" for more than one dose), the pet's name and chart colour, and each dose's time and amount as far as they were kept; a day with doses given and nothing due is listed too. THE Month grid SHALL show each as one muted line with a tick, the drug and "×{n}", with the pet and the times as its tooltip. (`src/web/routes/calendar.test.tsx` for the Agenda; the grid is manual)
+4. Given_Doses SHALL follow the Month shown and the pet filter, SHALL never appear under "Needs attention", and SHALL lead to the pet's Health tab, where a dose is corrected. (`src/web/routes/calendar.test.tsx`)
+5. THE screen SHALL offer a **Month** and **Day** switch. WHEN the address's `day` parameter is a real date, THE screen SHALL show the Day view in place of the Month grid and the Agenda, on phones and wide screens alike: that day's weekday and date as the heading, and one list of the day's events and of each dose given that day (one line a dose, with its pet, drug and amount), those with no time first and the rest in time order with the time beside each, or "Nothing on this day." The "Needs attention" block and the pet filter stay as they are. (`src/web/routes/calendar.test.tsx`)
+6. In the Day view **Previous day** and **Next day** SHALL step one day and **Today** SHALL show Local_Today, each adding a step to the address's history; **Month** SHALL return to the Month that day is in. **Day** SHALL open Local_Today while its Month is shown, otherwise the first day of the Month shown. A day's number in the Month grid and a day's heading in the Agenda SHALL open that day. (`src/web/routes/calendar.test.tsx`; the Agenda heading is manual)
 
 ## Diagrams
 
@@ -180,7 +182,7 @@ flowchart LR
     events --> attention["Needs attention"]
     events --> grid["Month grid"]
     events --> agenda["Agenda"]
-    api --> given["givenDoses(data)"]
+    doses["GET /api/calendar/doses<br/>one month's logged doses"] --> given["givenDoses(doses, pets)"]
     given --> grid
     given --> agenda
 ```

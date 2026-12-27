@@ -28,7 +28,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Select } from "../components/ui/field";
-import { useCalendar } from "../lib/queries";
+import { useCalendar, useCalendarDoses } from "../lib/queries";
 import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
 import { cn } from "../lib/utils";
@@ -228,6 +228,9 @@ function DayTimeline({ events, given, onOpen }: { events: CalendarEvent[]; given
   );
 }
 
+/** The view switch's button for the view that is showing. */
+const PRESSED = "aria-pressed:bg-elevated aria-pressed:text-foreground";
+
 type DialogState =
   | { mode: "appointment"; appointment?: CalendarAppointment }
   | { mode: "visit"; appointment: CalendarAppointment; kind: "vet" | "home" }
@@ -268,11 +271,12 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
     events.filter((event) => monthOf(event.date) === month),
     (event) => event.date,
   );
-  const given = (calendar.data ? givenDoses(calendar.data) : []).filter(({ pet }) => petId == null || pet.id === petId);
-  const givenByDay = Map.groupBy(
-    given.filter(({ date }) => monthOf(date) === month),
-    ({ date }) => date,
+  // Only the month in view (a day's month in the Day view) is read: the dose log only grows.
+  const doses = useCalendarDoses(month);
+  const given = givenDoses(doses.data ?? [], calendar.data?.pets ?? []).filter(
+    ({ pet }) => petId == null || pet.id === petId,
   );
+  const givenByDay = Map.groupBy(given, ({ date }) => date);
   /** The month's days that have something due or given, in date order. */
   const days = [...new Set([...byDay.keys(), ...givenByDay.keys()])].sort();
 
@@ -285,7 +289,7 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
       (prev) => {
         const next = new URLSearchParams(prev);
         for (const [key, value] of Object.entries(changes)) {
-          if (value && value !== thisMonth) next.set(key, value);
+          if (value && !(key === "month" && value === thisMonth)) next.set(key, value);
           else next.delete(key);
         }
         return next;
@@ -324,6 +328,7 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
       }
     >
       {calendar.error && <p className="text-danger">{calendar.error.message}</p>}
+      {doses.error && <p className="text-danger">{doses.error.message}</p>}
       {calendar.data && pets.length === 0 && (
         <p className="text-muted-foreground">Add a pet to see its vaccines, medications and appointments here.</p>
       )}
@@ -357,20 +362,17 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
             : formatDate(`${month}-01`, { month: "long", year: "numeric" })}
         </h2>
         <div role="group" aria-label="View" className="flex gap-1">
-          <Button
-            variant="ghost"
-            aria-pressed={!day}
-            className="aria-pressed:bg-elevated aria-pressed:text-foreground"
-            onClick={() => go({ day: "", month })}
-          >
+          <Button variant="ghost" aria-pressed={!day} className={PRESSED} onClick={() => go({ day: "", month })}>
             Month
           </Button>
           {/* Today while its month is shown, else the month's first day. */}
           <Button
             variant="ghost"
             aria-pressed={!!day}
-            className="aria-pressed:bg-elevated aria-pressed:text-foreground"
-            onClick={() => day ?? openDay(month === thisMonth ? today : `${month}-01`)}
+            className={PRESSED}
+            onClick={() => {
+              if (!day) openDay(month === thisMonth ? today : `${month}-01`);
+            }}
           >
             Day
           </Button>
@@ -396,7 +398,7 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
       {day && (
         <DayTimeline
           events={events.filter((event) => event.date === day)}
-          given={given.filter(({ date }) => date === day)}
+          given={givenByDay.get(day) ?? []}
           onOpen={open}
         />
       )}

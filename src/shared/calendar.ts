@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { date, optionalText, optionalTime } from "./fields";
-import { nextDailyDose, nextDoseDue, vaccineStatus, type Repeating } from "./health";
+import { dosesOn, nextDailyDose, nextDoseDue, vaccineStatus, type Repeating } from "./health";
 import { supplyStatus, type Supplied, type SupplyCount } from "./supply";
 import { vetIdInput } from "./vets";
 
@@ -52,20 +52,23 @@ export type CalendarData = {
     supply: SupplyCount | null;
   } & Repeating &
     Supplied)[];
-  /**
-   * Every dose logged for any of a pet's medications, oldest day first and
-   * earliest in a day first (a dose with no time before the timed ones).
-   */
-  doses: {
-    id: number;
-    medicationId: number;
-    petId: number;
-    drug: string;
-    date: string;
-    time: string | null;
-    dose: string | null;
-  }[];
   appointments: CalendarAppointment[];
+};
+
+/**
+ * A dose logged for one of a pet's medications, as `GET /api/calendar/doses`
+ * returns a month of them: oldest day first and earliest in a day first (a
+ * dose with no time before the timed ones). Kept out of `CalendarData`, which
+ * the reminders and a pet's page read too: the log only grows.
+ */
+export type LoggedDose = {
+  id: number;
+  medicationId: number;
+  petId: number;
+  drug: string;
+  date: string;
+  time: string | null;
+  dose: string | null;
 };
 
 /** `overdue` wants something done (a vaccine to book, a visit to record); `past` does not. */
@@ -133,7 +136,7 @@ export function calendarEvents(data: CalendarData, today: string): CalendarEvent
         // A dose missed on a course that has since ended wants nothing done.
         const ended = course.endDate != null && course.endDate < today;
         // Some of a day's doses given: say so, or the logged ones look lost.
-        const given = course.dosesPerDay ? course.doseDates.filter((date) => date === due).length : 0;
+        const given = dosesOn(course.doseDates, due);
         events.push({
           kind: "dose",
           key: `dose-${course.id}`,
@@ -196,10 +199,10 @@ export type GivenDoses = {
  * on each day it has a dose, by date, then pet name, then drug. History, so
  * it has no status and nothing here is ever due or late.
  */
-export function givenDoses(data: CalendarData): GivenDoses[] {
+export function givenDoses(doses: LoggedDose[], pets: CalendarPet[]): GivenDoses[] {
   const groups = new Map<string, GivenDoses>();
-  for (const { id, medicationId, petId, drug, date, time, dose } of data.doses) {
-    const pet = data.pets.find((p) => p.id === petId);
+  for (const { id, medicationId, petId, drug, date, time, dose } of doses) {
+    const pet = pets.find((p) => p.id === petId);
     if (!pet || pet.deceasedOn) continue;
     const key = `given-${date}-${medicationId}`;
     const group = groups.get(key) ?? { key, date, pet, drug, doses: [] };

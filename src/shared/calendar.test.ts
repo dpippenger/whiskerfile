@@ -85,7 +85,6 @@ const data = (fields: Partial<CalendarData>): CalendarData => ({
   pets: [MISO, BISCUIT],
   vaccinations: [],
   medications: [],
-  doses: [],
   appointments: [],
   ...fields,
 });
@@ -337,17 +336,15 @@ test("the doses given are grouped by day and medication, for living pets only", 
     dose: time ? "1/2 pill" : null,
   });
   const given = givenDoses(
-    data({
-      pets: [MISO, BISCUIT, { id: 3, name: "Pepper", chartColor: "#ec4899", deceasedOn: "2026-11-25" }],
-      doses: [
-        dose(1, 7, 1, "Methimazole", "2026-11-25", "08:00"),
-        dose(2, 9, 3, "Prednisolone", "2026-11-25", "09:00"),
-        dose(3, 8, 1, "Bravecto", "2026-11-26", null),
-        dose(4, 7, 1, "Methimazole", "2026-11-26", "08:05"),
-        dose(5, 5, 2, "Apoquel", "2026-11-26", "12:00"),
-        dose(6, 7, 1, "Methimazole", "2026-11-26", "19:30"),
-      ],
-    }),
+    [
+      dose(1, 7, 1, "Methimazole", "2026-11-25", "08:00"),
+      dose(2, 9, 3, "Prednisolone", "2026-11-25", "09:00"),
+      dose(3, 8, 1, "Bravecto", "2026-11-26", null),
+      dose(4, 7, 1, "Methimazole", "2026-11-26", "08:05"),
+      dose(5, 5, 2, "Apoquel", "2026-11-26", "12:00"),
+      dose(6, 7, 1, "Methimazole", "2026-11-26", "19:30"),
+    ],
+    [MISO, BISCUIT, { id: 3, name: "Pepper", chartColor: "#ec4899", deceasedOn: "2026-11-25" }],
   );
   expect(given.map((g) => [g.key, g.pet.name, g.drug, g.doses.map((d) => d.time)])).toEqual([
     ["given-2026-11-25-7", "Miso", "Methimazole", ["08:00"]],

@@ -40,7 +40,6 @@ const DATA: CalendarData = {
     },
   ],
   appointments: [booked(9, TODAY, "14:30", "Thyroid recheck"), booked(3, "2026-12-01", null, "Missed check", 2)],
-  doses: [],
 };
 const events = (data = DATA, today = TODAY) => calendarEvents(data, today);
 const due = (leadDays: number, mutedKinds: string[] = [], today = TODAY) =>

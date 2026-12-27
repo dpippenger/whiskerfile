@@ -1,5 +1,6 @@
-import { asc, eq, sql } from "drizzle-orm";
-import { appointmentInput, type CalendarData } from "../../shared/calendar";
+import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
+import { appointmentInput, type CalendarData, type LoggedDose } from "../../shared/calendar";
+import { isIsoMonth } from "../../shared/dates";
 import type { Db } from "../db";
 import { appointments, medicationDoses, medications, pets, vaccinations } from "../db/schema";
 import { deleteById, error, idParam, parseJson, petParam, type AppContext, type Authed } from "../http";
@@ -30,20 +31,6 @@ export function calendarData(db: Db): CalendarData {
       .orderBy(asc(vaccinations.id))
       .all(),
     medications: scheduledMedications(db, asc(medications.id)),
-    doses: db
-      .select({
-        id: medicationDoses.id,
-        medicationId: medicationDoses.medicationId,
-        petId: medications.petId,
-        drug: medications.drug,
-        date: medicationDoses.date,
-        time: medicationDoses.time,
-        dose: medicationDoses.dose,
-      })
-      .from(medicationDoses)
-      .innerJoin(medications, eq(medications.id, medicationDoses.medicationId))
-      .orderBy(asc(medicationDoses.date), asc(medicationDoses.time), asc(medicationDoses.id))
-      .all(),
     appointments: db
       .select({
         id: appointments.id,
@@ -60,9 +47,36 @@ export function calendarData(db: Db): CalendarData {
   };
 }
 
+/** Every dose logged in a month (`YYYY-MM`), for any medication: oldest day first, then by the time given. */
+function loggedDoses(db: Db, month: string): LoggedDose[] {
+  return db
+    .select({
+      id: medicationDoses.id,
+      medicationId: medicationDoses.medicationId,
+      petId: medications.petId,
+      drug: medications.drug,
+      date: medicationDoses.date,
+      time: medicationDoses.time,
+      dose: medicationDoses.dose,
+    })
+    .from(medicationDoses)
+    .innerJoin(medications, eq(medications.id, medicationDoses.medicationId))
+    .where(and(gte(medicationDoses.date, `${month}-01`), lte(medicationDoses.date, `${month}-31`)))
+    .orderBy(asc(medicationDoses.date), asc(medicationDoses.time), asc(medicationDoses.id))
+    .all();
+}
+
 export function calendarRoutes({ db }: AppContext, authed: Authed) {
   return {
     "/api/calendar": { GET: authed(() => Response.json(calendarData(db))) },
+
+    // The month is the one the browser is showing; the server's clock has no say in it.
+    "/api/calendar/doses": {
+      GET: authed((req) => {
+        const month = new URL(req.url).searchParams.get("month") ?? "";
+        return isIsoMonth(month) ? Response.json(loggedDoses(db, month)) : error(400, "Name a month as YYYY-MM");
+      }),
+    },
 
     "/api/pets/:id/appointments": {
       POST: authed<"/api/pets/:id/appointments">(async (req, user) => {

@@ -45,6 +45,7 @@ test("requests without a valid Access token are rejected", async () => {
       "/api/pets/1/health",
       "/api/pets/1/report.pdf",
       "/api/calendar",
+      "/api/calendar/doses?month=2026-11",
       "/api/reminders",
       "/api/ai/settings",
       "/api/ai/models/openai",

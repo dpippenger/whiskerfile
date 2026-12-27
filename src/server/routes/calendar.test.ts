@@ -257,18 +257,27 @@ test("the calendar returns every pet's dated records as stored, with no status",
         supply: null,
       },
     ],
-    // Every dose logged, whatever its medication: oldest day first, then by the time it was given.
-    doses: [
-      { id: drops[1]!.id, medicationId: flea.id, petId, drug: "Bravecto", date: "2026-05-02", time: null, dose: null },
-      { id: drops[0]!.id, medicationId: flea.id, petId, drug: "Bravecto", date: "2026-08-01", time: null, dose: null },
-      { ...pill, id: pills[1]!.id, date: "2026-11-20", time: null },
-      { ...pill, id: pills[2]!.id, date: "2026-11-21", time: "08:00" },
-      { ...pill, id: pills[0]!.id, date: "2026-11-21", time: "19:30" },
-    ],
     appointments: [
       { id: booked.id, petId: bella, date: "2026-12-08", time: null, vetId: null, reason: "Dental check", notes: null },
     ],
   });
+
+  // The doses logged are read a month at a time, whatever their medication: oldest day first, then by the time given.
+  const doses = async (month: string) => (await call(`/api/calendar/doses?month=${month}`)).json();
+  expect(await doses("2026-11")).toEqual([
+    { ...pill, id: pills[1]!.id, date: "2026-11-20", time: null },
+    { ...pill, id: pills[2]!.id, date: "2026-11-21", time: "08:00" },
+    { ...pill, id: pills[0]!.id, date: "2026-11-21", time: "19:30" },
+  ]);
+  expect(await doses("2026-08")).toEqual([
+    { id: drops[0]!.id, medicationId: flea.id, petId, drug: "Bravecto", date: "2026-08-01", time: null, dose: null },
+  ]);
+  expect(await doses("2026-09")).toEqual([]);
+  for (const month of ["", "2026-13", "2026-11-20"]) {
+    const refused = await call(`/api/calendar/doses?month=${month}`);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: "Name a month as YYYY-MM" });
+  }
 });
 
 test("deleting a pet removes its appointments; deleting a vet only clears the link", async () => {
