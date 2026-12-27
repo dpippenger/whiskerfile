@@ -325,9 +325,43 @@ test("the doses given are listed on their day, apart from what is due", async ()
   const given = screen.inAgenda().getByRole("link", { name: /Methimazole given ×2/ });
   expect(given.getAttribute("href")).toBe(`/pets/${screen.miso}/health`);
 
+  // The grid has room for one line a medication; a day's number opens that day by the clock.
+  const grid = rtl.within(page.getByRole("table", { name: "Month" }));
+  expect(grid.getByRole("link", { name: /Miso: Methimazole given ×2/ })).toBeTruthy();
+  rtl.fireEvent.click(grid.getByRole("button", { name: /November 25/ }));
+  expect(screen.visited.at(-1)).toBe("/calendar?day=2026-11-25");
+  expect(page.getByRole("heading", { level: 2, name: /Wednesday, November 25, 2026/ })).toBeTruthy();
+  expect(page.queryByRole("table", { name: "Month" })).toBeNull();
+  expect(page.queryByRole("list", { name: "Agenda" })).toBeNull();
+  const day = () => screen.texts(page.getByRole("list", { name: "Day" })).map((item) => item.textContent);
+  // Each dose on its own line, beside its time.
+  expect(day()).toHaveLength(2);
+  expect(day()[0]).toMatch(/^8:00\sAM.*Methimazole given.*Miso.*1\/2 pill/);
+  expect(day()[1]).toMatch(/^7:30\sPM.*Methimazole given.*Miso.*1\/2 pill/);
+
+  // What has no time comes first; the arrows step a day at a time.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Next day" }));
+  expect(day()).toHaveLength(2);
+  expect(day()[0]).toMatch(/^Methimazole due \(1 of 2 given\).*Miso.*Today/);
+  expect(day()[1]).toMatch(/^8:05\sAM.*Methimazole given/);
+  rtl.fireEvent.click(page.getByRole("button", { name: "Previous day" }));
+  rtl.fireEvent.click(page.getByRole("button", { name: "Previous day" }));
+  expect(screen.visited.at(-1)).toBe("/calendar?day=2026-11-24");
+  expect(document.body.textContent).toContain("Nothing on this day.");
+  rtl.fireEvent.click(page.getByRole("button", { name: "Today" }));
+  expect(screen.visited.at(-1)).toBe("/calendar?day=2026-11-26");
+  // Back to the month the day is in.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Month" }));
+  expect(screen.visited.at(-1)).toBe("/calendar");
+  expect(screen.agenda().length).toBeGreaterThan(0);
+
   // The pet filter covers them too: Zeus was given nothing.
   rtl.fireEvent.change(page.getByRole("combobox", { name: "Pet" }), { target: { value: String(screen.zeus) } });
   expect(screen.agenda().join()).not.toContain("given");
+  // The Day view starts on today while its month is shown, and keeps the filter.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Day" }));
+  expect(screen.visited.at(-1)).toBe(`/calendar?pet=${screen.zeus}&day=2026-11-26`);
+  expect(document.body.textContent).toContain("Nothing on this day.");
 });
 
 test("an address that names an appointment opens its form, as a reminder's does", async () => {

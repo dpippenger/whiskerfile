@@ -2,7 +2,7 @@
 
 ## Introduction
 
-What is coming up for a household's pets was scattered: vaccine due dates on each pet's Health tab and dashboard card, a medication's last day on its own row, and the next vet visit nowhere at all. The Calendar is one screen, in the main navigation, that lists those dates for every living pet, with the medication doses the household has logged as given, a month at a time: a month grid on wide screens and an agenda list on phones, with the things that are already late called out above it.
+What is coming up for a household's pets was scattered: vaccine due dates on each pet's Health tab and dashboard card, a medication's last day on its own row, and the next vet visit nowhere at all. The Calendar is one screen, in the main navigation, that lists those dates for every living pet, with the medication doses the household has logged as given, a month at a time (a month grid on wide screens and an agenda list on phones) or one day at a time, laid out by the clock, with the things that are already late called out above it.
 
 The Calendar holds one new record type, the appointment: a day, an optional time, a vet and a reason for a visit that has not happened yet. Once the day comes, an appointment is turned into a vet visit, with the visit form already filled in from it.
 
@@ -23,6 +23,7 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 - **Event_Status**: `overdue`, `past`, `today` or `upcoming`, computed for a Calendar_Event from Local_Today.
 - **Latest_Dose**, **Deceased_Pet**, **Local_Today**, **Repeat_Interval**, **Doses_Per_Day**, **Last_Dose**, **Next_Dose**, **Amount_Per_Dose**, **Refills_Remaining**, **Warning_Days**, **Quantity_On_Hand**, **Run_Out_Date**, **Supply_Status**: as in `docs/specs/health-records/spec.md`.
 - **Month**: a calendar month written `YYYY-MM`.
+- **Day view**: the Calendar screen showing one day, named by the address's `day` parameter (`YYYY-MM-DD`), in place of the Month grid and the Agenda.
 - **Calendar screen**: `/calendar`. **Month grid**: its week-by-week table of the chosen Month. **Agenda**: its list of the chosen Month's days that have events.
 
 ## Requirements
@@ -144,6 +145,8 @@ Health records, visits, vets and pet profiles have their own specs and appear he
 1. THE `givenDoses()` function SHALL return one Given_Doses for each medication on each day it has a dose logged, with the pet, the drug and that day's doses (id, time and amount) earliest first, ordered by date, then pet name, then drug, and none for a Deceased_Pet. (`src/shared/calendar.test.ts`)
 2. THE Agenda SHALL list a day's Given_Doses after that day's events, each with a tick, "{drug} given" (with "×{n}" for more than one dose), the pet's name and chart colour, and each dose's time and amount as far as they were kept; a day with doses given and nothing due is listed too. THE Month grid SHALL show each as one muted line with a tick, the drug and "×{n}", with the pet and the times as its tooltip. (`src/web/routes/calendar.test.tsx` for the Agenda; the grid is manual)
 3. Given_Doses SHALL follow the Month shown and the pet filter, SHALL never appear under "Needs attention", and SHALL lead to the pet's Health tab, where a dose is corrected. (`src/web/routes/calendar.test.tsx`)
+4. THE screen SHALL offer a **Month** and **Day** switch. WHEN the address's `day` parameter is a real date, THE screen SHALL show the Day view in place of the Month grid and the Agenda, on phones and wide screens alike: that day's weekday and date as the heading, and one list of the day's events and of each dose given that day (one line a dose, with its pet, drug and amount), those with no time first and the rest in time order with the time beside each, or "Nothing on this day." The "Needs attention" block and the pet filter stay as they are. (`src/web/routes/calendar.test.tsx`)
+5. In the Day view **Previous day** and **Next day** SHALL step one day and **Today** SHALL show Local_Today, each adding a step to the address's history; **Month** SHALL return to the Month that day is in. **Day** SHALL open Local_Today while its Month is shown, otherwise the first day of the Month shown. A day's number in the Month grid and a day's heading in the Agenda SHALL open that day. (`src/web/routes/calendar.test.tsx`; the Agenda heading is manual)
 
 ## Diagrams
 
@@ -254,5 +257,5 @@ stateDiagram-v2
 - Correcting or logging a dose from the Calendar, and doses given in the reminders.
 - Repeating appointments, appointments for several pets at once, an appointment's duration, and moving an Appointment to another pet.
 - Appointments on the dashboard, the vet's page and the PDF health report, and other Calendar events on the pet's page (its Health tab already shows them).
-- Week and day views, and dragging an event to another day.
+- A week view, hour slots or durations in the Day view (it is a list in time order), and dragging an event to another day.
 - Per-pet or per-user permissions and edit history.
