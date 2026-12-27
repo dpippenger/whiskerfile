@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import type { Analyte, ChipRegistry, Measurement, Pet, User, Vet } from "../../server/db/schema";
 import type { LabReportWithResults } from "../../server/routes/labs";
 import type { PetSummary } from "../../server/routes/pets";
@@ -42,6 +43,16 @@ export const useVet = (id: number) =>
   });
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<User>("/me") });
+
+/**
+ * The pets to list and to offer as choices: those that have passed away are left out unless the
+ * member has them shown (Settings). A pet's own page opens either way.
+ */
+export function useListedPets() {
+  const pets = usePets().data;
+  const showDeceased = useMe().data?.showDeceasedPets ?? false;
+  return useMemo(() => (showDeceased ? pets : pets?.filter((p) => !p.deceasedOn)), [pets, showDeceased]);
+}
 
 /** A pet's lab reports, newest first. */
 export const useLabs = (petId: number) =>

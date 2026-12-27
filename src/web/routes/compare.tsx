@@ -8,7 +8,7 @@ import { compareOption } from "../../shared/trend-options";
 import { Page } from "../components/page";
 import { Card } from "../components/ui/card";
 import { Field, Select } from "../components/ui/field";
-import { useMetrics, usePets, useSeries } from "../lib/queries";
+import { useListedPets, useMetrics, usePets, useSeries } from "../lib/queries";
 import { useUnits } from "../lib/units";
 import { cn } from "../lib/utils";
 
@@ -21,8 +21,9 @@ const REASON: Record<LeftOut["reason"], string> = {
 
 /** One metric for several pets on one chart, by date or by age. */
 export function Compare() {
-  const metrics = useMetrics();
+  const allMetrics = useMetrics();
   const pets = usePets();
+  const listed = useListedPets();
   const units = useUnits();
   const [chosen, setChosen] = useState<string | null>(null);
   const [axis, setAxis] = useState<CompareAxis>("date");
@@ -30,17 +31,22 @@ export function Compare() {
   const [zoom, setZoom] = useState<ZoomWindow | null>(null);
   const [pointed, setPointed] = useState<number | null>(null);
 
-  const metric = chosen ?? metrics.data?.[0]?.key ?? null;
-  const option = metrics.data?.find((m) => m.key === metric);
+  // Only what a listed pet has results for; nothing until both have loaded.
+  const metrics = useMemo(
+    () => listed && allMetrics.data?.filter((m) => m.petIds.some((id) => listed.some((p) => p.id === id))),
+    [allMetrics.data, listed],
+  );
+  const metric = chosen ?? metrics?.[0]?.key ?? null;
+  const option = metrics?.find((m) => m.key === metric);
   const series = useSeries(metric);
   const isWeight = metric === "weight";
 
   const result = useMemo(() => {
-    if (!series.data) return null;
-    // Every pet not switched off, so pets without usable results are named rather than vanish.
-    const shown = series.data.filter((p) => !hidden.includes(p.petId));
+    if (!series.data || !listed) return null;
+    // Every listed pet not switched off, so pets without usable results are named rather than vanish.
+    const shown = series.data.filter((p) => !hidden.includes(p.petId) && listed.some((l) => l.id === p.petId));
     return compareSeries(shown, axis);
-  }, [series.data, hidden, axis]);
+  }, [series.data, listed, hidden, axis]);
 
   const chart = useMemo(() => {
     if (!result) return null;
@@ -78,7 +84,7 @@ export function Compare() {
       }))
       .filter((d) => d.parts.length > 0) ?? [];
 
-  const error = metrics.error ?? pets.error ?? series.error;
+  const error = allMetrics.error ?? pets.error ?? series.error;
   const xs = useMemo(() => result?.plotted.flatMap((p) => p.points.map((pt) => pt.x)) ?? [], [result]);
   const hide = (petId: number) => {
     setHidden((h) => [...h, petId]);
@@ -93,18 +99,18 @@ export function Compare() {
     if (!last) return null;
     return isWeight ? fromGrams(last.value, units.weight).toFixed(2) : last.valueText;
   };
-  const withData = pets.data?.filter((p) => option?.petIds.includes(p.id)) ?? [];
-  const categories = [...new Set(metrics.data?.map((m) => m.category).filter(Boolean))] as AnalyteCategory[];
+  const withData = listed?.filter((p) => option?.petIds.includes(p.id)) ?? [];
+  const categories = [...new Set(metrics?.map((m) => m.category).filter(Boolean))] as AnalyteCategory[];
 
   return (
     <Page title="Compare">
       {error && <p className="text-danger">{error.message}</p>}
-      {metrics.data?.length === 0 && (
+      {metrics?.length === 0 && (
         <Card className="py-12 text-center text-muted-foreground">
           Nothing to compare yet. Record weights or lab results first.
         </Card>
       )}
-      {metrics.data && metrics.data.length > 0 && (
+      {metrics && metrics.length > 0 && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @5xl/main:grid-cols-[18rem_minmax(0,1fr)] @5xl/main:items-start">
           <Card className="space-y-4">
             <Field label="Compare" htmlFor="compare-metric">
@@ -117,10 +123,10 @@ export function Compare() {
                   setZoom(null);
                 }}
               >
-                {metrics.data.some((m) => m.key === "weight") && <option value="weight">Weight</option>}
+                {metrics.some((m) => m.key === "weight") && <option value="weight">Weight</option>}
                 {categories.map((category) => (
                   <optgroup key={category} label={CATEGORY_LABEL[category]}>
-                    {metrics.data
+                    {metrics
                       .filter((m) => m.category === category)
                       .map((m) => (
                         <option key={m.key} value={m.key}>

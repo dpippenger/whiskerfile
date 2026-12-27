@@ -227,8 +227,12 @@ test("the panel starts on the open page's pet until something is asked", async (
   // Two living pets, and none of their pages open: nothing is assumed.
   expect(chosen()).toBe("Choose a pet");
   expect(panel.queryByRole("list", { name: "Suggested questions" })).toBeNull();
-  // A pet that has passed away still has a history to ask about.
-  rtl.fireEvent.change(panel.getByLabelText("Pet"), { target: { value: "3" } });
+  // A pet that has passed away isn't offered, but still has a history to ask about from its own page.
+  expect(panel.getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a pet", "Miso", "Zeus"]);
+  press("Close");
+  rtl.act(() => route.navigate("/pets/3"));
+  await openPanel();
+  expect(chosen()).toBe("Pepper");
   const offered = () =>
     rtl
       .within(panel.getByRole("list", { name: "Suggested questions" }))
