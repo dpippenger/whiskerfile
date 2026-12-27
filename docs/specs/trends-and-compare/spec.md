@@ -162,7 +162,7 @@ The PDF health report reuses these chart options with a print theme; its layout 
 #### Acceptance Criteria
 
 1. THE Compare page SHALL be reached at `/compare` from the main navigation. (manual)
-2. THE Compare page SHALL offer the metrics from `/api/series/metrics` that a Listed_Pet (pet-profiles spec, Requirement 11) has results for in a select: Weight first when offered, then tests in one group per category, labelled "code · name"; it SHALL start on the first metric returned. (manual)
+2. THE Compare page SHALL offer the metrics from `/api/series/metrics` that a Listed_Pet (pet-profiles spec, Requirement 11) has results for in a select: Weight first when offered, then tests in one group per category, labelled "code · name"; it SHALL start on the first of them, and return to it if the chosen metric stops being offered. (manual)
 3. THE Compare page SHALL offer "Date" and "Age" as a radio group, starting on Date. (manual)
 4. THE Compare page SHALL show a legend above the chart with a chip for each Listed_Pet with data for the chosen metric, giving its colour, name and latest reading; WHEN a mouse points at a chip, the other pets' lines SHALL fade; WHEN any plotted result is a Limit_Value, the legend SHALL say what a hollow point is; WHEN a chip is pressed, the pet SHALL be hidden or shown, and a hidden pet SHALL be neither plotted nor named, as SHALL a pet that is not a Listed_Pet. WHEN the metric changes, every Listed_Pet SHALL be shown again. (`src/web/routes/compare.test.tsx`; the rest manual)
 5. WHEN the metric is weight, THE Compare page SHALL convert grams to the reader's weight unit and label points with two decimals; for a test it SHALL label points with the printed text. (manual)

@@ -384,6 +384,15 @@ function ChatBody({ session, full, onClose }: { session: Conversation; full: boo
             </Link>
           </p>
         )}
+        {!!pets.data?.length && all.length === 0 && (
+          <p className="text-muted-foreground">
+            Pets that have passed away are hidden. You can show them in{" "}
+            <Link href="/settings" className="text-primary hover:underline" onClick={onClose}>
+              Settings
+            </Link>
+            , or ask about one from its own page.
+          </p>
+        )}
         {pets.isPending && <p className="text-muted-foreground">Loading pets…</p>}
         {empty && all.length > 0 && (
           <Welcome

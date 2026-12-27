@@ -36,7 +36,8 @@ export function Compare() {
     () => listed && allMetrics.data?.filter((m) => m.petIds.some((id) => listed.some((p) => p.id === id))),
     [allMetrics.data, listed],
   );
-  const metric = chosen ?? metrics?.[0]?.key ?? null;
+  // The first, unless one still offered was chosen: the setting can change while the page is open.
+  const metric = (metrics?.some((m) => m.key === chosen) ? chosen : metrics?.[0]?.key) ?? null;
   const option = metrics?.find((m) => m.key === metric);
   const series = useSeries(metric);
   const isWeight = metric === "weight";

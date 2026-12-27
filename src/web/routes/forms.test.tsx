@@ -309,6 +309,31 @@ test("a vet being edited survives a failed refetch", async () => {
   await typeThroughAnOutage(api, screen, () => dialog("Edit vet").getByLabelText("Notes"));
 });
 
+test("a vet's page leaves out a pet that has passed away, and its records, until it is shown in Settings", async () => {
+  const api = await start();
+  const contact = { clinic: "", phone: "", email: "", address: "", website: "", notes: "" };
+  const vet = await api.post("/api/vets", { name: "Dr. Okafor", ...contact });
+  await api.call(`/api/pets/${api.miso}`, { method: "PUT", body: { ...MISO, vetId: vet } });
+  const pepper = await api.post("/api/pets", { ...MISO, name: "Pepper", vetId: vet, deceasedOn: "2026-06-01" });
+  await api.post(`/api/pets/${pepper}/vaccinations`, {
+    vaccine: "Rabies",
+    dateGiven: "2025-05-01",
+    dueDate: "",
+    vetId: vet,
+    lot: "",
+    notes: "",
+  });
+  const rows = async () => {
+    show(`/vets/${vet}`, <VetPage id={vet} />);
+    await page.findByText("Miso");
+    return page.getAllByRole("link").map((a) => a.textContent);
+  };
+  expect(await rows()).toEqual(["Miso"]);
+  rtl.cleanup();
+  await api.call("/api/me", { method: "PATCH", body: { showDeceasedPets: true } });
+  expect(await rows()).toEqual(["Miso", "Pepper", expect.stringContaining("Rabies")]);
+});
+
 test("a saved visit stays open until the page has it, so opening it again starts from what was saved", async () => {
   const { post, miso, requests, hold } = await start();
   const visit = { kind: "vet", date: "2026-11-20", vetId: null, reason: "Recheck", notes: "", vitals: {}, fileIds: [] };

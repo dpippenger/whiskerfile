@@ -173,8 +173,9 @@ Criteria name the test that proves them. Criteria marked "(manual)" are checked 
 
 1. THE System SHALL keep `showDeceasedPets` for each Household_Member, false for a new member and for every member that existed before the setting did. (`src/server/routes/records.test.ts`)
 2. THE Settings Pets card SHALL offer "Show pets that have passed away" as a checkbox that saves on change with `PATCH /api/me` (platform-foundation spec, Requirement 4) and say that it only affects the member. (manual)
-3. THE dashboard, the Compare page (trends-and-compare spec, Requirement 10), the Chat_Panel's pet choices and saved chats (pet-chat spec, Requirements 1 and 10) and a Vet page's lists (vets spec, Requirement 5) SHALL show only Listed_Pets, all by this one setting. (`src/web/routes/doses.test.tsx`, `src/web/routes/compare.test.tsx`, `src/web/components/chat-panel.test.tsx`; saved chats and the Vet page manual)
-4. THE setting SHALL change nothing else: a Deceased_Pet's own pages open from their address, its records, files and reports are kept, and the API and the MCP server return it as before. (manual)
+3. THE dashboard, the Compare page (trends-and-compare spec, Requirement 10), the Chat_Panel's pet choices and saved chats (pet-chat spec, Requirements 1 and 10) and a Vet page's lists (vets spec, Requirement 5) SHALL show only Listed_Pets, all by this one setting. (`src/web/routes/doses.test.tsx`, `src/web/routes/compare.test.tsx`, `src/web/components/chat-panel.test.tsx`, `src/web/routes/forms.test.tsx`)
+4. WHERE there are pets and none is a Listed_Pet, THE Chat_Panel SHALL say that pets that have passed away are hidden, with a link to Settings; WHERE every saved chat is about a pet that is not a Listed_Pet, the saved chats SHALL say that they are hidden, never "No saved chats yet". (`src/web/components/chat-panel.test.tsx`; the Chat_Panel's words manual)
+5. THE setting SHALL change nothing else: a Deceased_Pet's own pages open from their address, its records, files and reports are kept, and the API and the MCP server return it as before. (manual)
 
 ## Diagrams
 

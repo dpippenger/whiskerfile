@@ -442,6 +442,17 @@ test("expanding keeps the pet, stream and draft, then saves and resumes a chat w
   expect(await (await call("/api/chats")).json()).toEqual([]);
 });
 
+test("a saved chat about a pet that has passed away is kept out of the list, which says so", async () => {
+  const { press, ask, call } = await open("/pets/3");
+  await (await ask("Her last weight?")).send(text("4 kg"), DONE);
+  press("Open full chat");
+  rtl.fireEvent.click(page.getByRole("button", { name: "Save chat" }));
+  rtl.fireEvent.click(page.getByRole("button", { name: "Save" }));
+  expect(await page.findByText(/Chats about pets that have passed away are hidden/)).toBeTruthy();
+  expect(page.queryByText("No saved chats yet")).toBeNull();
+  expect(await (await call("/api/chats")).json()).toHaveLength(1);
+});
+
 test("a stopped follow-up is saved as partial and retry replaces it even after closing the panel", async () => {
   const { ask, press, panel, call, asked } = await open();
   await (await ask("First?")).send(text("One"), DONE);
