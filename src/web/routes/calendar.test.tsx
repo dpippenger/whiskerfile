@@ -88,15 +88,18 @@ const pet = (name: string, deceasedOn: string | null = null) => ({
 const VET = { name: "", clinic: "", phone: "", email: "", address: "", website: "", notes: "" };
 const booked = (date: string, time: string, reason: string) => ({ date, time, vetId: null, reason, notes: "" });
 
+/** The month view of TODAY's month; the bare address is today's Day view. */
+const MONTH = "/calendar?month=2026-11";
+
 /**
- * The Calendar on `today` (null: whatever the clock says) at `address`, or
+ * The Calendar on `today` (null: whatever the clock says) at `address` (November's month view unless given), or
  * Miso's page (`view` "pet", always on the clock's day), for a household with Miso (a vaccine
  * overdue since October, a visit on Nov 20 and one on Dec 8), Zeus (a course
  * ending Nov 30) and Pepper, who has passed away but still has rows.
  */
 async function open(
   today: string | null = TODAY,
-  address = "/calendar",
+  address = MONTH,
   view: "calendar" | "pet" = "calendar",
   /** Records added to Miso before the screen is shown. */
   more?: (post: (path: string, body: object) => Promise<number>, miso: number) => Promise<void>,
@@ -191,7 +194,7 @@ test("the calendar opens when the browser's language is not a tag Intl.Locale ac
 
 test("what is late depends only on the day the browser says it is", async () => {
   // The same records a month and a half earlier: nothing is late yet.
-  const screen = await open("2026-10-10");
+  const screen = await open("2026-10-10", "/calendar?month=2026-10");
   expect(page.getByRole("heading", { level: 2, name: /October 2026/ })).toBeTruthy();
   expect(screen.attention()).toBeNull();
   expect(screen.agenda()).toHaveLength(1);
@@ -217,16 +220,24 @@ test("the month comes from the address and steps with the buttons", async () => 
 
   rtl.fireEvent.click(page.getByRole("button", { name: "Today" }));
   expect(page.getByRole("heading", { level: 2, name: /November 2026/ })).toBeTruthy();
-  expect(screen.visited.at(-1)).toBe("/calendar");
+  expect(screen.visited.at(-1)).toBe(MONTH);
   rtl.fireEvent.click(page.getByRole("button", { name: "Previous month" }));
   expect(screen.visited.at(-1)).toBe("/calendar?month=2026-10");
   // Each step is its own entry, so Back returns to the month before.
   expect(screen.visited).toHaveLength(4);
 });
 
-test("an address that names no month shows the current one", async () => {
-  await open(TODAY, "/calendar?month=2026-13");
-  expect(page.getByRole("heading", { level: 2, name: /November 2026/ })).toBeTruthy();
+test("an address that names no month or day shows today by the clock", async () => {
+  for (const address of ["/calendar", "/calendar?month=2026-13", "/calendar?day=2026-11-31"]) {
+    const screen = await open(TODAY, address);
+    expect(page.getByRole("heading", { level: 2, name: /Thursday, November 26, 2026/ })).toBeTruthy();
+    expect(page.getByRole("button", { name: "Day" }).getAttribute("aria-pressed")).toBe("true");
+    expect(page.queryByRole("list", { name: "Agenda" })).toBeNull();
+    expect(await page.findByText("Nothing on this day.")).toBeTruthy();
+    // What is late is still called out above it.
+    expect(screen.texts(screen.attention()!)).toHaveLength(2);
+    rtl.cleanup();
+  }
 });
 
 test("the pet filter narrows the month and the late list, and stays in the address", async () => {
@@ -236,7 +247,7 @@ test("the pet filter narrows the month and the late list, and stays in the addre
 
   rtl.fireEvent.change(filter, { target: { value: String(screen.zeus) } });
   // The choice replaces the address rather than adding a step to go back through.
-  expect(screen.visited).toEqual([`/calendar?pet=${screen.zeus}`]);
+  expect(screen.visited).toEqual([`${MONTH}&pet=${screen.zeus}`]);
   expect(screen.agenda()).toHaveLength(1);
   expect(screen.agenda()[0]).toContain("Amoxicillin: last day");
   // Zeus has nothing late.
@@ -248,7 +259,7 @@ test("the pet filter narrows the month and the late list, and stays in the addre
   expect(screen.texts(screen.attention()!)).toHaveLength(2);
 
   rtl.fireEvent.change(filter, { target: { value: "" } });
-  expect(screen.visited).toEqual(["/calendar"]);
+  expect(screen.visited).toEqual([MONTH]);
   expect(screen.agenda()).toHaveLength(2);
 });
 
@@ -269,7 +280,7 @@ test("an event opens the record it came from", async () => {
 });
 
 test("a supply is on the day it runs out, and late once that day has passed", async () => {
-  const screen = await open(TODAY, "/calendar", "calendar", async (post, miso) => {
+  const screen = await open(TODAY, MONTH, "calendar", async (post, miso) => {
     const supplied = async (drug: string, quantity: number) => {
       const id = await post(`/api/pets/${miso}/medications`, {
         drug,
@@ -296,7 +307,7 @@ test("a supply is on the day it runs out, and late once that day has passed", as
 });
 
 test("the doses given are listed on their day, apart from what is due", async () => {
-  const screen = await open(TODAY, "/calendar", "calendar", async (post, miso) => {
+  const screen = await open(TODAY, MONTH, "calendar", async (post, miso) => {
     const id = await post(`/api/pets/${miso}/medications`, {
       drug: "Methimazole",
       dose: "",
@@ -353,11 +364,13 @@ test("the doses given are listed on their day, apart from what is due", async ()
   rtl.fireEvent.click(page.getByRole("button", { name: "Previous day" }));
   expect(screen.visited.at(-1)).toBe("/calendar?day=2026-11-24");
   expect(document.body.textContent).toContain("Nothing on this day.");
+  // Today is the bare address, so it is tomorrow's day once midnight passes.
   rtl.fireEvent.click(page.getByRole("button", { name: "Today" }));
-  expect(screen.visited.at(-1)).toBe("/calendar?day=2026-11-26");
+  expect(screen.visited.at(-1)).toBe("/calendar");
+  expect(page.getByRole("heading", { level: 2, name: /Thursday, November 26, 2026/ })).toBeTruthy();
   // Back to the month the day is in.
   rtl.fireEvent.click(page.getByRole("button", { name: "Month" }));
-  expect(screen.visited.at(-1)).toBe("/calendar");
+  expect(screen.visited.at(-1)).toBe(MONTH);
   expect(screen.agenda().length).toBeGreaterThan(0);
 
   // The pet filter covers them too: Zeus was given nothing.
@@ -365,7 +378,7 @@ test("the doses given are listed on their day, apart from what is due", async ()
   expect(screen.agenda().join()).not.toContain("given");
   // The Day view starts on today while its month is shown, and keeps the filter.
   rtl.fireEvent.click(page.getByRole("button", { name: "Day" }));
-  expect(screen.visited.at(-1)).toBe(`/calendar?pet=${screen.zeus}&day=2026-11-26`);
+  expect(screen.visited.at(-1)).toBe(`/calendar?pet=${screen.zeus}`);
   expect(document.body.textContent).toContain("Nothing on this day.");
 });
 
@@ -528,7 +541,7 @@ test("a visit for an appointment someone else already dealt with says so and sav
 test("midnight moves today while the calendar stays open", async () => {
   // The clock, not a prop, says what day it is: the evening of the Dec 8 visit.
   setSystemTime(new Date(2026, 11, 8, 23, 59));
-  const screen = await open(null);
+  const screen = await open(null, "/calendar?month=2026-12");
   expect(page.getByRole("heading", { level: 2, name: /December 2026/ })).toBeTruthy();
   expect(screen.agenda()[0]).toMatch(/Thyroid recheck.*Today$/);
   expect(screen.texts(screen.attention()!)).toHaveLength(2);
@@ -538,6 +551,14 @@ test("midnight moves today while the calendar stays open", async () => {
   rtl.act(() => void document.dispatchEvent(new Event("visibilitychange")));
   expect(screen.agenda()[0]).toMatch(/Thyroid recheck.*Not recorded$/);
   expect(screen.texts(screen.attention()!)).toHaveLength(3);
+
+  // The bare address is the clock's day, and moves on with it.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Day" }));
+  expect(screen.visited.at(-1)).toBe("/calendar");
+  expect(page.getByRole("heading", { level: 2, name: /Wednesday, December 9, 2026/ })).toBeTruthy();
+  setSystemTime(new Date(2026, 11, 10, 0, 1));
+  rtl.act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(page.getByRole("heading", { level: 2, name: /Thursday, December 10, 2026/ })).toBeTruthy();
 });
 
 test("a pet's page lists its appointments, soonest first, and edits them in place", async () => {
