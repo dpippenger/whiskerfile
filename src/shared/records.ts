@@ -136,7 +136,11 @@ export const attachmentInput = z.object({
   date: pastDate,
 });
 
-export const unitsInput = z.object({
-  weightUnit: z.enum(WEIGHT_UNITS).nullable(),
-  temperatureUnit: z.enum(TEMPERATURE_UNITS).nullable(),
-});
+/** A member's own display settings; whatever is left out stays as it was. */
+export const meInput = z
+  .object({
+    weightUnit: z.enum(WEIGHT_UNITS).nullable(),
+    temperatureUnit: z.enum(TEMPERATURE_UNITS).nullable(),
+    showDeceasedPets: z.boolean(),
+  })
+  .partial();
