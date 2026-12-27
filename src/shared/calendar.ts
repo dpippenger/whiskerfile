@@ -52,6 +52,19 @@ export type CalendarData = {
     supply: SupplyCount | null;
   } & Repeating &
     Supplied)[];
+  /**
+   * Every dose logged for any of a pet's medications, oldest day first and
+   * earliest in a day first (a dose with no time before the timed ones).
+   */
+  doses: {
+    id: number;
+    medicationId: number;
+    petId: number;
+    drug: string;
+    date: string;
+    time: string | null;
+    dose: string | null;
+  }[];
   appointments: CalendarAppointment[];
 };
 
@@ -119,13 +132,15 @@ export function calendarEvents(data: CalendarData, today: string): CalendarEvent
       if (due) {
         // A dose missed on a course that has since ended wants nothing done.
         const ended = course.endDate != null && course.endDate < today;
+        // Some of a day's doses given: say so, or the logged ones look lost.
+        const given = course.dosesPerDay ? course.doseDates.filter((date) => date === due).length : 0;
         events.push({
           kind: "dose",
           key: `dose-${course.id}`,
           date: due,
           time: null,
           pet,
-          title: `${course.drug} due`,
+          title: given ? `${course.drug} due (${given} of ${course.dosesPerDay} given)` : `${course.drug} due`,
           status: status(due, ended ? "past" : "overdue"),
         });
       }
@@ -163,5 +178,35 @@ export function calendarEvents(data: CalendarData, today: string): CalendarEvent
       (a.time ?? "").localeCompare(b.time ?? "") ||
       a.pet.name.localeCompare(b.pet.name) ||
       a.title.localeCompare(b.title),
+  );
+}
+
+/** The doses of one medication given to a pet on one day, earliest first. */
+export type GivenDoses = {
+  /** Unique across days and medications, e.g. "given-2026-12-27-3". */
+  key: string;
+  date: string;
+  pet: CalendarPet;
+  drug: string;
+  doses: { id: number; time: string | null; dose: string | null }[];
+};
+
+/**
+ * What the living pets were given, as logged: one entry for each medication
+ * on each day it has a dose, by date, then pet name, then drug. History, so
+ * it has no status and nothing here is ever due or late.
+ */
+export function givenDoses(data: CalendarData): GivenDoses[] {
+  const groups = new Map<string, GivenDoses>();
+  for (const { id, medicationId, petId, drug, date, time, dose } of data.doses) {
+    const pet = data.pets.find((p) => p.id === petId);
+    if (!pet || pet.deceasedOn) continue;
+    const key = `given-${date}-${medicationId}`;
+    const group = groups.get(key) ?? { key, date, pet, drug, doses: [] };
+    group.doses.push({ id, time, dose });
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.pet.name.localeCompare(b.pet.name) || a.drug.localeCompare(b.drug),
   );
 }

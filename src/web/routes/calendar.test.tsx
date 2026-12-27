@@ -292,6 +292,44 @@ test("a supply is on the day it runs out, and late once that day has passed", as
   expect(screen.agenda().find((day) => day.includes("Benazepril"))).toMatch(/Nov(ember)? 29/);
 });
 
+test("the doses given are listed on their day, apart from what is due", async () => {
+  const screen = await open(TODAY, "/calendar", "calendar", async (post, miso) => {
+    const id = await post(`/api/pets/${miso}/medications`, {
+      drug: "Methimazole",
+      dose: "",
+      frequency: "",
+      startDate: "2026-11-20",
+      endDate: "",
+      reason: "",
+      notes: "",
+      dosesPerDay: 2,
+    });
+    const give = (date: string, time: string, dose = "") =>
+      post(`/api/medications/${id}/doses`, { date, time, dose, notes: "" });
+    await give("2026-11-25", "08:00", "1/2 pill");
+    await give("2026-11-25", "19:30", "1/2 pill");
+    await give("2026-11-26", "08:05");
+    await give("2026-10-31", "08:00");
+  });
+  // Both of the 25th's doses on one line; the 26th has its first, so the second is what is due.
+  const days = screen.agenda();
+  expect(days.find((day) => /Nov(ember)? 25/.test(day))).toMatch(
+    /Methimazole given ×2.*Miso.*8:00\sAM \(1\/2 pill\), 7:30\sPM \(1\/2 pill\)/,
+  );
+  const today = days.find((day) => /Nov(ember)? 26/.test(day))!;
+  expect(today).toMatch(/Methimazole due \(1 of 2 given\).*Today.*Methimazole given.*8:05\sAM/);
+  expect(today).not.toContain("×");
+  // October's dose belongs to October, and a dose given is never something late.
+  expect(days.join()).not.toMatch(/Oct/);
+  expect(screen.attention()!.textContent).not.toContain("given");
+  const given = screen.inAgenda().getByRole("link", { name: /Methimazole given ×2/ });
+  expect(given.getAttribute("href")).toBe(`/pets/${screen.miso}/health`);
+
+  // The pet filter covers them too: Zeus was given nothing.
+  rtl.fireEvent.change(page.getByRole("combobox", { name: "Pet" }), { target: { value: String(screen.zeus) } });
+  expect(screen.agenda().join()).not.toContain("given");
+});
+
 test("an address that names an appointment opens its form, as a reminder's does", async () => {
   // The recheck is the first appointment stored; a reminder about it opens this address.
   const screen = await open(TODAY, "/calendar?month=2026-12&appointment=1");

@@ -1,8 +1,15 @@
-import { CalendarClock, ChevronLeft, ChevronRight, Pill, Plus, Syringe, TriangleAlert } from "lucide-react";
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Pill, Plus, Syringe, TriangleAlert } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "wouter";
-import { calendarEvents, type CalendarAppointment, type CalendarEvent } from "../../shared/calendar";
+import {
+  calendarEvents,
+  givenDoses,
+  type CalendarAppointment,
+  type CalendarEvent,
+  type CalendarPet,
+  type GivenDoses,
+} from "../../shared/calendar";
 import { addMonths, formatDate, formatTime, isIsoMonth, monthOf, monthWeeks } from "../../shared/dates";
 import { ENTRY_KIND_LABEL } from "../../shared/records";
 import { AppointmentForm } from "../components/appointment-form";
@@ -54,8 +61,8 @@ function EventLink({
   );
 }
 
-function PetDot({ event }: { event: CalendarEvent }) {
-  return <span className="size-2 shrink-0 rounded-full" style={{ background: event.pet.chartColor }} aria-hidden />;
+function PetDot({ pet }: { pet: CalendarPet }) {
+  return <span className="size-2 shrink-0 rounded-full" style={{ background: pet.chartColor }} aria-hidden />;
 }
 
 /** A full-width row, for the agenda and the overdue list (which shows each event's date). */
@@ -73,7 +80,7 @@ function EventRow({ event, showDate = false, onOpen }: { event: CalendarEvent; s
           {event.title}
         </span>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <PetDot event={event} />
+          <PetDot pet={event.pet} />
           <span className="truncate">{event.pet.name}</span>
           {showDate && <span className="shrink-0 tabular-nums">· {formatDate(event.date)}</span>}
           {event.time && <span className="shrink-0 tabular-nums">· {formatTime(event.time)}</span>}
@@ -106,13 +113,65 @@ function EventChip({ event, onOpen }: { event: CalendarEvent; onOpen: Open }) {
         (event.status === "today" || event.status === "upcoming") && "bg-white/5",
       )}
     >
-      <PetDot event={event} />
+      <PetDot pet={event.pet} />
       <span className="sr-only">{event.pet.name}:</span>
       {event.time && <span className="shrink-0 text-muted-foreground tabular-nums">{formatTime(event.time)}</span>}
       <span className="truncate" title={`${event.pet.name} · ${event.title}`}>
         {event.title}
       </span>
     </EventLink>
+  );
+}
+
+/** "8:05 AM (1/2 pill), 7:30 PM": each dose's time and amount, as far as they were kept. */
+const givenDetail = (given: GivenDoses) =>
+  given.doses
+    .map(({ time, dose }) => (time ? formatTime(time) + (dose ? ` (${dose})` : "") : dose))
+    .filter(Boolean)
+    .join(", ");
+
+/** "Methimazole given", with "×2" for more than one dose that day. */
+const givenTitle = ({ drug, doses }: GivenDoses) => `${drug} given${doses.length > 1 ? ` ×${doses.length}` : ""}`;
+
+/** A medication's doses given on a day, in the agenda: done, so quieter than what is due. */
+function GivenRow({ given }: { given: GivenDoses }) {
+  const detail = givenDetail(given);
+  return (
+    <Link
+      href={`/pets/${given.pet.id}/health`}
+      className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition hover:bg-white/5"
+    >
+      <Check className="size-4 shrink-0 text-success" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-foreground-secondary">{givenTitle(given)}</span>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <PetDot pet={given.pet} />
+          <span className="shrink-0">{given.pet.name}</span>
+          {detail && <span className="truncate tabular-nums">· {detail}</span>}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+/** The same in a day's cell of the month grid: one line, the times in its tooltip. */
+function GivenChip({ given }: { given: GivenDoses }) {
+  const detail = givenDetail(given);
+  return (
+    <Link
+      href={`/pets/${given.pet.id}/health`}
+      className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs text-muted-foreground transition hover:bg-white/10"
+    >
+      <PetDot pet={given.pet} />
+      <span className="sr-only">{given.pet.name}:</span>
+      <Check className="size-3 shrink-0 text-success" aria-hidden />
+      {/* The tick says "given"; the count stays in view when a long name is cut short. */}
+      <span className="truncate" title={`${given.pet.name} · ${givenTitle(given)}${detail && ` · ${detail}`}`}>
+        {given.drug}
+        <span className="sr-only"> given</span>
+      </span>
+      {given.doses.length > 1 && <span className="shrink-0 tabular-nums">×{given.doses.length}</span>}
+    </Link>
   );
 }
 
@@ -127,7 +186,7 @@ function dialogTitle(state: Exclude<DialogState, null>): string {
 }
 
 /**
- * What is due, ending and booked for every living pet, a month at a time: a
+ * What is due, ending, booked and given for every living pet, a month at a time: a
  * grid on wide screens, an agenda on phones. Every status on the page is
  * judged from the browser's date; `today` fixes that date instead (for tests).
  */
@@ -153,6 +212,14 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
     events.filter((event) => monthOf(event.date) === month),
     (event) => event.date,
   );
+  const givenByDay = Map.groupBy(
+    (calendar.data ? givenDoses(calendar.data) : []).filter(
+      (given) => monthOf(given.date) === month && (petId == null || given.pet.id === petId),
+    ),
+    (given) => given.date,
+  );
+  /** The month's days that have something due or given, in date order. */
+  const days = [...new Set([...byDay.keys(), ...givenByDay.keys()])].sort();
 
   /** Changes the month, pet or linked appointment in the address; the current month and an empty value are the bare address. */
   const show = (key: "month" | "pet" | "appointment", value: string, replace = false) =>
@@ -291,6 +358,11 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
                             <EventChip event={event} onOpen={open} />
                           </li>
                         ))}
+                        {givenByDay.get(day)?.map((given) => (
+                          <li key={given.key}>
+                            <GivenChip given={given} />
+                          </li>
+                        ))}
                       </ul>
                     )}
                   </td>
@@ -303,9 +375,9 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
 
       {/* Phones: only the days that have something, as a list. */}
       <div className="@3xl/main:hidden">
-        {byDay.size === 0 && <p className="py-8 text-center text-muted-foreground">Nothing this month.</p>}
+        {days.length === 0 && <p className="py-8 text-center text-muted-foreground">Nothing this month.</p>}
         <ol aria-label="Agenda" className="space-y-4">
-          {[...byDay].map(([day, dayEvents]) => (
+          {days.map((day) => (
             <li key={day}>
               <h3
                 className={cn(
@@ -316,9 +388,14 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
                 {formatDate(day, { weekday: "short", month: "short", day: "numeric" })}
               </h3>
               <ul>
-                {dayEvents.map((event) => (
+                {byDay.get(day)?.map((event) => (
                   <li key={event.key}>
                     <EventRow event={event} onOpen={open} />
+                  </li>
+                ))}
+                {givenByDay.get(day)?.map((given) => (
+                  <li key={given.key}>
+                    <GivenRow given={given} />
                   </li>
                 ))}
               </ul>

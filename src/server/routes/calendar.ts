@@ -1,7 +1,7 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { appointmentInput, type CalendarData } from "../../shared/calendar";
 import type { Db } from "../db";
-import { appointments, medications, pets, vaccinations } from "../db/schema";
+import { appointments, medicationDoses, medications, pets, vaccinations } from "../db/schema";
 import { deleteById, error, idParam, parseJson, petParam, type AppContext, type Authed } from "../http";
 import { scheduledMedications } from "./health";
 import { unknownVet } from "./vets";
@@ -30,6 +30,20 @@ export function calendarData(db: Db): CalendarData {
       .orderBy(asc(vaccinations.id))
       .all(),
     medications: scheduledMedications(db, asc(medications.id)),
+    doses: db
+      .select({
+        id: medicationDoses.id,
+        medicationId: medicationDoses.medicationId,
+        petId: medications.petId,
+        drug: medications.drug,
+        date: medicationDoses.date,
+        time: medicationDoses.time,
+        dose: medicationDoses.dose,
+      })
+      .from(medicationDoses)
+      .innerJoin(medications, eq(medications.id, medicationDoses.medicationId))
+      .orderBy(asc(medicationDoses.date), asc(medicationDoses.time), asc(medicationDoses.id))
+      .all(),
     appointments: db
       .select({
         id: appointments.id,
