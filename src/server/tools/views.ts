@@ -219,6 +219,7 @@ export function recordViews(db: Db, today: string) {
       nextDoseDue: next,
       refillsRemaining: m.refillsRemaining,
       supplyWarnDays: m.supplyWarnDays,
+      dosesOnTimeline: m.dosesOnTimeline,
       supplies: m.supplies.map((s) => ({ id: s.id, kind: s.kind, date: s.date, quantity: s.quantity })),
       runsOutOn: supplyStatus(m, m.supplies[0] ?? null, today, deceasedOn)?.runsOutOn,
       interactions: m.interactions.map((rule) =>

@@ -63,6 +63,7 @@ test("the doses given on a day are one item, earliest first, whatever the medica
         drug: "Methimazole",
         startDate: "2026-11-06",
         createdAt: 9,
+        dosesOnTimeline: true,
         // Newest first, as the server sends them.
         doses: [
           dose(3, "2026-11-07", "08:00", 22),
@@ -70,7 +71,16 @@ test("the doses given on a day are one item, earliest first, whatever the medica
           dose(1, "2026-11-06", null, 20),
         ],
       },
-      { id: 8, drug: "Gabapentin", startDate: "2026-11-01", createdAt: 8, doses: [dose(4, "2026-11-06", "07:15", 5)] },
+      {
+        id: 8,
+        drug: "Gabapentin",
+        startDate: "2026-11-01",
+        createdAt: 8,
+        dosesOnTimeline: true,
+        doses: [dose(4, "2026-11-06", "07:15", 5)],
+      },
+      // Not set to show its doses: a daily medication would fill the timeline.
+      { id: 9, drug: "Benazepril", startDate: "2026-11-01", createdAt: 7, doses: [dose(5, "2026-11-06", "09:00", 30)] },
     ],
   } as unknown as PetHealth;
   const items = timelineItems(records, labs, dosed);

@@ -476,6 +476,10 @@ export function writeTools(ctx: AppContext): RecordTool[] {
         repeatUnit: z.enum(REPEAT_UNITS).nullable().optional().describe("The unit of repeatEvery"),
         refillsRemaining: count("Refills left on the prescription"),
         supplyWarnDays: count("How many days before it runs out to warn"),
+        dosesOnTimeline: z
+          .boolean()
+          .optional()
+          .describe("Lists each dose given on the pet's timeline; for a treatment given now and then, not daily"),
         interactions: z
           .array(
             z.strictObject({

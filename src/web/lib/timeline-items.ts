@@ -25,9 +25,15 @@ export type TimelineItem = Dated &
 type Course = PetHealth["medications"][number];
 export type GivenDose = { drug: string; dose: Course["doses"][number] };
 
-/** One item for each day that has doses logged, placed among the day's records by its newest dose. */
+/**
+ * One item for each day that has doses logged for the medications set to show
+ * them (a daily one would fill the timeline), placed among the day's records
+ * by its newest dose.
+ */
 function doseDays(courses: Course[]): TimelineItem[] {
-  const given = courses.flatMap((course) => course.doses.map((dose) => ({ drug: course.drug, dose })));
+  const given = courses
+    .filter((course) => course.dosesOnTimeline)
+    .flatMap((course) => course.doses.map((dose) => ({ drug: course.drug, dose })));
   return [...Map.groupBy(given, ({ dose }) => dose.date)].map(([date, doses]) => ({
     type: "doses" as const,
     date,
@@ -41,7 +47,8 @@ function doseDays(courses: Course[]): TimelineItem[] {
 
 /**
  * Visits, standalone readings and files, lab reports, vaccine doses, the start
- * of each medication, each day's doses given and each condition in one list,
+ * of each medication, each day's doses given (of the medications that show
+ * them) and each condition in one list,
  * newest day first, newest entry first within a day.
  */
 export function timelineItems(records: PetRecords, labs: LabReportWithResults[], health: PetHealth): TimelineItem[] {
