@@ -198,7 +198,18 @@ function GivenChip({ given }: { given: GivenDoses }) {
  * One day by the clock: what is due or booked and each dose given, the ones
  * with no time first, then the rest in time order with the time beside each.
  */
-function DayTimeline({ events, given, onOpen }: { events: CalendarEvent[]; given: GivenDoses[]; onOpen: Open }) {
+function DayTimeline({
+  events,
+  given,
+  loading,
+  onOpen,
+}: {
+  events: CalendarEvent[];
+  given: GivenDoses[];
+  /** The month's doses are not read yet, so an empty day cannot be called empty. */
+  loading: boolean;
+  onOpen: Open;
+}) {
   const items = [
     ...events.map((event) => ({
       key: event.key,
@@ -213,7 +224,9 @@ function DayTimeline({ events, given, onOpen }: { events: CalendarEvent[]; given
       })),
     ),
   ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
-  if (items.length === 0) return <p className="py-8 text-center text-muted-foreground">Nothing on this day.</p>;
+  if (items.length === 0) {
+    return loading ? null : <p className="py-8 text-center text-muted-foreground">Nothing on this day.</p>;
+  }
   return (
     <ol aria-label="Day" className="rounded-xl border border-border bg-card p-2">
       {items.map(({ key, time, row }) => (
@@ -395,10 +408,18 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
         </Select>
       </div>
 
+      {/* Until the month's doses are read, nothing here may say that none were given. */}
+      {doses.isPending && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading the doses given…
+        </p>
+      )}
+
       {day && (
         <DayTimeline
           events={events.filter((event) => event.date === day)}
           given={givenByDay.get(day) ?? []}
+          loading={doses.isPending}
           onOpen={open}
         />
       )}
@@ -481,7 +502,9 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
       {/* Phones: only the days that have something, as a list; a day's heading opens that day by the clock. */}
       {!day && (
         <div className="@3xl/main:hidden">
-          {days.length === 0 && <p className="py-8 text-center text-muted-foreground">Nothing this month.</p>}
+          {days.length === 0 && !doses.isPending && (
+            <p className="py-8 text-center text-muted-foreground">Nothing this month.</p>
+          )}
           <ol aria-label="Agenda" className="space-y-4">
             {days.map((date) => (
               <li key={date}>
