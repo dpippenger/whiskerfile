@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `show_deceased_pets` integer DEFAULT false NOT NULL;

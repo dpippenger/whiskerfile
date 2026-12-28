@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { ChatSummary } from "../../server/routes/saved-chats";
 import { MAX_CHAT_TITLE } from "../../shared/chat";
 import { api } from "../lib/api";
-import { useMe, usePets } from "../lib/queries";
+import { useListedPets, useMe, usePets } from "../lib/queries";
 import type { Conversation } from "../lib/use-conversation";
 import { cn } from "../lib/utils";
 import { PetPhoto } from "./pet-photo";
@@ -15,19 +15,21 @@ import { Field, Input } from "./ui/field";
 export function ChatHistory({ session, onSelect }: { session: Conversation; onSelect: (chat: ChatSummary) => void }) {
   const [search, setSearch] = useState("");
   const me = useMe();
-  const pets = usePets();
+  const allPets = usePets();
+  const pets = useListedPets();
   const history = useQuery({
     queryKey: ["chats", me.data?.id],
     enabled: !!me.data,
     queryFn: () => api<ChatSummary[]>("/chats"),
   });
-  const all = history.data ?? [];
-  const names = new Map(pets.data?.map((p) => [p.id, p]));
+  const names = new Map(pets?.map((p) => [p.id, p]));
+  // A chat about a pet that isn't listed is left out with it.
+  const all = history.data?.filter((chat) => names.has(chat.petId)) ?? [];
   const query = search.trim().toLowerCase();
   const matches = all.filter((chat) =>
     [chat.title, names.get(chat.petId)?.name].some((text) => text?.toLowerCase().includes(query)),
   );
-  const error = me.error ?? history.error;
+  const error = me.error ?? history.error ?? allPets.error;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="relative">
@@ -48,9 +50,9 @@ export function ChatHistory({ session, onSelect }: { session: Conversation; onSe
         <p role="alert" className="text-danger">
           {error.message}
         </p>
-      ) : history.isPending ? (
+      ) : history.isPending || !pets ? (
         <p className="text-muted-foreground">Loading chats…</p>
-      ) : all.length === 0 ? (
+      ) : history.data?.length === 0 ? (
         <div className="space-y-2 py-8 text-center">
           <Bookmark className="mx-auto mb-3 size-6 text-primary" aria-hidden />
           <p className="font-medium">No saved chats yet</p>
@@ -58,6 +60,10 @@ export function ChatHistory({ session, onSelect }: { session: Conversation; onSe
             After your first question, choose Save chat to keep the conversation here.
           </p>
         </div>
+      ) : all.length === 0 ? (
+        <p className="leading-relaxed text-muted-foreground">
+          Chats about pets that have passed away are hidden. You can show them in Settings.
+        </p>
       ) : matches.length === 0 ? (
         <p className="text-muted-foreground">No matching chats.</p>
       ) : (

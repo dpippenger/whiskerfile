@@ -169,6 +169,13 @@
       "when": 1798381612286,
       "tag": "0023_cloudy_stature",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798385871162,
+      "tag": "0024_daily_skaar",
+      "breakpoints": true
     }
   ]
 }

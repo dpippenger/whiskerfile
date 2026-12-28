@@ -77,8 +77,8 @@ Pets, records, labs, trends, health records, PDF reports and AI lab import have 
 
 1. WHEN a signed-in user sends `GET /api/me`, THE System SHALL return their user row, including Display_Units (src/server/app.test.ts)
 2. WHEN a new user is created, THE System SHALL leave both Display_Units null (src/server/routes/records.test.ts)
-3. WHEN `PATCH /api/me` carries both `weightUnit` (`kg`, `lb` or null) and `temperatureUnit` (`c`, `f` or null), THE System SHALL save them for that user only and return the updated row (src/server/routes/records.test.ts)
-4. IF either field is missing or outside its values, THE System SHALL answer 400 and change nothing (src/server/routes/records.test.ts)
+3. WHEN `PATCH /api/me` carries any of `weightUnit` (`kg`, `lb` or null), `temperatureUnit` (`c`, `f` or null) and `showDeceasedPets` (a boolean; pet-profiles spec, Requirement 11), THE System SHALL save those for that user only, leave the others as they were, and return the updated row (src/server/routes/records.test.ts)
+4. IF a field is outside its values, THE System SHALL answer 400 and change nothing (src/server/routes/records.test.ts)
 5. WHERE a Display_Unit is null, THE web app SHALL use pounds and Fahrenheit for an `en-US` browser and kilograms and Celsius otherwise (manual)
 6. THE Settings Units card SHALL offer Automatic (naming the locale's unit), Pounds/Kilograms and Fahrenheit/Celsius, and save on change; stored readings are never converted (manual)
 

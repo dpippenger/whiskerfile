@@ -181,10 +181,25 @@ async function openCourses(view: View) {
 
 const text = (element: Element) => element.textContent!.replace(/\s+/g, " ");
 
+test("a pet that has passed away is left off the dashboard until it is shown in Settings", async () => {
+  const { call, miso, pepper } = await start();
+  show("dashboard", miso);
+  expect((await page.findAllByRole("heading", { level: 2 })).map(text)).toEqual(["Miso"]);
+  expect(page.queryByRole("button", { name: /In memory/ })).toBeNull();
+  rtl.cleanup();
+
+  // With no other pet, the page says where the hidden one is rather than "No pets yet".
+  await call(`/api/pets/${miso}`, { method: "DELETE" });
+  show("dashboard", pepper);
+  expect(await page.findByText("No pets to show")).toBeTruthy();
+  expect(page.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+});
+
 test("dashboard search and filters narrow the same list and can be cleared together", async () => {
-  const { post, miso } = await start();
+  const { post, call, miso } = await start();
   await post("/api/pets", { ...pet("Scout"), species: "dog", breed: "Beagle" });
   await post(`/api/pets/${miso}/medications`, course("Daily", { startDate: "2026-11-26", dosesPerDay: 1 }));
+  await call("/api/me", { method: "PATCH", body: { showDeceasedPets: true } });
   show("dashboard", miso);
 
   const names = () => page.getAllByRole("heading", { level: 2 }).map(text);

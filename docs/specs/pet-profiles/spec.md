@@ -20,6 +20,7 @@ Criteria name the test that proves them. Criteria marked "(manual)" are checked 
 - **Estimated_DOB**: A Date_Of_Birth with `dobEstimated` true.
 - **Date_Of_Passing**: `deceasedOn`, an optional Calendar_Date.
 - **Deceased_Pet**: A pet with a Date_Of_Passing.
+- **Listed_Pet**: A pet the web app lists and offers as a choice to the signed-in member: every living pet, and a Deceased_Pet only while that member's `showDeceasedPets` is true (`useListedPets()`, `src/web/lib/queries.ts`).
 - **Age**: `formatAge(dob, deceasedOn ?? today, dobEstimated)`: the short age text, measured to the Date_Of_Passing for a Deceased_Pet.
 - **Chart_Color**: One of the eight hex colours in `CHART_COLORS`, used for the pet's lines in every chart.
 - **Chip_Registry**: A row in `chip_registries` (`id`, unique `name`, optional `website`, optional `phone`).
@@ -153,16 +154,28 @@ Criteria name the test that proves them. Criteria marked "(manual)" are checked 
 #### Acceptance Criteria
 
 1. WHEN `GET /api/pets` is called, THE System SHALL return a Pet_Summary for every pet in case-insensitive name order (SQLite's NOCASE collation, so "bella" sorts before "Zeus"): the Pet's fields plus `weights` (its 12 most recent weights in grams, oldest first), `lastVetVisit` (the latest vet visit date, home exams excluded, or null), `vaccinations` (every dose's `id`, `vaccine`, `dateGiven`, `dueDate`, newest first) and `latestLab` (`{ id, date, flagged }` for its latest report by date then id, where `flagged` lists the high or low results as `{ code, name, valueText, unit, flag }` in catalog order, or null). (`src/server/routes/records.test.ts`, `src/server/routes/health.test.ts`, `src/server/routes/labs.test.ts`)
-2. THE dashboard SHALL list living pets first and Deceased_Pets last, keeping name order within each group. (manual)
+2. THE dashboard SHALL list the Listed_Pets, living pets first and Deceased_Pets last, keeping name order within each group. (`src/web/routes/doses.test.tsx`; the order manual)
 3. THE Dashboard_Card SHALL link to the pet's profile and show the Pet_Photo, Chart_Color dot, name, species and breed, and badges for Age, sex (unless unknown), spay/neuter (unless unknown) and "In memory · `<date>`" for a Deceased_Pet. (manual)
 4. WHERE the pet has a vet visit, THE Dashboard_Card SHALL show "Last vet visit `<date>`". (manual)
 5. WHERE the pet has a weight, THE Dashboard_Card SHALL show the latest in the member's weight unit to two decimals with its date, the change from the previous weight when it is at least 0.005, and a sparkline in the Chart_Color when there are two or more weights. (manual)
 6. THE Dashboard_Card SHALL show vaccine-due and out-of-range lab alerts for living pets, as specified in the health-records spec. (`src/web/lib/alerts.test.ts`)
-7. WHERE there are no pets, THE dashboard SHALL show "No pets yet" with an "Add pet" link; otherwise "Add pet" sits in the page header. (manual)
+7. WHERE there are no pets, THE dashboard SHALL show "No pets yet" with an "Add pet" link; otherwise "Add pet" sits in the page header. WHERE there are pets and none is a Listed_Pet, it SHALL show "No pets to show" and say that pets that have passed away are hidden, with a link to Settings. (`src/web/routes/doses.test.tsx`; "No pets yet" manual)
 8. THE dashboard SHALL lay cards out from top to bottom in one, two or three columns according to the width of the main area. (manual)
-9. THE dashboard SHALL support case-insensitive search by name, species or breed and show matching pet counts for "All pets", "With alerts" and "In memory". When there are no matches, "Show all pets" clears both the search and the filter. (`src/web/routes/doses.test.tsx`)
+9. THE dashboard SHALL support case-insensitive search by name, species or breed and show matching pet counts for "All pets", "With alerts" and, only when a Deceased_Pet is listed, "In memory". When there are no matches, "Show all pets" clears both the search and the filter. (`src/web/routes/doses.test.tsx`)
 10. "With alerts" SHALL count a pet once if it has a vaccine or repeating dose due, a low or exhausted supply, a flagged result on the latest report, or a course with missed doses or doses still to give today. (`src/web/routes/doses.test.tsx`, `src/web/lib/alerts.test.ts`)
 11. THE Dashboard_Card SHALL link weight to Weight, vaccines and medications to Health, and flagged results to the specific lab report. "Mark as given" stays separate from the links. (`src/web/routes/doses.test.tsx`)
+
+### Requirement 11: Pets that have passed away are hidden until shown
+
+**User Story:** As a Household_Member who has lost a pet, I want it kept out of sight unless I ask to see it, so that everyday use of the app isn't a reminder.
+
+#### Acceptance Criteria
+
+1. THE System SHALL keep `showDeceasedPets` for each Household_Member, false for a new member and for every member that existed before the setting did. (`src/server/routes/records.test.ts`)
+2. THE Settings Pets card SHALL offer "Show pets that have passed away" as a checkbox that saves on change with `PATCH /api/me` (platform-foundation spec, Requirement 4) and say that it only affects the member. (manual)
+3. THE dashboard, the Compare page (trends-and-compare spec, Requirement 10), the Chat_Panel's pet choices and saved chats (pet-chat spec, Requirements 1 and 10) and a Vet page's lists (vets spec, Requirement 5) SHALL show only Listed_Pets, all by this one setting. (`src/web/routes/doses.test.tsx`, `src/web/routes/compare.test.tsx`, `src/web/components/chat-panel.test.tsx`, `src/web/routes/forms.test.tsx`)
+4. WHERE there are pets and none is a Listed_Pet, THE Chat_Panel SHALL say that pets that have passed away are hidden, with a link to Settings; WHERE every saved chat is about a pet that is not a Listed_Pet, the saved chats SHALL say that they are hidden, never "No saved chats yet". (`src/web/components/chat-panel.test.tsx`; the Chat_Panel's words manual)
+5. THE setting SHALL change nothing else: a Deceased_Pet's own pages open from their address, its records, files and reports are kept, and the API and the MCP server return it as before. (manual)
 
 ## Diagrams
 
@@ -278,7 +291,7 @@ stateDiagram-v2
 - Removing files: replacing or removing a photo, or deleting a pet, leaves the stored file and its bytes.
 - A separate small preview for pet photos, cropping, or more than one photo per pet.
 - Per-member ownership or permissions; every Household_Member can change or delete any pet.
-- Archiving, hiding or undoing a deleted pet; a Date_Of_Passing is the only way to mark a pet as gone, and deletion is permanent (backups still hold it).
+- Archiving a pet, hiding a living one or undoing a deleted pet; a Date_Of_Passing is the only way to mark a pet as gone, and deletion is permanent (backups still hold it).
 - Searching, filtering, paging or custom ordering of the pet list.
 - Confirmation before deleting a Chip_Registry.
 - The vaccine-due and lab alert rules (health-records spec), visit and weight records (visits-and-files spec), and PDF report content (pdf-health-reports spec).

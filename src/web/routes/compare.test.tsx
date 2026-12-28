@@ -111,3 +111,37 @@ const PET = {
   notes: null,
   deceasedOn: null,
 };
+
+test("a pet that has passed away is neither drawn nor offered until it is shown in Settings", async () => {
+  const { call } = await startApi();
+  globalThis.fetch = ((path: string, init?: RequestInit) =>
+    call(path, { method: init?.method, body: init?.body ?? undefined })) as unknown as typeof fetch;
+  for (const [name, deceasedOn] of [
+    ["Miso", null],
+    ["Pepper", "2026-06-01"],
+  ] as const) {
+    const res = await call("/api/pets", { method: "POST", body: { ...PET, name, deceasedOn } });
+    const { id } = (await res.json()) as { id: number };
+    await call(`/api/pets/${id}/measurements`, {
+      method: "POST",
+      body: { date: "2025-01-01", kind: "weight", value: 4000 },
+    });
+  }
+  const legend = async () => {
+    rtl.render(
+      <QueryClientProvider client={testQueryClient()}>
+        <Compare />
+      </QueryClientProvider>,
+    );
+    const page = rtl.within(document.body);
+    await page.findByRole("img", { name: "Weight by pet" });
+    return rtl
+      .within(page.getByRole("list", { name: "Legend" }))
+      .getAllByRole("button")
+      .map((b) => b.textContent?.replace(/[\d.]+$/, ""));
+  };
+  expect(await legend()).toEqual(["Miso"]);
+  rtl.cleanup();
+  await call("/api/me", { method: "PATCH", body: { showDeceasedPets: true } });
+  expect(await legend()).toEqual(["Miso", "Pepper"]);
+});

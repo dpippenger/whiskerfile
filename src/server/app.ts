@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { unitsInput } from "../shared/records";
+import { meInput } from "../shared/records";
 import type { Authenticate } from "./auth";
 import { users } from "./db/schema";
 import { authedWith, error, parseJson, type AppContext } from "./http";
@@ -27,10 +27,11 @@ export function apiRoutes(ctx: AppContext, authenticate: Authenticate) {
   return {
     "/api/me": {
       GET: authed((_req, user) => Response.json(user)),
-      // Display units; null follows the browser's locale.
+      // Display settings: units (null follows the browser's locale) and whether pets that have passed away are listed.
       PATCH: authed(async (req, user) => {
-        const parsed = await parseJson(req, unitsInput);
+        const parsed = await parseJson(req, meInput);
         if ("response" in parsed) return parsed.response;
+        if (Object.keys(parsed.data).length === 0) return Response.json(user);
         return Response.json(ctx.db.update(users).set(parsed.data).where(eq(users.id, user.id)).returning().get());
       }),
     },

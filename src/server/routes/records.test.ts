@@ -240,3 +240,14 @@ test("display units can be chosen or left to the browser", async () => {
     (await call("/api/me", { method: "PATCH", body: { weightUnit: "stone", temperatureUnit: null } })).status,
   ).toBe(400);
 });
+
+test("pets that have passed away are hidden from a member until they choose to show them", async () => {
+  const { call, json } = await setup();
+  expect(await json(call("/api/me"))).toMatchObject({ showDeceasedPets: false });
+  await call("/api/me", { method: "PATCH", body: { weightUnit: "lb", temperatureUnit: null } });
+  // Each setting is saved by itself, leaving the others as they were.
+  const shown = await call("/api/me", { method: "PATCH", body: { showDeceasedPets: true } });
+  expect(await json(shown)).toMatchObject({ showDeceasedPets: true, weightUnit: "lb" });
+  expect(await json(call("/api/me", { method: "PATCH", body: {} }))).toMatchObject({ showDeceasedPets: true });
+  expect((await call("/api/me", { method: "PATCH", body: { showDeceasedPets: "yes" } })).status).toBe(400);
+});
