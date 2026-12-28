@@ -89,7 +89,7 @@ const VET = { name: "", clinic: "", phone: "", email: "", address: "", website: 
 const booked = (date: string, time: string, reason: string) => ({ date, time, vetId: null, reason, notes: "" });
 
 /** The month view of TODAY's month; the bare address is today's Day view. */
-const MONTH = "/calendar?month=2026-11";
+const MONTH = `/calendar?month=${TODAY.slice(0, 7)}`;
 
 /**
  * The Calendar on `today` (null: whatever the clock says) at `address` (November's month view unless given), or
@@ -236,7 +236,7 @@ test("an address that names no month or day shows today by the clock", async () 
     expect(await page.findByText("Nothing on this day.")).toBeTruthy();
     // What is late is still called out above it.
     expect(screen.texts(screen.attention()!)).toHaveLength(2);
-    rtl.cleanup();
+    await settled(rtl.cleanup);
   }
 });
 

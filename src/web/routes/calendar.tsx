@@ -295,22 +295,22 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
   const days = [...new Set([...byDay.keys(), ...givenByDay.keys()])].sort();
 
   /**
-   * Changes the month, day, pet or linked appointment in the address. Today
-   * and an empty value are left out, so the bare address is today.
+   * Changes the month, day, pet or linked appointment in the address; an empty value is left out.
    */
   const go = (changes: Partial<Record<"month" | "day" | "pet" | "appointment", string>>, replace = false) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         for (const [key, value] of Object.entries(changes)) {
-          if (value && !(key === "day" && value === today)) next.set(key, value);
+          if (value) next.set(key, value);
           else next.delete(key);
         }
         return next;
       },
       { replace },
     );
-  const openDay = (date: string) => go({ day: date, month: "" });
+  /** Today is left out of the address, so the bare address is always today. */
+  const openDay = (date: string) => go({ day: date === today ? "" : date, month: "" });
   /** One day or one month back or forward, as the view goes. */
   const step = (by: number) => (day ? openDay(addDays(day, by)) : go({ month: addMonths(month, by) }));
   const queryClient = useQueryClient();
