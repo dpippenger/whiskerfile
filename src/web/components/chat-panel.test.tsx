@@ -227,8 +227,12 @@ test("the panel starts on the open page's pet until something is asked", async (
   // Two living pets, and none of their pages open: nothing is assumed.
   expect(chosen()).toBe("Choose a pet");
   expect(panel.queryByRole("list", { name: "Suggested questions" })).toBeNull();
-  // A pet that has passed away still has a history to ask about.
-  rtl.fireEvent.change(panel.getByLabelText("Pet"), { target: { value: "3" } });
+  // A pet that has passed away isn't offered, but still has a history to ask about from its own page.
+  expect(panel.getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a pet", "Miso", "Zeus"]);
+  press("Close");
+  rtl.act(() => route.navigate("/pets/3"));
+  await openPanel();
+  expect(chosen()).toBe("Pepper");
   const offered = () =>
     rtl
       .within(panel.getByRole("list", { name: "Suggested questions" }))
@@ -436,6 +440,17 @@ test("expanding keeps the pet, stream and draft, then saves and resumes a chat w
   await page.findByText("No saved chats yet");
   expect(page.getByRole("log").textContent).toBe("");
   expect(await (await call("/api/chats")).json()).toEqual([]);
+});
+
+test("a saved chat about a pet that has passed away is kept out of the list, which says so", async () => {
+  const { press, ask, call } = await open("/pets/3");
+  await (await ask("Her last weight?")).send(text("4 kg"), DONE);
+  press("Open full chat");
+  rtl.fireEvent.click(page.getByRole("button", { name: "Save chat" }));
+  rtl.fireEvent.click(page.getByRole("button", { name: "Save" }));
+  expect(await page.findByText(/Chats about pets that have passed away are hidden/)).toBeTruthy();
+  expect(page.queryByText("No saved chats yet")).toBeNull();
+  expect(await (await call("/api/chats")).json()).toHaveLength(1);
 });
 
 test("a stopped follow-up is saved as partial and retry replaces it even after closing the panel", async () => {

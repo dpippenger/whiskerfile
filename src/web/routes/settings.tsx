@@ -6,6 +6,7 @@ import { AiProviderSettings } from "../components/ai-settings";
 import { Page } from "../components/page";
 import { CatalogSettings } from "../components/catalog-settings";
 import { McpSettings } from "../components/mcp-settings";
+import { PetsSettings } from "../components/pets-settings";
 import { RegistriesSettings } from "../components/registries-settings";
 import { RemindersSettings } from "../components/reminders-settings";
 import { UnitsSettings } from "../components/units-settings";
@@ -85,6 +86,7 @@ export function Settings() {
         <div className="space-y-4">
           <RemindersSettings />
           <UnitsSettings />
+          <PetsSettings />
           <RegistriesSettings />
           <CatalogSettings />
         </div>

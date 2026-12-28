@@ -33,6 +33,8 @@ export const users = sqliteTable("users", {
   reminderLeadDays: integer().notNull().default(DEFAULT_LEAD_DAYS),
   // Calendar event kinds turned off; a kind added later is on for everyone.
   reminderMutedKinds: text({ mode: "json" }).$type<string[]>().notNull().default([]),
+  // Whether pets that have passed away are listed and offered as choices; their own pages open either way.
+  showDeceasedPets: integer({ mode: "boolean" }).notNull().default(false),
   createdAt: integer().notNull(),
 });
 

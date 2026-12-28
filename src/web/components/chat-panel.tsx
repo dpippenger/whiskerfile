@@ -23,7 +23,7 @@ import type { PetSummary } from "../../server/routes/pets";
 import { MAX_QUESTION } from "../../shared/chat";
 import { ApiError } from "../lib/api";
 import { usePagePet } from "../lib/page-pet";
-import { usePets } from "../lib/queries";
+import { useListedPets, usePets } from "../lib/queries";
 import { useUnits } from "../lib/units";
 import type { Turn } from "../lib/use-chat";
 import { useConversation, type Conversation } from "../lib/use-conversation";
@@ -192,10 +192,12 @@ function ChatBody({ session, full, onClose }: { session: Conversation; full: boo
     return () => resized.disconnect();
   }, [follow]);
 
-  const all = pets.data ?? [];
-  const living = all.filter((p) => !p.deceasedOn);
+  const listed = useListedPets() ?? [];
+  const living = listed.filter((p) => !p.deceasedOn);
   const petId = picked ?? onPage ?? (living.length === 1 ? String(living[0]!.id) : "");
-  const pet = all.find((p) => String(p.id) === petId);
+  // The pet whose page is open, or whose saved chat it is, may be one that isn't listed.
+  const pet = pets.data?.find((p) => String(p.id) === petId);
+  const all = pet && !listed.includes(pet) ? [...listed, pet] : listed;
   const choosing = full && !pet && empty && !draft;
   const question = draft.trim();
   const tooLong = question.length > MAX_QUESTION;
@@ -380,6 +382,15 @@ function ChatBody({ session, full, onClose }: { session: Conversation; full: boo
             <Link href="/pets/new" className="text-primary hover:underline" onClick={onClose}>
               Add pet
             </Link>
+          </p>
+        )}
+        {!!pets.data?.length && all.length === 0 && (
+          <p className="text-muted-foreground">
+            Pets that have passed away are hidden. You can show them in{" "}
+            <Link href="/settings" className="text-primary hover:underline" onClick={onClose}>
+              Settings
+            </Link>
+            , or ask about one from its own page.
           </p>
         )}
         {pets.isPending && <p className="text-muted-foreground">Loading pets…</p>}

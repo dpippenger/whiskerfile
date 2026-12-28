@@ -29,7 +29,7 @@ import { Button, primaryAction } from "../components/ui/button";
 import { Input } from "../components/ui/field";
 import { Card } from "../components/ui/card";
 import { hasAlerts, petAlerts, type PetAlerts } from "../lib/alerts";
-import { usePets } from "../lib/queries";
+import { useListedPets, usePets } from "../lib/queries";
 import { useLocalToday } from "../lib/today";
 import { useUnits } from "../lib/units";
 import { cn } from "../lib/utils";
@@ -261,6 +261,8 @@ function PetList({ pets }: { pets: PetSummary[] }) {
     memory: matches.filter(({ pet }) => pet.deceasedOn),
   };
   const shown = groups[filter];
+  // "In memory" is offered only when a pet that has passed away is listed.
+  const offered = filters.filter(({ key }) => key !== "memory" || pets.some((pet) => pet.deceasedOn));
   return (
     <>
       <div className="flex flex-col-reverse gap-3 @2xl/main:flex-row @2xl/main:items-center @2xl/main:justify-between">
@@ -269,7 +271,7 @@ function PetList({ pets }: { pets: PetSummary[] }) {
           aria-label="Filter pets"
           className="flex items-center gap-1 rounded-xl border border-border bg-background-secondary p-1"
         >
-          {filters.map(({ key, label, icon: Icon }) => (
+          {offered.map(({ key, label, icon: Icon }) => (
             <button
               key={key}
               type="button"
@@ -306,9 +308,7 @@ function PetList({ pets }: { pets: PetSummary[] }) {
       </p>
       {shown.length === 0 ? (
         <Card className="flex flex-col items-center gap-3 py-12 text-center">
-          <p className="text-base font-semibold">
-            {query ? "No matching pets" : filter === "alerts" ? "No current alerts" : "No pets in memory"}
-          </p>
+          <p className="text-base font-semibold">{query ? "No matching pets" : "No current alerts"}</p>
           <Button
             onClick={() => {
               setSearch("");
@@ -331,6 +331,7 @@ function PetList({ pets }: { pets: PetSummary[] }) {
 
 export function Dashboard() {
   const pets = usePets();
+  const listed = useListedPets();
   return (
     <Page title="Pets" actions={!!pets.data?.length && addPet}>
       {pets.error && (
@@ -351,7 +352,20 @@ export function Dashboard() {
           {addPet}
         </Card>
       )}
-      {!!pets.data?.length && <PetList pets={pets.data} />}
+      {!!pets.data?.length && listed?.length === 0 && (
+        <Card className="flex flex-col items-center gap-3 py-16 text-center">
+          <PawPrint className="size-10 text-primary" aria-hidden />
+          <p className="text-base font-semibold">No pets to show</p>
+          <p className="max-w-sm text-muted-foreground">
+            Pets that have passed away are hidden. You can show them in{" "}
+            <Link href="/settings" className="text-primary hover:underline">
+              Settings
+            </Link>
+            .
+          </p>
+        </Card>
+      )}
+      {!!listed?.length && <PetList pets={listed} />}
     </Page>
   );
 }

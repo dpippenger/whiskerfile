@@ -38,7 +38,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 #### Acceptance Criteria
 
 1. THE App_Shell SHALL offer the Chat_Panel outside the full Chat page with **Ask about a pet** in the sidebar on desktop, and with an icon of that name in the top bar on phones. (`src/web/components/chat-panel.test.tsx`)
-2. THE Chat_Panel SHALL start on the pet whose page is open, or on the only living pet; otherwise one has to be picked. Pets that have passed away can be picked. (`chat-panel.test.tsx`; the only pet manual)
+2. THE Chat_Panel SHALL start on the pet whose page is open, or on the only living pet; otherwise one has to be picked. The pets offered SHALL be the Listed_Pets (pet-profiles spec, Requirement 11), with the pet already chosen when it is not one of them: a pet that has passed away can be asked about from its own page, and picked anywhere once it is listed. (`chat-panel.test.tsx`; the only pet manual)
 3. WHILE nothing has been asked, THE Chat_Panel SHALL offer questions to ask with one press, and say that answers come from an AI that can be wrong, reads the pet's records without changing them, and sends the question and what it reads to the Provider. For a pet that has passed away it SHALL offer only questions that look back. (`chat-panel.test.tsx`; the words manual)
 4. IF a question is blank or longer than 4,000 characters, no pet is picked, or an answer is still being written, THE Chat_Panel SHALL send nothing and keep what was typed; the last case aside, it SHALL say why or go to the input. (`chat-panel.test.tsx`)
 5. Enter SHALL send and Shift+Enter SHALL start a new line; Enter that ends a word in an input method SHALL do neither. (`chat-panel.test.tsx`)
@@ -141,7 +141,7 @@ Where a criterion is proven by a test, the test file is named. Criteria checked 
 
 **User Story:** As a household member, I want to return to a conversation on any device and continue where I left off.
 
-1. The **Chat** page at `/chat` shares the active pet, draft and answer stream with the quick panel. Saved chats appear alongside the conversation or in a drawer on narrow screens. Search matches titles and pet names. (`chat-panel.test.tsx`, layout manual)
+1. The **Chat** page at `/chat` shares the active pet, draft and answer stream with the quick panel. Saved chats appear alongside the conversation or in a drawer on narrow screens. Search matches titles and pet names. A saved chat about a pet that is not a Listed_Pet is left out of the list, and kept. (`chat-panel.test.tsx`, layout manual)
 2. **Save chat** asks for a title and explains that household database backups include saved messages. Once saved, completed, stopped and failed replies update the transcript. Retry replaces the last attempt. The transcript excludes tool calls, error details and drafts. (`chat-panel.test.tsx`)
 3. Authenticated members can list and create their own chats at `/api/chats` and read, update or delete their own chats at `/api/chats/:id`. The list includes summaries only, most recently updated first. Reading history makes no provider request. Each chat stays with one pet. Deleting that pet removes its chats across accounts. (`src/server/routes/chat.test.ts`, `src/server/app.test.ts`)
 4. The active chat can be renamed or deleted with confirmation. Updates require the current revision. A conflict leaves the local answer visible and offers to save a copy. (`chat-panel.test.tsx`)
