@@ -256,7 +256,7 @@ function dialogTitle(state: Exclude<DialogState, null>): string {
 
 /**
  * What is due, ending, booked and given for every living pet, a month at a time (a
- * grid on wide screens, an agenda on phones) or one day by the clock. Every status on the page is
+ * grid on wide screens, an agenda on phones) or one day by the clock, today's to start with. Every status on the page is
  * judged from the browser's date; `today` fixes that date instead (for tests).
  */
 export function Calendar({ today: fixedToday }: { today?: string }) {
@@ -268,11 +268,12 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
   const [dialog, setDialog] = useState<DialogState>(null);
 
   const thisMonth = monthOf(today);
-  // A day in the address is the day view; its month is the one to go back to.
+  // A day in the address is the day view, and its month is the one to go back to; a month
+  // is the month view; the bare address is today, so it moves on at midnight.
   const dayParam = params.get("day") ?? "";
-  const day = isIsoDate(dayParam) ? dayParam : null;
   const monthParam = params.get("month") ?? "";
-  const month = day ? monthOf(day) : isIsoMonth(monthParam) ? monthParam : thisMonth;
+  const day = isIsoDate(dayParam) ? dayParam : isIsoMonth(monthParam) ? null : today;
+  const month = day ? monthOf(day) : monthParam;
   const pets = (calendar.data?.pets ?? []).filter((pet) => !pet.deceasedOn);
   const petId = pets.find((pet) => String(pet.id) === params.get("pet"))?.id ?? null;
 
@@ -294,22 +295,22 @@ export function Calendar({ today: fixedToday }: { today?: string }) {
   const days = [...new Set([...byDay.keys(), ...givenByDay.keys()])].sort();
 
   /**
-   * Changes the month, day, pet or linked appointment in the address. The
-   * current month and an empty value are left out, so the bare address is this month.
+   * Changes the month, day, pet or linked appointment in the address; an empty value is left out.
    */
   const go = (changes: Partial<Record<"month" | "day" | "pet" | "appointment", string>>, replace = false) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         for (const [key, value] of Object.entries(changes)) {
-          if (value && !(key === "month" && value === thisMonth)) next.set(key, value);
+          if (value) next.set(key, value);
           else next.delete(key);
         }
         return next;
       },
       { replace },
     );
-  const openDay = (date: string) => go({ day: date, month: "" });
+  /** Today is left out of the address, so the bare address is always today. */
+  const openDay = (date: string) => go({ day: date === today ? "" : date, month: "" });
   /** One day or one month back or forward, as the view goes. */
   const step = (by: number) => (day ? openDay(addDays(day, by)) : go({ month: addMonths(month, by) }));
   const queryClient = useQueryClient();
