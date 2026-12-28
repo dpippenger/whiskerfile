@@ -31,27 +31,28 @@ export function Compare() {
   const [zoom, setZoom] = useState<ZoomWindow | null>(null);
   const [pointed, setPointed] = useState<number | null>(null);
 
+  const listedIds = useMemo(() => listed && new Set(listed.map((p) => p.id)), [listed]);
   // Only what a listed pet has results for; nothing until both have loaded.
   const metrics = useMemo(
-    () => listed && allMetrics.data?.filter((m) => m.petIds.some((id) => listed.some((p) => p.id === id))),
-    [allMetrics.data, listed],
+    () => listedIds && allMetrics.data?.filter((m) => m.petIds.some((id) => listedIds.has(id))),
+    [allMetrics.data, listedIds],
   );
   // The first, unless one still offered was chosen: the setting can change while the page is open.
-  const metric = (metrics?.some((m) => m.key === chosen) ? chosen : metrics?.[0]?.key) ?? null;
-  const option = metrics?.find((m) => m.key === metric);
+  const option = metrics?.find((m) => m.key === chosen) ?? metrics?.[0];
+  const metric = option?.key ?? null;
   const series = useSeries(metric);
   const isWeight = metric === "weight";
 
   const result = useMemo(() => {
-    if (!series.data || !listed) return null;
+    if (!series.data || !listedIds) return null;
     // Every listed pet not switched off, so pets without usable results are named rather than vanish.
-    const shown = series.data.filter((p) => !hidden.includes(p.petId) && listed.some((l) => l.id === p.petId));
+    const shown = series.data.filter((p) => !hidden.includes(p.petId) && listedIds.has(p.petId));
     return compareSeries(shown, axis);
-  }, [series.data, listed, hidden, axis]);
+  }, [series.data, listedIds, hidden, axis]);
 
   const chart = useMemo(() => {
     if (!result) return null;
-    const colorOf = new Map(pets.data?.map((p) => [p.id, p.chartColor]));
+    const colorOf = new Map(listed?.map((p) => [p.id, p.chartColor]));
     return compareOption(
       result.plotted.map((p) => ({
         id: p.petId,
@@ -70,7 +71,7 @@ export function Compare() {
       })),
       { axis, unit: isWeight ? units.weight : result.unit },
     );
-  }, [result, pets.data, isWeight, units.weight, axis]);
+  }, [result, listed, isWeight, units.weight, axis]);
 
   // A plotted pet's results that couldn't be drawn, counted as on the Trends tab.
   const dropped =

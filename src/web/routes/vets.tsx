@@ -120,9 +120,8 @@ export function VetPage({ id }: { id: number }) {
   const vet = query.data;
   if (!vet) return null;
   const linked = vet.pets.length + vet.labReports.length + vet.entries.length + vet.vaccinations.length;
-  // Records of a pet that isn't listed are left out with it.
-  const ofListed = <T extends { petId: number }>(rows: T[]) =>
-    rows.filter((r) => listed?.some((p) => p.id === r.petId));
+  // A pet that isn't listed is left out, with its records.
+  const isListed = (petId: number) => !!listed?.some((p) => p.id === petId);
 
   return (
     <Page
@@ -176,14 +175,14 @@ export function VetPage({ id }: { id: number }) {
       </Card>
 
       {linked === 0 && <p className="text-muted-foreground">No records are linked to {vetLabel(vet)} yet.</p>}
-      <Linked
-        title="Usual vet for"
-        rows={vet.pets.filter((pet) => listed?.some((p) => p.id === pet.id))}
-        href={(pet) => `/pets/${pet.id}`}
-      >
+      <Linked title="Usual vet for" rows={vet.pets.filter((p) => isListed(p.id))} href={(pet) => `/pets/${pet.id}`}>
         {(pet) => <span className="font-medium">{pet.name}</span>}
       </Linked>
-      <Linked title="Test results" rows={ofListed(vet.labReports)} href={(r) => `/pets/${r.petId}/labs/${r.id}`}>
+      <Linked
+        title="Test results"
+        rows={vet.labReports.filter((r) => isListed(r.petId))}
+        href={(r) => `/pets/${r.petId}/labs/${r.id}`}
+      >
         {(r) => (
           <>
             <span className="font-medium">{r.pet}</span>
@@ -192,7 +191,7 @@ export function VetPage({ id }: { id: number }) {
           </>
         )}
       </Linked>
-      <Linked title="Visits" rows={ofListed(vet.entries)} href={(e) => `/pets/${e.petId}`}>
+      <Linked title="Visits" rows={vet.entries.filter((r) => isListed(r.petId))} href={(e) => `/pets/${e.petId}`}>
         {(e) => (
           <>
             <span className="font-medium">{e.pet}</span>
@@ -201,7 +200,11 @@ export function VetPage({ id }: { id: number }) {
           </>
         )}
       </Linked>
-      <Linked title="Vaccinations" rows={ofListed(vet.vaccinations)} href={(v) => `/pets/${v.petId}/health`}>
+      <Linked
+        title="Vaccinations"
+        rows={vet.vaccinations.filter((r) => isListed(r.petId))}
+        href={(v) => `/pets/${v.petId}/health`}
+      >
         {(v) => (
           <>
             <span className="font-medium">{v.pet}</span>
