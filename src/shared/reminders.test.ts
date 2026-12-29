@@ -18,7 +18,14 @@ const booked = (id: number, date: string, time: string | null, reason: string | 
   notes: null,
 });
 
-const NO_SUPPLY = { amountPerDose: null, refillsRemaining: null, supplyWarnDays: null, supply: null };
+const NO_SUPPLY = {
+  amountPerDose: null,
+  refillsRemaining: null,
+  supplyWarnDays: null,
+  supplyWarnAmount: null,
+  asNeeded: false,
+  supply: null,
+};
 
 /** Miso: a vaccine due in a week and a visit today at 14:30. Zeus: a course ending tomorrow, a visit last week. */
 const DATA: CalendarData = {
@@ -104,7 +111,9 @@ test("the day a medication's supply runs out is reminded like any other event", 
     amountPerDose: 0.5,
     refillsRemaining: 0,
     supplyWarnDays: null,
-    supply: { date: "2026-12-02", quantity: 10 },
+    supplyWarnAmount: null,
+    asNeeded: false,
+    supply: { date: "2026-12-02", quantity: 10, dosesSince: 0 },
   };
   const data = { ...DATA, vaccinations: [], appointments: [], medications: [methimazole] };
   const on = (today: string, mutedKinds: string[] = ["dose"]) => {

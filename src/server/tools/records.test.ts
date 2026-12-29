@@ -641,6 +641,33 @@ test("a medication shows where it stands: the next dose, the supply and what was
   expect(ended).not.toHaveProperty("runsOutOn");
 });
 
+test("a medication given as needed is saved with what is on hand and shows what is left", async () => {
+  const { save, list, petId } = await setup();
+  const { id } = await save("medication", {
+    petId,
+    drug: "Trazodone",
+    doseUnit: "pill",
+    amountPerDose: 0.5,
+    asNeeded: true,
+    supplyWarnAmount: 2,
+    startDate: addDays(TODAY, -3),
+    supply: { date: addDays(TODAY, -3), quantity: 10 },
+  });
+  await save("dose", { medicationId: id, date: addDays(TODAY, -1) });
+  await save("dose", { medicationId: id, date: TODAY });
+  const [listed] = await list("list_medications", { petId });
+  expect(listed).toMatchObject({
+    id,
+    asNeeded: true,
+    supplyWarnAmount: 2,
+    supplies: [{ kind: "count", date: addDays(TODAY, -3), quantity: 10 }],
+    expectedOnHand: 9,
+  });
+  // No dose is ever due, and there is no day it runs out.
+  expect(listed).not.toHaveProperty("nextDoseDue");
+  expect(listed).not.toHaveProperty("runsOutOn");
+});
+
 test("a read tool about one pet shows nothing of another", async () => {
   const { save, use, tools, petId, upload } = await setup();
   const other = await save("pet", { name: "Otis", species: "dog", notes: "SECRET" });

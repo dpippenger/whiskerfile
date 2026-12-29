@@ -19,6 +19,8 @@ const repeating = (id: number, drug: string, lastDose: string | null, fields: ob
   amountPerDose: null,
   refillsRemaining: null,
   supplyWarnDays: null,
+  supplyWarnAmount: null,
+  asNeeded: false,
   supply: null,
   lastDose,
   doseDates: [] as string[],
@@ -120,8 +122,18 @@ const supplied = (id: number, drug: string, quantity: number, fields: object = {
     dosesPerDay: 2,
     amountPerDose: 0.5,
     supplyWarnDays: 7,
-    supply: { date: "2026-11-10", quantity },
+    supply: { date: "2026-11-10", quantity, dosesSince: 0 },
     ...fields,
+  });
+
+const asNeeded = (id: number, drug: string, dosesSince: number) =>
+  repeating(id, drug, null, {
+    repeatEvery: null,
+    repeatUnit: null,
+    asNeeded: true,
+    amountPerDose: 1,
+    supplyWarnAmount: 3,
+    supply: { date: "2026-11-01", quantity: 10, dosesSince },
   });
 
 test("medications whose supply is low or has run out are listed, those that have run out first", () => {
@@ -136,6 +148,9 @@ test("medications whose supply is low or has run out are listed, those that have
         supplied(4, "Atenolol", 12, { supplyWarnDays: null }), // no warning asked for
         supplied(5, "Amoxicillin", 5, { endDate: "2026-11-12" }), // the course has ended
         course(6, "Gabapentin", { dosesPerDay: 2 }), // no supply tracked
+        // Given as needed: ten counted and eight doses logged since leave two, under the three asked for.
+        asNeeded(7, "Trazodone", 8),
+        asNeeded(8, "Zylkene", 2), // eight left
       ],
       latestLab: null,
     },
@@ -144,6 +159,7 @@ test("medications whose supply is low or has run out are listed, those that have
   expect(supplies.map(({ medication, ...status }) => [medication.drug, status])).toEqual([
     ["Benazepril", { runsOutOn: "2026-11-15", low: true, out: true, renew: false }],
     ["Methimazole", { runsOutOn: "2026-11-22", low: true, out: false, renew: true }],
+    ["Trazodone", { runsOutOn: null, left: 2, low: true, out: false, renew: false }],
   ]);
 });
 

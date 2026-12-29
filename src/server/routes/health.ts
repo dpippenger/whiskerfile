@@ -10,7 +10,7 @@ import {
 } from "../../shared/health";
 import { usualDose } from "../../shared/dosing";
 import { doseConflicts, type DoseAt, type DoseConflict, type InteractionRule } from "../../shared/interactions";
-import type { SupplyCount } from "../../shared/supply";
+import { dosesSince, type SupplyCount } from "../../shared/supply";
 import type { Db } from "../db";
 import {
   conditions,
@@ -73,25 +73,46 @@ function dailyDoseDates(db: Db): Map<number, string[]> {
 
 /**
  * The latest refill or count of each medication, by medication id: the
- * quantity and day the browser estimates the run-out date from.
+ * quantity and day the browser estimates the supply from, with how many doses
+ * of an as-needed medication were logged since (none for any other, whose
+ * supply is counted by the day).
  */
 function latestSupplies(db: Db): Map<number, SupplyCount> {
-  const latest = new Map<number, SupplyCount>();
+  const latest = new Map<number, { date: string; quantity: number; createdAt: number }>();
   const rows = db
     .select({
       medicationId: medicationSupplies.medicationId,
       date: medicationSupplies.date,
       quantity: medicationSupplies.quantity,
+      createdAt: medicationSupplies.createdAt,
     })
     .from(medicationSupplies)
     .orderBy(asc(medicationSupplies.date), asc(medicationSupplies.id))
     .all();
   for (const { medicationId, ...supply } of rows) latest.set(medicationId, supply);
-  return latest;
+  const doses = Map.groupBy(
+    db
+      .select({
+        medicationId: medicationDoses.medicationId,
+        date: medicationDoses.date,
+        createdAt: medicationDoses.createdAt,
+      })
+      .from(medicationDoses)
+      .innerJoin(medications, eq(medications.id, medicationDoses.medicationId))
+      .where(eq(medications.asNeeded, true))
+      .all(),
+    (dose) => dose.medicationId,
+  );
+  return new Map(
+    [...latest].map(([medicationId, { date, quantity, createdAt }]) => [
+      medicationId,
+      { date, quantity, dosesSince: dosesSince({ date, createdAt }, doses.get(medicationId) ?? []) },
+    ]),
+  );
 }
 
 /**
- * Every medication that repeats, has an end date or has doses per day, with
+ * Every medication that repeats, has an end date or doses per day, or is given as needed, with
  * what the browser works its due dates out from. The dashboard and the
  * calendar both read these.
  */
@@ -108,13 +129,22 @@ export function scheduledMedications(db: Db, ...order: SQL[]): CalendarData["med
       repeatEvery: medications.repeatEvery,
       repeatUnit: medications.repeatUnit,
       dosesPerDay: medications.dosesPerDay,
+      asNeeded: medications.asNeeded,
       amountPerDose: medications.amountPerDose,
       refillsRemaining: medications.refillsRemaining,
       supplyWarnDays: medications.supplyWarnDays,
+      supplyWarnAmount: medications.supplyWarnAmount,
       lastDose,
     })
     .from(medications)
-    .where(or(isNotNull(medications.repeatEvery), isNotNull(medications.endDate), isNotNull(medications.dosesPerDay)))
+    .where(
+      or(
+        isNotNull(medications.repeatEvery),
+        isNotNull(medications.endDate),
+        isNotNull(medications.dosesPerDay),
+        medications.asNeeded,
+      ),
+    )
     .orderBy(...order)
     .all()
     .map((m) => ({ ...m, doseDates: doseDates.get(m.id) ?? [], supply: supplies.get(m.id) ?? null }));
@@ -366,16 +396,23 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         if (!petId) return error(404, "Pet not found");
         const parsed = await parseJson(req, medicationInput);
         if ("response" in parsed) return parsed.response;
-        const { interactions = [], ...fields } = parsed.data;
+        const { interactions = [], supply, ...fields } = parsed.data;
         const bad = badInteractions(db, petId, null, interactions);
         if (bad) return bad;
         const row = db.transaction((tx) => {
+          const createdAt = Date.now();
           const added = tx
             .insert(medications)
-            .values({ ...fields, petId, createdBy: user.id, createdAt: Date.now() })
+            .values({ ...fields, petId, createdBy: user.id, createdAt })
             .returning()
             .get();
           saveInteractions(tx, added, interactions, user.id);
+          // What is on hand as it is added is a count: it takes none of the prescription's refills.
+          if (supply) {
+            tx.insert(medicationSupplies)
+              .values({ ...supply, kind: "count", medicationId: added.id, createdBy: user.id, createdAt })
+              .run();
+          }
           return added;
         });
         return Response.json(row, { status: 201 });
@@ -388,7 +425,8 @@ export function healthRoutes({ db }: AppContext, authed: Authed) {
         if (!existing) return error(404, "Medication not found");
         const parsed = await parseJson(req, medicationInput);
         if ("response" in parsed) return parsed.response;
-        const { interactions, ...fields } = parsed.data;
+        // The quantity on hand is taken with a new medication only; afterwards it is a supply entry.
+        const { interactions, supply: _, ...fields } = parsed.data;
         const bad = interactions && badInteractions(db, existing.petId, existing.id, interactions);
         if (bad) return bad;
         const row = db.transaction((tx) => {

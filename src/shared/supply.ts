@@ -6,22 +6,41 @@ import { medicationState } from "./health";
 // per day and the days of warning they want. The estimate follows that
 // schedule from the day of the count; the dose log is not read, so a missed
 // dose makes the supply last longer than estimated, never shorter.
+//
+// A medication given as needed has no schedule to follow. What is left of it
+// is the quantity counted less the usual dose for each dose logged since, and
+// it is low under an amount the household chose, not within a number of days.
 
 /** What the estimate reads from a medication. */
 export type Supplied = {
   startDate: string;
   endDate: string | null;
   dosesPerDay: number | null;
+  /** Given when needed, on no schedule: its supply is counted by the doses logged. */
+  asNeeded: boolean;
   /** The usual dose in its unit (pills, ml), a fraction such as 0.5 allowed. */
   amountPerDose: number | null;
   /** How many days before it runs out the supply counts as low; null for no warning. */
   supplyWarnDays: number | null;
+  /** For an as-needed medication: the supply is low once less than this is left; null for no warning. */
+  supplyWarnAmount: number | null;
   /** Null when refills are not tracked. */
   refillsRemaining: number | null;
 };
 
-/** The latest refill or count: what was on hand, and the day that was true. */
-export type SupplyCount = { date: string; quantity: number };
+/**
+ * The latest refill or count: what was on hand, the day that was true, and
+ * how many doses have been logged since (`dosesSince()`).
+ */
+export type SupplyCount = { date: string; quantity: number; dosesSince: number };
+
+/**
+ * How many of `doses` were given after a supply entry was made: those on a
+ * later day, and those on its own day that were logged after it was. A dose
+ * given earlier on the day of a count is already missing from what was counted.
+ */
+export const dosesSince = (entry: { date: string; createdAt: number }, doses: { date: string; createdAt: number }[]) =>
+  doses.filter((d) => d.date > entry.date || (d.date === entry.date && d.createdAt > entry.createdAt)).length;
 
 // Amounts have at most three decimals, so thousandths are whole numbers and divide without drift.
 const thousandths = (amount: number) => Math.round(amount * 1000);
@@ -48,21 +67,74 @@ export function runOutDate(
   return days > MAX_DAYS ? null : addDays(from, days);
 }
 
+/** A medication's latest refill or count, from its entries (newest first) and its dose log. */
+export function latestCount(
+  supplies: { date: string; quantity: number; createdAt: number }[],
+  doses: { date: string; createdAt: number }[],
+): SupplyCount | null {
+  const [latest] = supplies;
+  return latest ? { date: latest.date, quantity: latest.quantity, dosesSince: dosesSince(latest, doses) } : null;
+}
+
+/** Whether a medication's supply is kept: it has a usual dose, and doses per day or is given as needed. */
+export const supplyKept = (m: Pick<Supplied, "amountPerDose" | "dosesPerDay" | "asNeeded">) =>
+  m.amountPerDose != null && (m.dosesPerDay != null || m.asNeeded);
+
+/**
+ * What should be left of the latest refill or count as `today` begins, for a
+ * new count to be checked against. For a medication with doses per day, the
+ * quantity less each day's doses from the day of the count (or the
+ * medication's first day, when that is later) to yesterday or its last day;
+ * for one given as needed, the quantity less the usual dose for every dose
+ * logged since. Never below zero. Null without a count and an amount per dose,
+ * and for a medication that is neither.
+ */
+export function onHand(
+  m: Pick<Supplied, "startDate" | "endDate" | "dosesPerDay" | "asNeeded" | "amountPerDose">,
+  supply: SupplyCount | null,
+  today: string,
+): number | null {
+  const amount = thousandths(m.amountPerDose ?? 0);
+  if (!supply || amount <= 0 || (!m.asNeeded && !m.dosesPerDay)) return null;
+  const from = supply.date > m.startDate ? supply.date : m.startDate;
+  const until = m.endDate && m.endDate < today ? addDays(m.endDate, 1) : today;
+  const doses = m.asNeeded ? supply.dosesSince : Math.max(0, daysBetween(from, until)) * (m.dosesPerDay ?? 0);
+  return Math.max(0, thousandths(supply.quantity) - doses * amount) / 1000;
+}
+
 /**
  * The day a medication's supply runs out, whether it has (`out`), whether that
  * day is within the warning days the household chose (`low`, which stays true
  * once out), and whether the prescription needs renewing because no refills
- * remain. Null when there is no estimate, when the supply lasts through the
- * medication's end date, once the medication has ended, and for a pet that
- * has died.
+ * remain. A medication given as needed has no such day: it carries what is
+ * `left` instead, is `out` once that is less than one usual dose, and is `low`
+ * under the amount the household chose or once out. Null when there is no
+ * estimate, when the supply lasts through the medication's end date, once the
+ * medication has ended, and for a pet that has died.
  */
 export function supplyStatus(
   m: Supplied,
   supply: SupplyCount | null,
   today: string,
   deceasedOn: string | null = null,
-): { runsOutOn: string; low: boolean; out: boolean; renew: boolean } | null {
-  const runsOutOn = medicationState(m, today, deceasedOn) === "past" ? null : runOutDate(m, supply);
+):
+  | { runsOutOn: string; low: boolean; out: boolean; renew: boolean }
+  | { runsOutOn: null; left: number; low: boolean; out: boolean; renew: boolean }
+  | null {
+  const past = medicationState(m, today, deceasedOn) === "past";
+  if (m.asNeeded) {
+    const left = past ? null : onHand(m, supply, today);
+    if (left == null) return null;
+    const out = left < (m.amountPerDose ?? 0);
+    return {
+      runsOutOn: null,
+      left,
+      low: m.supplyWarnAmount != null && (out || left < m.supplyWarnAmount),
+      out,
+      renew: m.refillsRemaining === 0,
+    };
+  }
+  const runsOutOn = past ? null : runOutDate(m, supply);
   if (!runsOutOn || (m.endDate && runsOutOn > m.endDate)) return null;
   return {
     runsOutOn,

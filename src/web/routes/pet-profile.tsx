@@ -118,7 +118,7 @@ type DialogState =
   | { mode: "vaccination"; record?: Vaccination }
   | { mode: "medication"; record?: Medication }
   | { mode: "dose"; record: MedicationDose }
-  | { mode: "supply"; medication: Medication; record?: MedicationSupply }
+  | { mode: "supply"; medication: Medication; record?: MedicationSupply; expected?: number | null }
   | { mode: "condition"; record?: Condition }
   | null;
 
@@ -327,7 +327,13 @@ function Records({ pet, tab, reportId }: { pet: Pet; tab: ProfileTab; reportId?:
         )}
         {dialog?.mode === "dose" && <DoseForm petId={petId} record={dialog.record} onDone={close} />}
         {dialog?.mode === "supply" && (
-          <SupplyForm petId={petId} medicationId={dialog.medication.id} record={dialog.record} onDone={close} />
+          <SupplyForm
+            petId={petId}
+            medicationId={dialog.medication.id}
+            record={dialog.record}
+            expected={dialog.expected}
+            onDone={close}
+          />
         )}
         {dialog?.mode === "condition" && <ConditionForm petId={petId} record={dialog.record} onDone={close} />}
       </Dialog>

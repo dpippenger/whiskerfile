@@ -17,7 +17,7 @@ import {
 } from "../../shared/health";
 import { describeDose, usualDose } from "../../shared/dosing";
 import { doseWhen, ruleLabel } from "../../shared/interactions";
-import { supplyStatus } from "../../shared/supply";
+import { latestCount, onHand, supplyKept, supplyStatus } from "../../shared/supply";
 import { Badge } from "./ui/badge";
 import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
@@ -31,7 +31,13 @@ export type HealthEditing =
   | { mode: "medication"; record: Medication }
   | { mode: "dose"; record: MedicationDose }
   /** A new refill or count for the medication, or one of its entries to correct. */
-  | { mode: "supply"; medication: Medication; record?: MedicationSupply }
+  | {
+      mode: "supply";
+      medication: Medication;
+      record?: MedicationSupply;
+      /** What should be on hand today, for a new count to be checked against. */
+      expected?: number | null;
+    }
   | { mode: "condition"; record: Condition };
 
 function DueBadge({ status, dueDate }: { status: DueStatus | null; dueDate: string | null }) {
@@ -246,10 +252,12 @@ export function HealthTab({
               rule.hoursApart == null &&
               stateOf(m) === "current" &&
               current.some((other) => other.id === rule.medicationId && stateOf(other) === "current");
-            // The latest refill or count is what is on hand; the estimate needs the usual dose and doses per day too.
-            const counted = m.supplies[0];
-            const supply = supplyStatus(m, counted ?? null, today, deceasedOn);
-            const supplyTracked = m.amountPerDose != null && m.dosesPerDay != null;
+            // The latest refill or count is what was on hand; what is left since follows the schedule, or the
+            // dose log for a medication given as needed.
+            const counted = latestCount(m.supplies, m.doses);
+            const supply = supplyStatus(m, counted, today, deceasedOn);
+            const supplyTracked = supplyKept(m);
+            const left = onHand(m, counted, today);
             return (
               <Row key={m.id} label={m.drug} onEdit={() => onEdit({ mode: "medication", record: m })}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -284,9 +292,17 @@ export function HealthTab({
                 {m.dosesPerDay && (
                   <p className={sub}>{m.dosesPerDay === 1 ? "1 dose" : `${m.dosesPerDay} doses`} a day</p>
                 )}
+                {m.asNeeded && (
+                  <p className={sub}>
+                    Given as needed
+                    {lastDose && ` · last given ${formatDate(lastDose)}`}
+                  </p>
+                )}
                 {supplyTracked && (
                   <p className={sub}>
                     {counted ? `${counted.quantity} on hand on ${formatDate(counted.date)}` : "Supply not counted yet"}
+                    {/* One given as needed says what is left beside its name. */}
+                    {left != null && !m.asNeeded && left !== counted?.quantity && ` · about ${left} left`}
                     {` · ${m.doseUnit && m.doseUnit !== "other" ? usualDose(m) : m.amountPerDose} a dose`}
                     {m.refillsRemaining != null && ` · ${refillsLabel(m.refillsRemaining)}`}
                   </p>
@@ -307,7 +323,7 @@ export function HealthTab({
                     {supplyTracked && (
                       <Button
                         aria-label={`Update ${m.drug} supply`}
-                        onClick={() => onEdit({ mode: "supply", medication: m })}
+                        onClick={() => onEdit({ mode: "supply", medication: m, expected: left })}
                       >
                         <PackagePlus className="size-4" aria-hidden />
                         Update supply

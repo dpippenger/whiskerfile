@@ -344,6 +344,57 @@ test("a course's length counts its first and last day, and a length gives the la
 });
 
 // Ten days, twice a day, from the 20th to the 29th.
+test("a medication given as needed has no doses per day and no interval, and warns under an amount", () => {
+  const input = (fields: object) => ({
+    drug: "Trazodone",
+    dose: "",
+    frequency: "",
+    startDate: "2026-11-20",
+    endDate: "",
+    reason: "",
+    notes: "",
+    ...fields,
+  });
+  const issues = (fields: object) =>
+    medicationInput.safeParse(input(fields)).error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  // A body from before it existed is not as needed, and has no amount to warn under.
+  expect(medicationInput.parse(input({}))).toMatchObject({ asNeeded: false, supplyWarnAmount: null });
+  expect(medicationInput.parse(input({ asNeeded: true, supplyWarnAmount: 2.5 }))).toMatchObject({
+    asNeeded: true,
+    supplyWarnAmount: 2.5,
+  });
+  const exclusive = ["asNeeded: A medication given as needed has no doses per day and no interval"];
+  expect(issues({ asNeeded: true, dosesPerDay: 2 })).toEqual(exclusive);
+  expect(issues({ asNeeded: true, repeatEvery: 1, repeatUnit: "month" })).toEqual(exclusive);
+  for (const supplyWarnAmount of [0, -1, 1.0005, 100_001, "2"]) {
+    expect(issues({ supplyWarnAmount })).toEqual(["supplyWarnAmount: Use a number above 0, with up to 3 decimals"]);
+  }
+});
+
+test("a new medication can carry what is on hand, as a quantity and the day it was counted", () => {
+  const input = (supply: unknown) => ({
+    drug: "Trazodone",
+    dose: "",
+    frequency: "",
+    startDate: "2026-11-20",
+    endDate: "",
+    reason: "",
+    notes: "",
+    supply,
+  });
+  const issues = (supply: unknown) =>
+    medicationInput.safeParse(input(supply)).error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  expect(medicationInput.parse(input(undefined)).supply).toBeUndefined();
+  expect(medicationInput.parse(input({ date: "2026-11-20", quantity: 12.5 })).supply).toEqual({
+    date: "2026-11-20",
+    quantity: 12.5,
+  });
+  expect(issues({ date: "2026-11-20", quantity: -1 })).toEqual([
+    "supply.quantity: Use a number from 0, with up to 3 decimals",
+  ]);
+  expect(issues({ date: "2999-01-01", quantity: 1 })).toEqual(["supply.date: Can't be in the future"]);
+});
+
 const antibiotic = { startDate: "2026-11-20", endDate: "2026-11-29", dosesPerDay: 2 };
 const twice = (...days: string[]) => days.flatMap((day) => [day, day]);
 
