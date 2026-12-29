@@ -410,6 +410,10 @@ const health: [number, string, object][] = [
       endDate: null,
       reason: "Hyperthyroidism",
       notes: "Give with food.",
+      // Counted five days ago: eleven days of tablets, inside the two weeks of warning.
+      refillsRemaining: 1,
+      supplyWarnDays: 14,
+      supply: { date: daysAgo(5), quantity: 16 },
     },
   ],
   [
@@ -500,6 +504,24 @@ for (const [name, drug, doseUnit, repeatEvery, repeatUnit, givenDaysAgo] of repe
     dosesOnTimeline: true,
   });
   for (const days of givenDaysAgo) await call(`/medications/${id}/doses`, "POST", { date: daysAgo(days), notes: null });
+}
+// Given as needed, with what was on hand when it was added: each dose logged since takes one off.
+const trazodone = await call<{ id: number }>(`/pets/${idOf("Biscuit")}/medications`, "POST", {
+  drug: "Trazodone",
+  dose: "50 mg",
+  doseUnit: "pill",
+  amountPerDose: 1,
+  frequency: "Before fireworks or the vet",
+  startDate: daysAgo(40),
+  endDate: null,
+  reason: "Anxiety",
+  notes: null,
+  asNeeded: true,
+  supplyWarnAmount: 4,
+  supply: { date: daysAgo(40), quantity: 6 },
+});
+for (const days of [31, 9, 2]) {
+  await call(`/medications/${trazodone.id}/doses`, "POST", { date: daysAgo(days), notes: null });
 }
 console.log("Added health records");
 
