@@ -186,6 +186,22 @@ test("a medication with a half-typed stop date or number is not saved as if it w
   expect(db.select().from(medications).all()).toMatchObject([{ endDate: "2026-12-30", amountPerDose: null }]);
 });
 
+test("a new medication's half-typed quantity on hand is marked and nothing is saved", async () => {
+  const { miso, sent } = await start();
+  show(`/pets/${miso}`, <PetProfile id={miso} />);
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Add record" }));
+  rtl.fireEvent.click(dialog("Add record").getByRole("button", { name: /^Medication/ }));
+  const form = dialog("Add medication");
+  rtl.fireEvent.change(form.getByLabelText("How it is given"), { target: { value: "asNeeded" } });
+  // A minus sign typed alone: the browser reports no value, under the field's own name and not the body's.
+  const quantity = form.getByLabelText("Quantity on hand");
+  setBadInput(quantity, true);
+  rtl.fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(errorOf(quantity)).toBe(NUMBER);
+  expect(quantity.getAttribute("aria-invalid")).toBe("true");
+  expect(sent()).toEqual([]);
+});
+
 test("a vaccination's next due date that doesn't exist is refused beside the other errors", async () => {
   const { miso, db, sent } = await start();
   show(`/pets/${miso}`, <PetProfile id={miso} />);
