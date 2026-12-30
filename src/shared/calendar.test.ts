@@ -73,7 +73,6 @@ const course = (id: number, petId: number, drug: string, endDate: string | null,
   refillsRemaining: null,
   supplyWarnDays: null,
   supplyWarnDoses: null,
-  asNeeded: false,
   supply: null,
   ...repeat,
 });

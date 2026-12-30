@@ -356,14 +356,13 @@ const NO_SUPPLY = {
   refillsRemaining: null,
   supplyWarnDays: null,
   supplyWarnDoses: null,
-  asNeeded: false,
   supply: null,
 };
 
-test("the pet list carries each repeating medication and each course, with the doses logged", async () => {
+test("the pet list carries every medication, with the doses logged", async () => {
   const { call, json, petId } = await setup();
   const post = (path: string, body: object) => json<{ id: number }>(call(path, { method: "POST", body }));
-  await post(`/api/pets/${petId}/medications`, medication());
+  const plain = await post(`/api/pets/${petId}/medications`, medication());
   const course = await post(
     `/api/pets/${petId}/medications`,
     medication({ drug: "Amoxicillin", endDate: "2026-11-15", dosesPerDay: 2, amountPerDose: 1.5, supplyWarnDays: 3 }),
@@ -390,7 +389,7 @@ test("the pet list carries each repeating medication and each course, with the d
   await call("/api/pets", { method: "POST", body: { ...PET, name: "Tofu" } });
 
   const [miso, tofu] = await json<PetSummary[]>(call("/api/pets"));
-  // By name; one with no interval, end date or doses per day is left out, and nothing here says what is due.
+  // Every one, by name, and nothing here says what is due.
   expect(miso!.medications).toEqual([
     {
       id: course.id,
@@ -400,7 +399,6 @@ test("the pet list carries each repeating medication and each course, with the d
       repeatEvery: null,
       repeatUnit: null,
       dosesPerDay: 2,
-      asNeeded: false,
       amountPerDose: 1.5,
       refillsRemaining: null,
       supplyWarnDays: 3,
@@ -427,6 +425,19 @@ test("the pet list carries each repeating medication and each course, with the d
       drug: "Gabapentin",
       startDate: "2026-11-06",
       endDate: "2026-12-06",
+      repeatEvery: null,
+      repeatUnit: null,
+      dosesPerDay: null,
+      ...NO_SUPPLY,
+      lastDose: null,
+      doseDates: [],
+    },
+    // With no interval, end date or doses per day it is given as needed, and listed for its supply.
+    {
+      id: plain.id,
+      drug: "Methimazole",
+      startDate: "2026-11-06",
+      endDate: null,
       repeatEvery: null,
       repeatUnit: null,
       dosesPerDay: null,
@@ -483,7 +494,6 @@ test("a medication keeps the supply figures it is given", async () => {
     refillsRemaining: null,
     supplyWarnDays: null,
     supplyWarnDoses: null,
-    asNeeded: false,
   });
 });
 
@@ -517,32 +527,24 @@ test("a new medication's quantity on hand is its first supply entry, a count tha
   expect((await health()).medications[0]!.supplies).toHaveLength(1);
 });
 
-test("a medication given as needed keeps that and the doses left to warn at, never with a schedule", async () => {
+test("a medication given as needed keeps the doses left to warn at, and the pet list its doses since the count", async () => {
   // The clock is set, so that a dose is logged after the count and not in the same instant.
   setSystemTime(new Date(2026, 10, 12, 10));
   const { call, json, petId, health } = await setup();
   const asNeeded = (fields: object = {}) =>
-    medication({ drug: "Trazodone", asNeeded: true, amountPerDose: 1, supplyWarnDoses: 3, ...fields });
+    medication({ drug: "Trazodone", amountPerDose: 1, supplyWarnDoses: 3, ...fields });
   const created = await call(`/api/pets/${petId}/medications`, {
     method: "POST",
     body: asNeeded({ supply: { date: "2026-11-06", quantity: 10 } }),
   });
   expect(created.status).toBe(201);
   const { id } = await json<{ id: number }>(created);
-  expect((await health()).medications[0]).toMatchObject({ id, asNeeded: true, supplyWarnDoses: 3, dosesPerDay: null });
-  for (const schedule of [{ dosesPerDay: 2 }, { repeatEvery: 1, repeatUnit: "month" }]) {
-    const bad = await call(`/api/medications/${id}`, { method: "PUT", body: asNeeded(schedule) });
-    expect(bad.status).toBe(400);
-    expect((await json<{ fields: object }>(bad)).fields).toEqual({
-      asNeeded: "A medication given as needed has no doses per day and no interval",
-    });
-  }
+  expect((await health()).medications[0]).toMatchObject({ id, supplyWarnDoses: 3, dosesPerDay: null });
 
   // The pet list carries it with its count and how many doses were logged since, for the browser to work out what is left.
   const dose = (date: string) => call(`/api/medications/${id}/doses`, { method: "POST", body: { date, notes: "" } });
   const listed = async () => (await json<PetSummary[]>(call("/api/pets")))[0]!.medications.find((m) => m.id === id);
   expect(await listed()).toMatchObject({
-    asNeeded: true,
     supplyWarnDoses: 3,
     supply: { date: "2026-11-06", quantity: 10, dosesSince: 0 },
   });

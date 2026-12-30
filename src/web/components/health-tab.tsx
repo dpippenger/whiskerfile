@@ -17,7 +17,7 @@ import {
 } from "../../shared/health";
 import { describeDose, usualDose } from "../../shared/dosing";
 import { doseWhen, ruleLabel } from "../../shared/interactions";
-import { latestCount, onHand, supplyKept, supplyStatus } from "../../shared/supply";
+import { isAsNeeded, latestCount, onHand, supplyKept, supplyStatus } from "../../shared/supply";
 import { Badge } from "./ui/badge";
 import { Button, EditButton } from "./ui/button";
 import { Card } from "./ui/card";
@@ -292,7 +292,7 @@ export function HealthTab({
                 {m.dosesPerDay && (
                   <p className={sub}>{m.dosesPerDay === 1 ? "1 dose" : `${m.dosesPerDay} doses`} a day</p>
                 )}
-                {m.asNeeded && (
+                {isAsNeeded(m) && (
                   <p className={sub}>
                     Given as needed
                     {lastDose && ` · last given ${formatDate(lastDose)}`}
@@ -302,7 +302,7 @@ export function HealthTab({
                   <p className={sub}>
                     {counted ? `${counted.quantity} on hand on ${formatDate(counted.date)}` : "Supply not counted yet"}
                     {/* One given as needed says what is left beside its name. */}
-                    {left != null && !m.asNeeded && left !== counted?.quantity && ` · about ${left} left`}
+                    {left != null && !isAsNeeded(m) && left !== counted?.quantity && ` · about ${left} left`}
                     {` · ${m.doseUnit && m.doseUnit !== "other" ? usualDose(m) : m.amountPerDose} a dose`}
                     {m.refillsRemaining != null && ` · ${refillsLabel(m.refillsRemaining)}`}
                   </p>

@@ -5,7 +5,7 @@ import { doseDue, medicationState, nextDailyDose } from "../../shared/health";
 import { ruleLabel } from "../../shared/interactions";
 import { flagResult } from "../../shared/labs";
 import { fromCelsius, fromGrams, type Vital } from "../../shared/records";
-import { latestCount, onHand, supplyStatus } from "../../shared/supply";
+import { isAsNeeded, latestCount, onHand, supplyStatus } from "../../shared/supply";
 import { vetLabel } from "../../shared/vets";
 import type { Db } from "../db";
 import {
@@ -209,7 +209,7 @@ export function recordViews(db: Db, today: string) {
       amountPerDose: m.amountPerDose,
       frequency: m.frequency,
       dosesPerDay: m.dosesPerDay,
-      asNeeded: m.asNeeded || undefined,
+      asNeeded: isAsNeeded(m) || undefined,
       repeatEvery: m.repeatEvery,
       repeatUnit: m.repeatUnit,
       startDate: m.startDate,

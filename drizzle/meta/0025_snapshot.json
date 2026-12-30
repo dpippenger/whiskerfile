@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9d9bf138-4f7a-4165-9c0c-3e93e3603a70",
+  "id": "51f6395f-3c05-4a26-8222-5e4e97e818a7",
   "prevId": "e8f3f779-4eb3-4b75-b135-935e8c5eae06",
   "tables": {
     "ai_settings": {
@@ -1851,14 +1851,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "as_needed": {
-          "name": "as_needed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "refills_remaining": {
           "name": "refills_remaining",

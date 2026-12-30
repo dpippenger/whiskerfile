@@ -16,8 +16,8 @@ export type Supplied = {
   startDate: string;
   endDate: string | null;
   dosesPerDay: number | null;
-  /** Given when needed, on no schedule: its supply is counted by the doses logged. */
-  asNeeded: boolean;
+  /** The interval of a medication that repeats on one; with no doses per day either it is given as needed. */
+  repeatEvery: number | null;
   /** The usual dose in its unit (pills, ml), a fraction such as 0.5 allowed. */
   amountPerDose: number | null;
   /** How many days before it runs out the supply counts as low; null for no warning. */
@@ -76,9 +76,17 @@ export function latestCount(
   return latest ? { date: latest.date, quantity: latest.quantity, dosesSince: dosesSince(latest, doses) } : null;
 }
 
+/**
+ * Whether a medication is given as needed: it has no doses per day and no
+ * repeat interval, so no dose is ever due and its supply is counted by the
+ * doses logged.
+ */
+export const isAsNeeded = (m: Pick<Supplied, "dosesPerDay" | "repeatEvery">) =>
+  m.dosesPerDay == null && m.repeatEvery == null;
+
 /** Whether a medication's supply is kept: it has a usual dose, and doses per day or is given as needed. */
-export const supplyKept = (m: Pick<Supplied, "amountPerDose" | "dosesPerDay" | "asNeeded">) =>
-  m.amountPerDose != null && (m.dosesPerDay != null || m.asNeeded);
+export const supplyKept = (m: Pick<Supplied, "amountPerDose" | "dosesPerDay" | "repeatEvery">) =>
+  m.amountPerDose != null && m.repeatEvery == null;
 
 /**
  * What should be left of the latest refill or count as `today` begins, for a
@@ -87,18 +95,18 @@ export const supplyKept = (m: Pick<Supplied, "amountPerDose" | "dosesPerDay" | "
  * medication's first day, when that is later) to yesterday or its last day;
  * for one given as needed, the quantity less the usual dose for every dose
  * logged since. Never below zero. Null without a count and an amount per dose,
- * and for a medication that is neither.
+ * and for a medication that repeats on an interval.
  */
 export function onHand(
-  m: Pick<Supplied, "startDate" | "endDate" | "dosesPerDay" | "asNeeded" | "amountPerDose">,
+  m: Pick<Supplied, "startDate" | "endDate" | "dosesPerDay" | "repeatEvery" | "amountPerDose">,
   supply: SupplyCount | null,
   today: string,
 ): number | null {
   const amount = thousandths(m.amountPerDose ?? 0);
-  if (!supply || amount <= 0 || (!m.asNeeded && !m.dosesPerDay)) return null;
+  if (!supply || amount <= 0 || m.repeatEvery != null) return null;
   const from = supply.date > m.startDate ? supply.date : m.startDate;
   const until = m.endDate && m.endDate < today ? addDays(m.endDate, 1) : today;
-  const doses = m.asNeeded ? supply.dosesSince : Math.max(0, daysBetween(from, until)) * (m.dosesPerDay ?? 0);
+  const doses = isAsNeeded(m) ? supply.dosesSince : Math.max(0, daysBetween(from, until)) * (m.dosesPerDay ?? 0);
   return Math.max(0, thousandths(supply.quantity) - doses * amount) / 1000;
 }
 
@@ -122,7 +130,7 @@ export function supplyStatus(
   | { runsOutOn: null; left: number; doses: number; low: boolean; out: boolean; renew: boolean }
   | null {
   const past = medicationState(m, today, deceasedOn) === "past";
-  if (m.asNeeded) {
+  if (isAsNeeded(m)) {
     const left = past ? null : onHand(m, supply, today);
     if (left == null) return null;
     const doses = Math.floor(thousandths(left) / thousandths(m.amountPerDose ?? 0));

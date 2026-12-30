@@ -88,8 +88,6 @@ export const medicationInput = z
     repeatUnit: z.enum(REPEAT_UNITS).nullable().default(null),
     // How many doses a day the vet or the label says; empty when each day's doses are not ticked off.
     dosesPerDay: wholeNumber(1, 24, DOSES_PER_DAY).default(null),
-    // Given when it is needed, on no schedule: its supply is counted by the doses logged, not by the day.
-    asNeeded: z.boolean().default(false),
     // The usual dose in its unit, such as 0.5 for half a pill. With doses per day, the supply is estimated from it.
     amountPerDose: z
       .number(AMOUNT)
@@ -101,7 +99,7 @@ export const medicationInput = z
     refillsRemaining: wholeNumber(0, 99, REFILLS).default(null),
     // How many days before the supply runs out it counts as low; empty for no warning.
     supplyWarnDays: wholeNumber(1, 365, WARN_DAYS).default(null),
-    // For an as-needed medication, which has no run-out date: the supply is low once this many doses are left.
+    // For a medication with neither doses per day nor an interval, given as needed, which has no run-out date: the supply is low once this many doses are left.
     supplyWarnDoses: wholeNumber(1, 9999, WARN_DOSES).default(null),
     // What is on hand as a new medication is added, stored as its first supply entry; a change ignores it.
     supply: medicationSupplyInput.pick({ date: true, quantity: true }).optional(),
@@ -126,10 +124,6 @@ export const medicationInput = z
   .refine((m) => m.repeatEvery == null || m.dosesPerDay == null, {
     path: ["dosesPerDay"],
     message: "Leave empty for a medication that repeats on an interval",
-  })
-  .refine((m) => !m.asNeeded || (m.repeatEvery == null && m.dosesPerDay == null), {
-    path: ["asNeeded"],
-    message: "A medication given as needed has no doses per day and no interval",
   })
   // Both are counted in usual doses, so neither means anything without one.
   .refine((m) => m.amountPerDose != null || (!m.supply && m.supplyWarnDoses == null), {

@@ -237,13 +237,7 @@ export function MedicationForm({
       refillsRemaining: record?.refillsRemaining != null ? String(record.refillsRemaining) : "",
       supplyWarnDays: record?.supplyWarnDays != null ? String(record.supplyWarnDays) : "",
       supplyWarnDoses: record?.supplyWarnDoses != null ? String(record.supplyWarnDoses) : "",
-      given: (record?.asNeeded
-        ? "asNeeded"
-        : record?.repeatEvery
-          ? "interval"
-          : record?.dosesPerDay
-            ? "daily"
-            : "") as Given,
+      given: (record?.repeatEvery ? "interval" : record?.dosesPerDay ? "daily" : "asNeeded") as Given,
       quantityOnHand: "",
     },
     record?.id,
@@ -269,7 +263,6 @@ export function MedicationForm({
       repeatEvery: given === "interval" ? optionalNumber(repeatEvery) : null,
       repeatUnit: given === "interval" && repeatEvery.trim() ? repeatUnit : null,
       dosesPerDay: given === "daily" ? optionalNumber(dosesPerDay) : null,
-      asNeeded: given === "asNeeded",
       amountPerDose: optionalNumber(amountPerDose),
       refillsRemaining: optionalNumber(refillsRemaining),
       supplyWarnDays: given === "daily" ? optionalNumber(supplyWarnDays) : null,
@@ -377,13 +370,7 @@ export function MedicationForm({
             max={MAX_COURSE_DAYS}
           />
         </Field>
-        <Field
-          label="How it is given"
-          htmlFor={`${id}-given`}
-          error={errors.asNeeded}
-          hint={GIVEN_HINT[form.given]}
-          className="sm:col-span-2"
-        >
+        <Field label="How it is given" htmlFor={`${id}-given`} hint={GIVEN_HINT[form.given]} className="sm:col-span-2">
           <Select {...field("given")}>
             {GIVEN.map((given) => (
               <option key={given} value={given}>
@@ -546,20 +533,18 @@ export function MedicationForm({
   );
 }
 
-/** The ways a medication is given; the first keeps no schedule, as every medication did before the others. */
-const GIVEN = ["", "daily", "interval", "asNeeded"] as const;
+/** The ways a medication is given; the first is one with neither doses per day nor an interval. */
+const GIVEN = ["asNeeded", "daily", "interval"] as const;
 type Given = (typeof GIVEN)[number];
 const GIVEN_LABEL: Record<Given, string> = {
-  "": "No schedule kept",
   daily: "Every day",
   interval: "On an interval",
   asNeeded: "As needed",
 };
 const GIVEN_HINT: Record<Given, string> = {
-  "": "Doses can still be logged; none is due and the supply is not counted.",
   daily: "Each day's doses are ticked off and, with the usual dose, the supply is counted by the day.",
   interval: "For a dose every so many days, weeks or months, such as a flea or worming treatment.",
-  asNeeded: "No dose is ever due. The supply is counted down by the usual dose for each dose logged.",
+  asNeeded: "On no schedule: no dose is ever due. The supply is counted down by the usual dose for each dose logged.",
 };
 /** Whether a supply is counted for a medication given this way. */
 const counted = (given: Given) => given === "daily" || given === "asNeeded";

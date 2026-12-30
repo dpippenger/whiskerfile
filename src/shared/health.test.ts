@@ -344,7 +344,7 @@ test("a course's length counts its first and last day, and a length gives the la
 });
 
 // Ten days, twice a day, from the 20th to the 29th.
-test("a medication given as needed has no doses per day and no interval, and warns at a number of doses", () => {
+test("a medication given as needed, with no doses per day or interval, warns at a number of doses left", () => {
   const input = (fields: object) => ({
     drug: "Trazodone",
     dose: "",
@@ -357,22 +357,20 @@ test("a medication given as needed has no doses per day and no interval, and war
   });
   const issues = (fields: object) =>
     medicationInput.safeParse(input(fields)).error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
-  // A body from before it existed is not as needed, and has no doses to warn at.
-  expect(medicationInput.parse(input({}))).toMatchObject({ asNeeded: false, supplyWarnDoses: null });
-  expect(medicationInput.parse(input({ asNeeded: true, amountPerDose: 0.25, supplyWarnDoses: 10 }))).toMatchObject({
-    asNeeded: true,
+  // A body from before it existed has no doses to warn at.
+  expect(medicationInput.parse(input({}))).toMatchObject({ supplyWarnDoses: null });
+  expect(medicationInput.parse(input({ amountPerDose: 0.25, supplyWarnDoses: 10 }))).toMatchObject({
+    dosesPerDay: null,
+    repeatEvery: null,
     supplyWarnDoses: 10,
   });
-  const exclusive = ["asNeeded: A medication given as needed has no doses per day and no interval"];
-  expect(issues({ asNeeded: true, dosesPerDay: 2 })).toEqual(exclusive);
-  expect(issues({ asNeeded: true, repeatEvery: 1, repeatUnit: "month" })).toEqual(exclusive);
   for (const supplyWarnDoses of [0, -1, 1.5, 10_000, "2"]) {
     expect(issues({ amountPerDose: 1, supplyWarnDoses })).toEqual([
       "supplyWarnDoses: Use a whole number of doses from 1 to 9999",
     ]);
   }
   // Doses are counted in usual doses, so there must be one.
-  expect(issues({ asNeeded: true, supplyWarnDoses: 10 })).toEqual([
+  expect(issues({ supplyWarnDoses: 10 })).toEqual([
     "amountPerDose: Enter the usual dose, which the supply is counted by",
   ]);
 });

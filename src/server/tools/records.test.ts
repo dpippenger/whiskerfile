@@ -648,7 +648,6 @@ test("a medication given as needed is saved with what is on hand and shows what 
     drug: "Trazodone",
     doseUnit: "pill",
     amountPerDose: 0.5,
-    asNeeded: true,
     supplyWarnDoses: 2,
     startDate: addDays(TODAY, -3),
     supply: { date: addDays(TODAY, -3), quantity: 10 },

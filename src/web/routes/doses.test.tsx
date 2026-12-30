@@ -297,7 +297,7 @@ test("the Health tab shows each interval and next dose, marks one given, and cor
   expect(text(page.getByText("Milbemax").closest("li")!)).toMatch(/Due Dec 10, 2026.*Every 3 months/);
   // A medication that doesn't repeat has nothing due, and a dose of it can still be logged.
   const plain = text(page.getByText("Methimazole").closest("li")!);
-  expect(plain).toMatch(/^MethimazoleSince Jan 31, 2026Added by aMark as given$/);
+  expect(plain).toMatch(/^MethimazoleSince Jan 31, 2026Given as neededAdded by aMark as given$/);
 
   rtl.fireEvent.click(page.getByRole("button", { name: "Mark Bravecto as given" }));
   await rtl.waitFor(async () => expect(await row()).toMatch(/Due Dec 26, 2026.*last given Nov 26, 2026/));
@@ -331,9 +331,9 @@ test("the medication form takes an interval as typed and none by default", async
   const screen = await open("health");
   rtl.fireEvent.click(await page.findByRole("button", { name: "Edit Methimazole" }));
   const dialog = rtl.within(page.getByRole("dialog", { name: "Edit medication" }));
-  // No schedule is kept unless one is chosen, and only the chosen one's fields are offered.
+  // It is given as needed unless a schedule is chosen, and only the chosen one's fields are offered.
   const given = dialog.getByLabelText<HTMLSelectElement>("How it is given");
-  expect(given.value).toBe("");
+  expect(given.value).toBe("asNeeded");
   expect(dialog.queryByLabelText("Repeats every")).toBeNull();
   rtl.fireEvent.change(given, { target: { value: "interval" } });
   const every = dialog.getByLabelText<HTMLInputElement>("Repeats every");
@@ -401,7 +401,7 @@ test("the Health tab shows a course's progress, ticks off a dose, and sums up a 
   );
   // An end date alone gives the day count and no doses to count, though one can be logged.
   expect(await row("Gabapentin")).toBe(
-    "GabapentinDay 7 of 10Since Nov 20, 2026 until Nov 29, 2026Added by aMark as given",
+    "GabapentinDay 7 of 10Since Nov 20, 2026 until Nov 29, 2026Given as neededAdded by aMark as given",
   );
   // The finished course is history, with what it came to.
   expect(await row("Cefalexin")).toMatch(/Medication · Nov 1, 2026 to Nov 5, 2026 · 3 of 10 doses given/);
@@ -420,7 +420,7 @@ test("the medication form takes a course by its length or its stop date and stor
   // Nov 20 to Nov 29, both counted.
   expect(length.value).toBe("10");
   const given = dialog.getByLabelText<HTMLSelectElement>("How it is given");
-  expect(given.value).toBe("");
+  expect(given.value).toBe("asNeeded");
 
   // A length sets the stop date; a stop date sets the length; no length means no stop date.
   rtl.fireEvent.change(length, { target: { value: "14" } });
@@ -920,8 +920,8 @@ test("a new medication says what its doses are measured in, and logging one star
   await rtl.waitFor(() => expect(saved()).toMatchObject({ doseUnit: "pill", amountPerDose: 0.5, dose: "2.5 mg" }));
   const row = async () => text((await page.findByText("Methimazole")).closest("li")!);
   expect(await row()).toContain("1/2 pill (2.5 mg)");
-  // Supply is tracked by the day, which this one isn't.
-  expect(page.queryByRole("button", { name: "Update Methimazole supply" })).toBeNull();
+  // With a usual dose and no schedule it is given as needed, and its supply can be counted.
+  expect(page.getByRole("button", { name: "Update Methimazole supply" })).toBeTruthy();
   await settled(rtl.cleanup);
 
   await post(`/api/pets/${miso}/medications`, course("Amoxicillin", { doseUnit: "ml", dose: "50 mg/ml" }));
@@ -1012,7 +1012,9 @@ test("a medication given as needed is added with what is on hand, counts down by
   const set = (label: string, value: string) => rtl.fireEvent.change(form.getByLabelText(label), { target: { value } });
   set("Medication", "Trazodone");
   set("Measured in", "pill");
-  // With no schedule kept there is no supply to count, so no quantity is asked for.
+  // A new medication is given as needed until a schedule is chosen; an interval has no supply to count.
+  expect(form.getByLabelText<HTMLSelectElement>("How it is given").value).toBe("asNeeded");
+  set("How it is given", "interval");
   expect(form.queryByLabelText("Quantity on hand")).toBeNull();
   set("How it is given", "asNeeded");
   expect(form.queryByLabelText("Doses per day")).toBeNull();
@@ -1035,7 +1037,7 @@ test("a medication given as needed is added with what is on hand, counts down by
     ),
   );
   expect(db.select().from(medications).all().at(-1)).toMatchObject({
-    asNeeded: true,
+    repeatEvery: null,
     dosesPerDay: null,
     supplyWarnDoses: 3,
   });

@@ -517,7 +517,6 @@ const trazodone = await call<{ id: number }>(`/pets/${idOf("Biscuit")}/medicatio
   endDate: null,
   reason: "Anxiety",
   notes: null,
-  asNeeded: true,
   supplyWarnDoses: 4,
   supply: { date: daysAgo(40), quantity: 6 },
 });

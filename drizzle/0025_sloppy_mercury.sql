@@ -1,0 +1,1 @@
+ALTER TABLE `medications` ADD `supply_warn_doses` integer;

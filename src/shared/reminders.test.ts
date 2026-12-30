@@ -23,7 +23,6 @@ const NO_SUPPLY = {
   refillsRemaining: null,
   supplyWarnDays: null,
   supplyWarnDoses: null,
-  asNeeded: false,
   supply: null,
 };
 
@@ -112,7 +111,6 @@ test("the day a medication's supply runs out is reminded like any other event", 
     refillsRemaining: 0,
     supplyWarnDays: null,
     supplyWarnDoses: null,
-    asNeeded: false,
     supply: { date: "2026-12-02", quantity: 10, dosesSince: 0 },
   };
   const data = { ...DATA, vaccinations: [], appointments: [], medications: [methimazole] };

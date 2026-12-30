@@ -4,8 +4,8 @@ import { dosesSince, onHand, runOutDate, supplyStatus, type Supplied } from "./s
 const medication = (fields: Partial<Supplied> = {}): Supplied => ({
   startDate: "2026-01-01",
   endDate: null,
+  repeatEvery: null,
   dosesPerDay: 2,
-  asNeeded: false,
   amountPerDose: 0.5,
   supplyWarnDays: 7,
   supplyWarnDoses: null,
@@ -99,12 +99,13 @@ test("what is left of a daily medication is the count less each day's doses sinc
   // The doses logged are not read: it counts by the schedule.
   expect(onHand(medication(), counted(30, "2026-11-01", 9), "2026-11-11")).toBe(20);
   expect(onHand(medication(), null, "2026-11-11")).toBeNull();
-  expect(onHand(medication({ dosesPerDay: null }), counted(30), "2026-11-11")).toBeNull();
+  // One that repeats on an interval is not counted.
+  expect(onHand(medication({ dosesPerDay: null, repeatEvery: 1 }), counted(30), "2026-11-11")).toBeNull();
   expect(onHand(medication({ amountPerDose: null }), counted(30), "2026-11-11")).toBeNull();
 });
 
 const asNeeded = (fields: Partial<Supplied> = {}) =>
-  medication({ asNeeded: true, dosesPerDay: null, supplyWarnDays: null, supplyWarnDoses: 3, ...fields });
+  medication({ dosesPerDay: null, supplyWarnDays: null, supplyWarnDoses: 3, ...fields });
 
 test("what is left of an as-needed medication is the count less the doses logged since", () => {
   expect(onHand(asNeeded(), counted(10), "2026-12-25")).toBe(10);

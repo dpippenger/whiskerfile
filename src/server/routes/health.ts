@@ -1,4 +1,4 @@
-import { and, asc, between, desc, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { CalendarData } from "../../shared/calendar";
 import { addDays } from "../../shared/dates";
 import {
@@ -99,7 +99,7 @@ function latestSupplies(db: Db): Map<number, SupplyCount> {
       })
       .from(medicationDoses)
       .innerJoin(medications, eq(medications.id, medicationDoses.medicationId))
-      .where(eq(medications.asNeeded, true))
+      .where(and(isNull(medications.dosesPerDay), isNull(medications.repeatEvery)))
       .all(),
     (dose) => dose.medicationId,
   );
@@ -112,7 +112,7 @@ function latestSupplies(db: Db): Map<number, SupplyCount> {
 }
 
 /**
- * Every medication that repeats, has an end date or doses per day, or is given as needed, with
+ * Every medication (one with no interval and no doses per day is given as needed), with
  * what the browser works its due dates out from. The dashboard and the
  * calendar both read these.
  */
@@ -129,7 +129,6 @@ export function scheduledMedications(db: Db, ...order: SQL[]): CalendarData["med
       repeatEvery: medications.repeatEvery,
       repeatUnit: medications.repeatUnit,
       dosesPerDay: medications.dosesPerDay,
-      asNeeded: medications.asNeeded,
       amountPerDose: medications.amountPerDose,
       refillsRemaining: medications.refillsRemaining,
       supplyWarnDays: medications.supplyWarnDays,
@@ -137,14 +136,6 @@ export function scheduledMedications(db: Db, ...order: SQL[]): CalendarData["med
       lastDose,
     })
     .from(medications)
-    .where(
-      or(
-        isNotNull(medications.repeatEvery),
-        isNotNull(medications.endDate),
-        isNotNull(medications.dosesPerDay),
-        medications.asNeeded,
-      ),
-    )
     .orderBy(...order)
     .all()
     .map((m) => ({ ...m, doseDates: doseDates.get(m.id) ?? [], supply: supplies.get(m.id) ?? null }));

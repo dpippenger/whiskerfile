@@ -20,7 +20,6 @@ const repeating = (id: number, drug: string, lastDose: string | null, fields: ob
   refillsRemaining: null,
   supplyWarnDays: null,
   supplyWarnDoses: null,
-  asNeeded: false,
   supply: null,
   lastDose,
   doseDates: [] as string[],
