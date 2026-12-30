@@ -352,10 +352,10 @@ export const medications = sqliteTable(
     // Given when it is needed, on no schedule; never with doses a day or a repeat interval.
     asNeeded: integer({ mode: "boolean" }).notNull().default(false),
     // Supply, as the household entered it: refills left on the prescription, how many days before
-    // running out to warn and, for an as-needed medication, the amount left to warn under.
+    // running out to warn or, for an as-needed medication, how many doses left to warn at.
     refillsRemaining: integer(),
     supplyWarnDays: integer(),
-    supplyWarnAmount: real(),
+    supplyWarnDoses: integer(),
     // Whether its doses given are listed on the pet's timeline: for a treatment given now and then, not every day.
     dosesOnTimeline: integer({ mode: "boolean" }).notNull().default(false),
     createdBy: integer()

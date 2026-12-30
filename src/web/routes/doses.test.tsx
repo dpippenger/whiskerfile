@@ -1012,37 +1012,40 @@ test("a medication given as needed is added with what is on hand, counts down by
   const set = (label: string, value: string) => rtl.fireEvent.change(form.getByLabelText(label), { target: { value } });
   set("Medication", "Trazodone");
   set("Measured in", "pill");
-  set("Usual dose", "0.5");
   // With no schedule kept there is no supply to count, so no quantity is asked for.
   expect(form.queryByLabelText("Quantity on hand")).toBeNull();
   set("How it is given", "asNeeded");
   expect(form.queryByLabelText("Doses per day")).toBeNull();
-  expect(form.queryByLabelText("Warn when supply is under")).toBeNull();
+  // The warning is in doses left, there being no days to count.
+  expect(form.getByText("In doses left. Leave empty for no warning.")).toBeTruthy();
   set("Quantity on hand", "-1");
-  set("Warn when less is left than", "2");
+  set("Warn when supply is under", "3");
   rtl.fireEvent.click(form.getByRole("button", { name: "Save" }));
   expect(form.getByText("Use a number from 0, with up to 3 decimals")).toBeTruthy();
+  // A quantity is counted down by the usual dose, so one is asked for.
+  expect(form.getByText("Enter the usual dose, which the supply is counted by")).toBeTruthy();
+  set("Usual dose", "0.5");
   set("Quantity on hand", "3");
   rtl.fireEvent.click(form.getByRole("button", { name: "Save" }));
 
   const row = async () => text((await page.findByText("Trazodone")).closest("li")!);
   await rtl.waitFor(async () =>
     expect(await row()).toMatch(
-      /^Trazodone3 left · 1\/2 pill.*Given as needed3 on hand on Nov 26, 2026 · 1\/2 pill a dose/,
+      /^Trazodone3 left · 6 doses · 1\/2 pill.*Given as needed3 on hand on Nov 26, 2026 · 1\/2 pill a dose/,
     ),
   );
   expect(db.select().from(medications).all().at(-1)).toMatchObject({
     asNeeded: true,
     dosesPerDay: null,
-    supplyWarnAmount: 2,
+    supplyWarnDoses: 3,
   });
   expect(supplies()).toMatchObject([{ kind: "count", date: "2026-11-26", quantity: 3 }]);
 
-  // Each dose logged after the count takes the usual dose off it; under two left it is low. Minutes apart: the test sign-in lasts five.
+  // Each dose logged after the count takes the usual dose off it; with three doses left it is low. Minutes apart: the test sign-in lasts five.
   for (const [minute, left] of [
-    [1, /^Trazodone2.5 left.*last given Nov 26, 2026/],
-    [2, /^Trazodone2 left/],
-    [3, /^TrazodoneRunning low · 1.5 left/],
+    [1, /^Trazodone2.5 left · 5 doses.*last given Nov 26, 2026/],
+    [2, /^Trazodone2 left · 4 doses/],
+    [3, /^TrazodoneRunning low · 1.5 left · 3 doses/],
   ] as const) {
     setSystemTime(new Date(2026, 10, 26, 12, minute));
     rtl.fireEvent.click(page.getByRole("button", { name: "Mark Trazodone as given" }));

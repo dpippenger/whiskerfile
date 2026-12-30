@@ -505,7 +505,8 @@ for (const [name, drug, doseUnit, repeatEvery, repeatUnit, givenDaysAgo] of repe
   });
   for (const days of givenDaysAgo) await call(`/medications/${id}/doses`, "POST", { date: daysAgo(days), notes: null });
 }
-// Given as needed, with what was on hand when it was added: each dose logged since takes one off.
+// Given as needed, with what was on hand when it was added: each dose logged since takes one off, and
+// the three left are within the four doses of warning.
 const trazodone = await call<{ id: number }>(`/pets/${idOf("Biscuit")}/medications`, "POST", {
   drug: "Trazodone",
   dose: "50 mg",
@@ -517,7 +518,7 @@ const trazodone = await call<{ id: number }>(`/pets/${idOf("Biscuit")}/medicatio
   reason: "Anxiety",
   notes: null,
   asNeeded: true,
-  supplyWarnAmount: 4,
+  supplyWarnDoses: 4,
   supply: { date: daysAgo(40), quantity: 6 },
 });
 for (const days of [31, 9, 2]) {

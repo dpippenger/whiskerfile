@@ -8,7 +8,7 @@ const medication = (fields: Partial<Supplied> = {}): Supplied => ({
   asNeeded: false,
   amountPerDose: 0.5,
   supplyWarnDays: 7,
-  supplyWarnAmount: null,
+  supplyWarnDoses: null,
   refillsRemaining: 2,
   ...fields,
 });
@@ -104,7 +104,7 @@ test("what is left of a daily medication is the count less each day's doses sinc
 });
 
 const asNeeded = (fields: Partial<Supplied> = {}) =>
-  medication({ asNeeded: true, dosesPerDay: null, supplyWarnDays: null, supplyWarnAmount: 3, ...fields });
+  medication({ asNeeded: true, dosesPerDay: null, supplyWarnDays: null, supplyWarnDoses: 3, ...fields });
 
 test("what is left of an as-needed medication is the count less the doses logged since", () => {
   expect(onHand(asNeeded(), counted(10), "2026-12-25")).toBe(10);
@@ -128,19 +128,20 @@ test("a dose counts against a supply entry when it was given after the entry was
   expect(dosesSince(entry, [])).toBe(0);
 });
 
-test("an as-needed supply is low under the amount entered and out under one dose", () => {
+test("an as-needed supply is low at the doses left that were asked for, and out with no dose left", () => {
+  // Ten counted at half a tablet a dose, warning at three doses left.
   const status = (dosesSince: number, fields: Partial<Supplied> = {}) =>
     supplyStatus(asNeeded(fields), counted(10, "2026-11-01", dosesSince), "2026-12-25");
-  expect(status(0)).toEqual({ runsOutOn: null, left: 10, low: false, out: false, renew: false });
-  // Exactly the amount entered is not yet under it.
-  expect(status(14)).toMatchObject({ left: 3, low: false, out: false });
-  expect(status(15)).toMatchObject({ left: 2.5, low: true, out: false });
-  expect(status(20)).toMatchObject({ left: 0, low: true, out: true });
-  // Less than one usual dose is left: there is not another dose in it.
-  expect(status(0, { amountPerDose: 4 })).toMatchObject({ left: 10, out: false });
-  expect(status(2, { amountPerDose: 4 })).toMatchObject({ left: 2, low: true, out: true });
-  // No amount entered: it is counted, and nothing warns.
-  expect(status(20, { supplyWarnAmount: null })).toMatchObject({ left: 0, low: false, out: true });
+  expect(status(0)).toEqual({ runsOutOn: null, left: 10, doses: 20, low: false, out: false, renew: false });
+  expect(status(16)).toMatchObject({ left: 2, doses: 4, low: false, out: false });
+  expect(status(17)).toMatchObject({ left: 1.5, doses: 3, low: true, out: false });
+  expect(status(20)).toMatchObject({ left: 0, doses: 0, low: true, out: true });
+  // Only whole doses count: less than one usual dose is none to give.
+  expect(status(0, { amountPerDose: 4 })).toMatchObject({ left: 10, doses: 2, low: true, out: false });
+  expect(status(2, { amountPerDose: 4 })).toMatchObject({ left: 2, doses: 0, low: true, out: true });
+  expect(status(0, { amountPerDose: 0.3 })).toMatchObject({ doses: 33 });
+  // No number of doses entered: it is counted, and nothing warns.
+  expect(status(20, { supplyWarnDoses: null })).toMatchObject({ left: 0, low: false, out: true });
   expect(status(0, { refillsRemaining: 0 })).toMatchObject({ renew: true });
   // The days of warning belong to a schedule, which it does not have.
   expect(status(0, { supplyWarnDays: 365 })).toMatchObject({ low: false });

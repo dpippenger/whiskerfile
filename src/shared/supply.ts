@@ -9,7 +9,7 @@ import { medicationState } from "./health";
 //
 // A medication given as needed has no schedule to follow. What is left of it
 // is the quantity counted less the usual dose for each dose logged since, and
-// it is low under an amount the household chose, not within a number of days.
+// it is low at a number of doses left that the household chose, not of days.
 
 /** What the estimate reads from a medication. */
 export type Supplied = {
@@ -22,8 +22,8 @@ export type Supplied = {
   amountPerDose: number | null;
   /** How many days before it runs out the supply counts as low; null for no warning. */
   supplyWarnDays: number | null;
-  /** For an as-needed medication: the supply is low once less than this is left; null for no warning. */
-  supplyWarnAmount: number | null;
+  /** For an as-needed medication: the supply is low once this many usual doses are left; null for no warning. */
+  supplyWarnDoses: number | null;
   /** Null when refills are not tracked. */
   refillsRemaining: number | null;
 };
@@ -107,8 +107,8 @@ export function onHand(
  * day is within the warning days the household chose (`low`, which stays true
  * once out), and whether the prescription needs renewing because no refills
  * remain. A medication given as needed has no such day: it carries what is
- * `left` instead, is `out` once that is less than one usual dose, and is `low`
- * under the amount the household chose or once out. Null when there is no
+ * `left` and the whole usual `doses` in that instead, is `out` with no dose
+ * left, and is `low` with no more doses left than the household chose. Null when there is no
  * estimate, when the supply lasts through the medication's end date, once the
  * medication has ended, and for a pet that has died.
  */
@@ -119,18 +119,19 @@ export function supplyStatus(
   deceasedOn: string | null = null,
 ):
   | { runsOutOn: string; low: boolean; out: boolean; renew: boolean }
-  | { runsOutOn: null; left: number; low: boolean; out: boolean; renew: boolean }
+  | { runsOutOn: null; left: number; doses: number; low: boolean; out: boolean; renew: boolean }
   | null {
   const past = medicationState(m, today, deceasedOn) === "past";
   if (m.asNeeded) {
     const left = past ? null : onHand(m, supply, today);
     if (left == null) return null;
-    const out = left < (m.amountPerDose ?? 0);
+    const doses = Math.floor(thousandths(left) / thousandths(m.amountPerDose ?? 0));
     return {
       runsOutOn: null,
       left,
-      low: m.supplyWarnAmount != null && (out || left < m.supplyWarnAmount),
-      out,
+      doses,
+      low: m.supplyWarnDoses != null && doses <= m.supplyWarnDoses,
+      out: doses === 0,
       renew: m.refillsRemaining === 0,
     };
   }

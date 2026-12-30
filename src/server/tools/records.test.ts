@@ -649,7 +649,7 @@ test("a medication given as needed is saved with what is on hand and shows what 
     doseUnit: "pill",
     amountPerDose: 0.5,
     asNeeded: true,
-    supplyWarnAmount: 2,
+    supplyWarnDoses: 2,
     startDate: addDays(TODAY, -3),
     supply: { date: addDays(TODAY, -3), quantity: 10 },
   });
@@ -659,7 +659,7 @@ test("a medication given as needed is saved with what is on hand and shows what 
   expect(listed).toMatchObject({
     id,
     asNeeded: true,
-    supplyWarnAmount: 2,
+    supplyWarnDoses: 2,
     supplies: [{ kind: "count", date: addDays(TODAY, -3), quantity: 10 }],
     expectedOnHand: 9,
   });

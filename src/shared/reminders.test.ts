@@ -22,7 +22,7 @@ const NO_SUPPLY = {
   amountPerDose: null,
   refillsRemaining: null,
   supplyWarnDays: null,
-  supplyWarnAmount: null,
+  supplyWarnDoses: null,
   asNeeded: false,
   supply: null,
 };
@@ -111,7 +111,7 @@ test("the day a medication's supply runs out is reminded like any other event", 
     amountPerDose: 0.5,
     refillsRemaining: 0,
     supplyWarnDays: null,
-    supplyWarnAmount: null,
+    supplyWarnDoses: null,
     asNeeded: false,
     supply: { date: "2026-12-02", quantity: 10, dosesSince: 0 },
   };

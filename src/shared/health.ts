@@ -43,6 +43,7 @@ const AMOUNT = "Use a number above 0, with up to 3 decimals";
 const QUANTITY = "Use a number from 0, with up to 3 decimals";
 const REFILLS = "Use a whole number from 0 to 99";
 const WARN_DAYS = "Use a whole number of days from 1 to 365";
+const WARN_DOSES = "Use a whole number of doses from 1 to 9999";
 /** The longest gap an interaction rule can ask for: 30 days. */
 export const MAX_HOURS_APART = 720;
 const HOURS_APART = `Use a whole number of hours from 1 to ${MAX_HOURS_APART}`;
@@ -100,14 +101,8 @@ export const medicationInput = z
     refillsRemaining: wholeNumber(0, 99, REFILLS).default(null),
     // How many days before the supply runs out it counts as low; empty for no warning.
     supplyWarnDays: wholeNumber(1, 365, WARN_DAYS).default(null),
-    // For an as-needed medication, which has no run-out date: the supply is low once less than this is left.
-    supplyWarnAmount: z
-      .number(AMOUNT)
-      .min(0.001, AMOUNT)
-      .max(100_000, AMOUNT)
-      .refine(threeDecimals, AMOUNT)
-      .nullable()
-      .default(null),
+    // For an as-needed medication, which has no run-out date: the supply is low once this many doses are left.
+    supplyWarnDoses: wholeNumber(1, 9999, WARN_DOSES).default(null),
     // What is on hand as a new medication is added, stored as its first supply entry; a change ignores it.
     supply: medicationSupplyInput.pick({ date: true, quantity: true }).optional(),
     // Whether each dose given is listed on the pet's timeline; off keeps a daily medication from filling it.
@@ -135,6 +130,11 @@ export const medicationInput = z
   .refine((m) => !m.asNeeded || (m.repeatEvery == null && m.dosesPerDay == null), {
     path: ["asNeeded"],
     message: "A medication given as needed has no doses per day and no interval",
+  })
+  // Both are counted in usual doses, so neither means anything without one.
+  .refine((m) => m.amountPerDose != null || (!m.supply && m.supplyWarnDoses == null), {
+    path: ["amountPerDose"],
+    message: "Enter the usual dose, which the supply is counted by",
   });
 
 /**

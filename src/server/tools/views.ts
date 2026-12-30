@@ -221,7 +221,7 @@ export function recordViews(db: Db, today: string) {
       nextDoseDue: next,
       refillsRemaining: m.refillsRemaining,
       supplyWarnDays: m.supplyWarnDays,
-      supplyWarnAmount: m.supplyWarnAmount,
+      supplyWarnDoses: m.supplyWarnDoses,
       dosesOnTimeline: m.dosesOnTimeline,
       supplies: m.supplies.map((s) => ({ id: s.id, kind: s.kind, date: s.date, quantity: s.quantity })),
       // What the latest entry leaves today: by the schedule, or by the doses logged for one given as needed.

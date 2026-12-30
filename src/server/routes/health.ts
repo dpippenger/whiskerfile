@@ -133,7 +133,7 @@ export function scheduledMedications(db: Db, ...order: SQL[]): CalendarData["med
       amountPerDose: medications.amountPerDose,
       refillsRemaining: medications.refillsRemaining,
       supplyWarnDays: medications.supplyWarnDays,
-      supplyWarnAmount: medications.supplyWarnAmount,
+      supplyWarnDoses: medications.supplyWarnDoses,
       lastDose,
     })
     .from(medications)

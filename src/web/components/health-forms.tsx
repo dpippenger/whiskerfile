@@ -236,7 +236,7 @@ export function MedicationForm({
       amountPerDose: record?.amountPerDose != null ? String(record.amountPerDose) : "",
       refillsRemaining: record?.refillsRemaining != null ? String(record.refillsRemaining) : "",
       supplyWarnDays: record?.supplyWarnDays != null ? String(record.supplyWarnDays) : "",
-      supplyWarnAmount: record?.supplyWarnAmount != null ? String(record.supplyWarnAmount) : "",
+      supplyWarnDoses: record?.supplyWarnDoses != null ? String(record.supplyWarnDoses) : "",
       given: (record?.asNeeded
         ? "asNeeded"
         : record?.repeatEvery
@@ -259,7 +259,7 @@ export function MedicationForm({
       amountPerDose,
       refillsRemaining,
       supplyWarnDays,
-      supplyWarnAmount,
+      supplyWarnDoses,
       given,
       quantityOnHand,
       ...f
@@ -273,7 +273,7 @@ export function MedicationForm({
       amountPerDose: optionalNumber(amountPerDose),
       refillsRemaining: optionalNumber(refillsRemaining),
       supplyWarnDays: given === "daily" ? optionalNumber(supplyWarnDays) : null,
-      supplyWarnAmount: given === "asNeeded" ? optionalNumber(supplyWarnAmount) : null,
+      supplyWarnDoses: given === "asNeeded" ? optionalNumber(supplyWarnDoses) : null,
       // What is on hand is counted today, and only as the medication is added.
       ...(!record &&
         counted(given) &&
@@ -426,12 +426,13 @@ export function MedicationForm({
           <Field
             label="Quantity on hand"
             htmlFor={`${id}-quantityOnHand`}
-            error={errors["supply.quantity"]}
+            // The schema names it by its place in the body; a number left unfinished, by the field.
+            error={errors["supply.quantity"] ?? errors.quantityOnHand}
             hint="Everything you have today, in the units of the usual dose. Leave empty if you don't keep count."
           >
             <Input
               {...field("quantityOnHand")}
-              invalid={!!errors["supply.quantity"]}
+              invalid={!!(errors["supply.quantity"] ?? errors.quantityOnHand)}
               type="number"
               inputMode="decimal"
               min={0}
@@ -459,17 +460,17 @@ export function MedicationForm({
         )}
         {form.given === "asNeeded" && (
           <Field
-            label="Warn when less is left than"
-            htmlFor={`${id}-supplyWarnAmount`}
-            error={errors.supplyWarnAmount}
-            hint="In the units of the usual dose. Leave empty for no warning."
+            label="Warn when supply is under"
+            htmlFor={`${id}-supplyWarnDoses`}
+            error={errors.supplyWarnDoses}
+            hint="In doses left. Leave empty for no warning."
           >
             <Input
-              {...field("supplyWarnAmount")}
+              {...field("supplyWarnDoses")}
               type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
+              inputMode="numeric"
+              min={1}
+              max={9999}
               className="w-24"
             />
           </Field>
@@ -558,7 +559,7 @@ const GIVEN_HINT: Record<Given, string> = {
   "": "Doses can still be logged; none is due and the supply is not counted.",
   daily: "Each day's doses are ticked off and, with the usual dose, the supply is counted by the day.",
   interval: "For a dose every so many days, weeks or months, such as a flea or worming treatment.",
-  asNeeded: "No dose is ever due. With the usual dose, the supply is counted down by each dose logged.",
+  asNeeded: "No dose is ever due. The supply is counted down by the usual dose for each dose logged.",
 };
 /** Whether a supply is counted for a medication given this way. */
 const counted = (given: Given) => given === "daily" || given === "asNeeded";

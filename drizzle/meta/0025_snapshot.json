@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0c28fb5b-d88f-4ce4-992e-3b156f9b391c",
+  "id": "9d9bf138-4f7a-4165-9c0c-3e93e3603a70",
   "prevId": "e8f3f779-4eb3-4b75-b135-935e8c5eae06",
   "tables": {
     "ai_settings": {
@@ -1874,9 +1874,9 @@
           "notNull": false,
           "autoincrement": false
         },
-        "supply_warn_amount": {
-          "name": "supply_warn_amount",
-          "type": "real",
+        "supply_warn_doses": {
+          "name": "supply_warn_doses",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

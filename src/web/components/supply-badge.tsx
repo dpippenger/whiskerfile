@@ -2,6 +2,10 @@ import { formatDate } from "../../shared/dates";
 import type { supplyStatus } from "../../shared/supply";
 import { Badge } from "./ui/badge";
 
+/** What is left of an as-needed medication, with the doses in it where a dose is not one of them. */
+const dosesLeft = ({ left, doses }: { left: number; doses: number }) =>
+  doses === left ? `${left} left` : `${left} left · ${doses === 1 ? "1 dose" : `${doses} doses`}`;
+
 /**
  * When a medication's supply runs out: plain text while that is far off, a
  * "running low" warning within the days the household chose, and "ran out"
@@ -18,7 +22,7 @@ export function SupplyBadge({
 }: NonNullable<ReturnType<typeof supplyStatus>> & { drug?: string }) {
   const [plain, what] =
     status.runsOutOn == null
-      ? [out ? "None left" : `${status.left} left`, out ? "none left" : `running low · ${status.left} left`]
+      ? [out ? "None left" : dosesLeft(status), out ? "none left" : `running low · ${dosesLeft(status)}`]
       : [
           `${out ? "Ran out" : "Runs out"} ${formatDate(status.runsOutOn)}`,
           out ? `ran out ${formatDate(status.runsOutOn)}` : `running low · runs out ${formatDate(status.runsOutOn)}`,
