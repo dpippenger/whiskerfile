@@ -297,7 +297,7 @@ test("the Health tab shows each interval and next dose, marks one given, and cor
   expect(text(page.getByText("Milbemax").closest("li")!)).toMatch(/Due Dec 10, 2026.*Every 3 months/);
   // A medication that doesn't repeat has nothing due, and a dose of it can still be logged.
   const plain = text(page.getByText("Methimazole").closest("li")!);
-  expect(plain).toMatch(/^MethimazoleSince Jan 31, 2026Added by aMark as given$/);
+  expect(plain).toMatch(/^MethimazoleSince Jan 31, 2026Given as neededAdded by aMark as given$/);
 
   rtl.fireEvent.click(page.getByRole("button", { name: "Mark Bravecto as given" }));
   await rtl.waitFor(async () => expect(await row()).toMatch(/Due Dec 26, 2026.*last given Nov 26, 2026/));
@@ -331,6 +331,11 @@ test("the medication form takes an interval as typed and none by default", async
   const screen = await open("health");
   rtl.fireEvent.click(await page.findByRole("button", { name: "Edit Methimazole" }));
   const dialog = rtl.within(page.getByRole("dialog", { name: "Edit medication" }));
+  // It is given as needed unless a schedule is chosen, and only the chosen one's fields are offered.
+  const given = dialog.getByLabelText<HTMLSelectElement>("How it is given");
+  expect(given.value).toBe("asNeeded");
+  expect(dialog.queryByLabelText("Repeats every")).toBeNull();
+  rtl.fireEvent.change(given, { target: { value: "interval" } });
   const every = dialog.getByLabelText<HTMLInputElement>("Repeats every");
   expect(every.value).toBe("");
 
@@ -396,7 +401,7 @@ test("the Health tab shows a course's progress, ticks off a dose, and sums up a 
   );
   // An end date alone gives the day count and no doses to count, though one can be logged.
   expect(await row("Gabapentin")).toBe(
-    "GabapentinDay 7 of 10Since Nov 20, 2026 until Nov 29, 2026Added by aMark as given",
+    "GabapentinDay 7 of 10Since Nov 20, 2026 until Nov 29, 2026Given as neededAdded by aMark as given",
   );
   // The finished course is history, with what it came to.
   expect(await row("Cefalexin")).toMatch(/Medication · Nov 1, 2026 to Nov 5, 2026 · 3 of 10 doses given/);
@@ -414,7 +419,8 @@ test("the medication form takes a course by its length or its stop date and stor
   const stopped = dialog.getByLabelText<HTMLInputElement>("Stopped");
   // Nov 20 to Nov 29, both counted.
   expect(length.value).toBe("10");
-  expect(dialog.getByLabelText<HTMLInputElement>("Doses per day").value).toBe("");
+  const given = dialog.getByLabelText<HTMLSelectElement>("How it is given");
+  expect(given.value).toBe("asNeeded");
 
   // A length sets the stop date; a stop date sets the length; no length means no stop date.
   rtl.fireEvent.change(length, { target: { value: "14" } });
@@ -434,13 +440,12 @@ test("the medication form takes a course by its length or its stop date and stor
   expect(screen.db.select().from(medications).all()[1]).toMatchObject({ drug: "Gabapentin", endDate: "2026-11-29" });
   rtl.fireEvent.change(length, { target: { value: "7" } });
 
-  // Doses per day and a repeat interval don't go together.
-  rtl.fireEvent.change(dialog.getByLabelText("Doses per day"), { target: { value: "3" } });
+  // Doses per day and a repeat interval don't go together: an interval typed and then switched away from is not sent.
+  rtl.fireEvent.change(given, { target: { value: "interval" } });
   rtl.fireEvent.change(dialog.getByLabelText("Repeats every"), { target: { value: "1" } });
-  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-  expect(dialog.getByText("Leave empty for a medication that repeats on an interval")).toBeTruthy();
-
-  rtl.fireEvent.change(dialog.getByLabelText("Repeats every"), { target: { value: "" } });
+  rtl.fireEvent.change(given, { target: { value: "daily" } });
+  expect(dialog.queryByLabelText("Repeats every")).toBeNull();
+  rtl.fireEvent.change(dialog.getByLabelText("Doses per day"), { target: { value: "3" } });
   rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
   // The last day of seven, with three doses to tick off.
   await rtl.waitFor(() =>
@@ -451,7 +456,13 @@ test("the medication form takes a course by its length or its stop date and stor
     .from(medications)
     .all()
     .find((m) => m.drug === "Gabapentin");
-  expect(saved).toMatchObject({ startDate: "2026-11-20", endDate: "2026-11-26", dosesPerDay: 3 });
+  expect(saved).toMatchObject({
+    startDate: "2026-11-20",
+    endDate: "2026-11-26",
+    dosesPerDay: 3,
+    repeatEvery: null,
+    repeatUnit: null,
+  });
 });
 
 /**
@@ -506,7 +517,7 @@ test("the Health tab shows when each supply runs out, records a refill, and corr
   const screen = await openSupplies("health");
   const row = async (drug: string) => text((await page.findByText(drug)).closest("li")!);
   expect(await row("Methimazole")).toMatch(
-    /Running low · runs out Dec 1, 2026.*30 on hand on Nov 1, 2026 · 0.5 a dose · 1 refill left/,
+    /Running low · runs out Dec 1, 2026.*30 on hand on Nov 1, 2026 · about 5 left · 0.5 a dose · 1 refill left/,
   );
   expect(await row("Benazepril")).toMatch(/Ran out Nov 24, 2026 · prescription needs renewing.*no refills left/);
   // Far from running out: the date, with no warning.
@@ -577,7 +588,7 @@ test("the medication form takes the usual dose, the refills and the days of warn
   // Sixty tablets at a quarter a day last 240 days from the count.
   await rtl.waitFor(() =>
     expect(text(page.getByText("Atenolol").closest("li")!)).toMatch(
-      /Runs out Jul 18, 2027.*60 on hand on Nov 20, 2026 · 0.25 a dose · 3 refills left/,
+      /Runs out Jul 18, 2027.*60 on hand on Nov 20, 2026 · about 58.5 left · 0.25 a dose · 3 refills left/,
     ),
   );
   const saved = screen.db
@@ -909,8 +920,8 @@ test("a new medication says what its doses are measured in, and logging one star
   await rtl.waitFor(() => expect(saved()).toMatchObject({ doseUnit: "pill", amountPerDose: 0.5, dose: "2.5 mg" }));
   const row = async () => text((await page.findByText("Methimazole")).closest("li")!);
   expect(await row()).toContain("1/2 pill (2.5 mg)");
-  // Supply is tracked by the day, which this one isn't.
-  expect(page.queryByRole("button", { name: "Update Methimazole supply" })).toBeNull();
+  // With a usual dose and no schedule it is given as needed, and its supply can be counted.
+  expect(page.getByRole("button", { name: "Update Methimazole supply" })).toBeTruthy();
   await settled(rtl.cleanup);
 
   await post(`/api/pets/${miso}/medications`, course("Amoxicillin", { doseUnit: "ml", dose: "50 mg/ml" }));
@@ -987,4 +998,78 @@ test("a dose's amount is in its log, survives a correction to its notes, and can
   correct("Dose", "1 pill");
   await rtl.waitFor(async () => expect(await row()).toContain("8:00 AM · 1 pill · a"));
   expect(doses()).toMatchObject([{ dose: "1 pill", notes: "With food" }]);
+});
+
+test("a medication given as needed is added with what is on hand, counts down by the doses logged and is recounted", async () => {
+  const { miso, db } = await start();
+  const supplies = () => db.select().from(medicationSupplies).all();
+  show("health", miso);
+  rtl.fireEvent.click(await page.findByRole("button", { name: "Add record" }));
+  rtl.fireEvent.click(
+    rtl.within(page.getByRole("dialog", { name: "Add record" })).getByRole("button", { name: /^Medication/ }),
+  );
+  const form = rtl.within(page.getByRole("dialog", { name: "Add medication" }));
+  const set = (label: string, value: string) => rtl.fireEvent.change(form.getByLabelText(label), { target: { value } });
+  set("Medication", "Trazodone");
+  set("Measured in", "pill");
+  // A new medication is given as needed until a schedule is chosen; an interval has no supply to count.
+  expect(form.getByLabelText<HTMLSelectElement>("How it is given").value).toBe("asNeeded");
+  set("How it is given", "interval");
+  expect(form.queryByLabelText("Quantity on hand")).toBeNull();
+  set("How it is given", "asNeeded");
+  expect(form.queryByLabelText("Doses per day")).toBeNull();
+  // The warning is in doses left, there being no days to count.
+  expect(form.getByText("In doses left. Leave empty for no warning.")).toBeTruthy();
+  set("Quantity on hand", "-1");
+  set("Warn when supply is under", "3");
+  rtl.fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(form.getByText("Use a number from 0, with up to 3 decimals")).toBeTruthy();
+  // A quantity is counted down by the usual dose, so one is asked for.
+  expect(form.getByText("Enter the usual dose, which the supply is counted by")).toBeTruthy();
+  set("Usual dose", "0.5");
+  set("Quantity on hand", "3");
+  rtl.fireEvent.click(form.getByRole("button", { name: "Save" }));
+
+  const row = async () => text((await page.findByText("Trazodone")).closest("li")!);
+  await rtl.waitFor(async () =>
+    expect(await row()).toMatch(
+      /^Trazodone3 left · 6 doses · 1\/2 pill.*Given as needed3 on hand on Nov 26, 2026 · 1\/2 pill a dose/,
+    ),
+  );
+  expect(db.select().from(medications).all().at(-1)).toMatchObject({
+    repeatEvery: null,
+    dosesPerDay: null,
+    supplyWarnDoses: 3,
+  });
+  expect(supplies()).toMatchObject([{ kind: "count", date: "2026-11-26", quantity: 3 }]);
+
+  // Each dose logged after the count takes the usual dose off it; with three doses left it is low. Minutes apart: the test sign-in lasts five.
+  for (const [minute, left] of [
+    [1, /^Trazodone2.5 left · 5 doses.*last given Nov 26, 2026/],
+    [2, /^Trazodone2 left · 4 doses/],
+    [3, /^TrazodoneRunning low · 1.5 left · 3 doses/],
+  ] as const) {
+    setSystemTime(new Date(2026, 10, 26, 12, minute));
+    rtl.fireEvent.click(page.getByRole("button", { name: "Mark Trazodone as given" }));
+    await rtl.waitFor(async () => expect(await row()).toMatch(left));
+  }
+
+  // One was dropped: a count says what is really there, against what the app expected, and is counted from afresh.
+  rtl.fireEvent.click(page.getByRole("button", { name: "Update Trazodone supply" }));
+  const dialog = rtl.within(page.getByRole("dialog", { name: "Update Trazodone supply" }));
+  expect(dialog.queryByText(/should be left/)).toBeNull();
+  rtl.fireEvent.change(dialog.getByLabelText("Entry"), { target: { value: "count" } });
+  expect(dialog.getByText(/^About 1.5 should be left by the last entry\./)).toBeTruthy();
+  rtl.fireEvent.change(dialog.getByLabelText("Quantity on hand"), { target: { value: "0.25" } });
+  setSystemTime(new Date(2026, 10, 26, 12, 4));
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  // Less than one usual dose is none to give.
+  await rtl.waitFor(async () =>
+    expect(await row()).toMatch(/^TrazodoneNone left.*0.25 on hand on Nov 26, 2026 · 1\/2 pill/),
+  );
+  expect(page.getByRole("button", { name: "Mark Trazodone as given" })).toBeTruthy();
+  await settled(rtl.cleanup);
+
+  show("dashboard", miso);
+  expect(text(await page.findByText("Trazodone none left"))).toBe("Trazodone none left");
 });

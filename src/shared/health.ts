@@ -43,6 +43,7 @@ const AMOUNT = "Use a number above 0, with up to 3 decimals";
 const QUANTITY = "Use a number from 0, with up to 3 decimals";
 const REFILLS = "Use a whole number from 0 to 99";
 const WARN_DAYS = "Use a whole number of days from 1 to 365";
+const WARN_DOSES = "Use a whole number of doses from 1 to 9999";
 /** The longest gap an interaction rule can ask for: 30 days. */
 export const MAX_HOURS_APART = 720;
 const HOURS_APART = `Use a whole number of hours from 1 to ${MAX_HOURS_APART}`;
@@ -59,6 +60,16 @@ const interactionInput = z.object({
   medicationId: z.number().int().positive(),
   hoursApart: wholeNumber(1, MAX_HOURS_APART, HOURS_APART),
   remove: z.boolean().default(false),
+});
+
+/** How a supply entry came about: a refill that was dispensed, or a count of what is left. */
+export const SUPPLY_KINDS = ["refill", "count"] as const;
+
+/** What is on hand after a refill or a count, and the day that was true. */
+export const medicationSupplyInput = z.object({
+  kind: z.enum(SUPPLY_KINDS),
+  date: pastDate,
+  quantity: z.number(QUANTITY).min(0, QUANTITY).max(100_000, QUANTITY).refine(threeDecimals, QUANTITY),
 });
 
 export const medicationInput = z
@@ -88,6 +99,10 @@ export const medicationInput = z
     refillsRemaining: wholeNumber(0, 99, REFILLS).default(null),
     // How many days before the supply runs out it counts as low; empty for no warning.
     supplyWarnDays: wholeNumber(1, 365, WARN_DAYS).default(null),
+    // For a medication with neither doses per day nor an interval, given as needed, which has no run-out date: the supply is low once this many doses are left.
+    supplyWarnDoses: wholeNumber(1, 9999, WARN_DOSES).default(null),
+    // What is on hand as a new medication is added, stored as its first supply entry; a change ignores it.
+    supply: medicationSupplyInput.pick({ date: true, quantity: true }).optional(),
     // Whether each dose given is listed on the pet's timeline; off keeps a daily medication from filling it.
     dosesOnTimeline: z.boolean().default(false),
     // The rules to set or remove, one for each medication named; every other rule stays as it is.
@@ -109,6 +124,11 @@ export const medicationInput = z
   .refine((m) => m.repeatEvery == null || m.dosesPerDay == null, {
     path: ["dosesPerDay"],
     message: "Leave empty for a medication that repeats on an interval",
+  })
+  // Both are counted in usual doses, so neither means anything without one.
+  .refine((m) => m.amountPerDose != null || (!m.supply && m.supplyWarnDoses == null), {
+    path: ["amountPerDose"],
+    message: "Enter the usual dose, which the supply is counted by",
   });
 
 /**
@@ -123,16 +143,6 @@ export const medicationDoseInput = z.object({
   dose: optionalText(60).optional(),
   notes: optionalText(2000),
   override: z.boolean().default(false),
-});
-
-/** How a supply entry came about: a refill that was dispensed, or a count of what is left. */
-export const SUPPLY_KINDS = ["refill", "count"] as const;
-
-/** What is on hand after a refill or a count, and the day that was true. */
-export const medicationSupplyInput = z.object({
-  kind: z.enum(SUPPLY_KINDS),
-  date: pastDate,
-  quantity: z.number(QUANTITY).min(0, QUANTITY).max(100_000, QUANTITY).refine(threeDecimals, QUANTITY),
 });
 
 export const CONDITION_KINDS = ["diagnosis", "allergy", "surgery", "dental", "other"] as const;

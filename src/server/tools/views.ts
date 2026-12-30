@@ -5,7 +5,7 @@ import { doseDue, medicationState, nextDailyDose } from "../../shared/health";
 import { ruleLabel } from "../../shared/interactions";
 import { flagResult } from "../../shared/labs";
 import { fromCelsius, fromGrams, type Vital } from "../../shared/records";
-import { supplyStatus } from "../../shared/supply";
+import { isAsNeeded, latestCount, onHand, supplyStatus } from "../../shared/supply";
 import { vetLabel } from "../../shared/vets";
 import type { Db } from "../db";
 import {
@@ -189,6 +189,7 @@ export function recordViews(db: Db, today: string) {
   function medication(m: PetHealth["medications"][number], deceasedOn: string | null): View {
     const last = m.doses[0];
     const state = medicationState(m, today, deceasedOn);
+    const count = latestCount(m.supplies, m.doses);
     // A medication has an interval or doses per day, never both.
     const next =
       state === "past"
@@ -208,6 +209,7 @@ export function recordViews(db: Db, today: string) {
       amountPerDose: m.amountPerDose,
       frequency: m.frequency,
       dosesPerDay: m.dosesPerDay,
+      asNeeded: isAsNeeded(m) || undefined,
       repeatEvery: m.repeatEvery,
       repeatUnit: m.repeatUnit,
       startDate: m.startDate,
@@ -219,9 +221,12 @@ export function recordViews(db: Db, today: string) {
       nextDoseDue: next,
       refillsRemaining: m.refillsRemaining,
       supplyWarnDays: m.supplyWarnDays,
+      supplyWarnDoses: m.supplyWarnDoses,
       dosesOnTimeline: m.dosesOnTimeline,
       supplies: m.supplies.map((s) => ({ id: s.id, kind: s.kind, date: s.date, quantity: s.quantity })),
-      runsOutOn: supplyStatus(m, m.supplies[0] ?? null, today, deceasedOn)?.runsOutOn,
+      // What the latest entry leaves today: by the schedule, or by the doses logged for one given as needed.
+      expectedOnHand: state === "past" ? undefined : onHand(m, count, today),
+      runsOutOn: supplyStatus(m, count, today, deceasedOn)?.runsOutOn,
       interactions: m.interactions.map((rule) =>
         compact({ medicationId: rule.medicationId, rule: ruleLabel(rule), hoursApart: rule.hoursApart }),
       ),

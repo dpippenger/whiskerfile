@@ -236,20 +236,41 @@ export function MedicationForm({
       amountPerDose: record?.amountPerDose != null ? String(record.amountPerDose) : "",
       refillsRemaining: record?.refillsRemaining != null ? String(record.refillsRemaining) : "",
       supplyWarnDays: record?.supplyWarnDays != null ? String(record.supplyWarnDays) : "",
+      supplyWarnDoses: record?.supplyWarnDoses != null ? String(record.supplyWarnDoses) : "",
+      given: (record?.repeatEvery ? "interval" : record?.dosesPerDay ? "daily" : "asNeeded") as Given,
+      quantityOnHand: "",
     },
     record?.id,
     onDone,
     [],
-    // No number means the medication doesn't repeat, whatever the unit reads.
-    ({ doseUnit, repeatEvery, repeatUnit, dosesPerDay, amountPerDose, refillsRemaining, supplyWarnDays, ...f }) => ({
+    // Only the fields of the way it is given are sent, so a schedule typed and then switched away from is
+    // dropped. No number means the medication doesn't repeat, whatever the unit reads.
+    ({
+      doseUnit,
+      repeatEvery,
+      repeatUnit,
+      dosesPerDay,
+      amountPerDose,
+      refillsRemaining,
+      supplyWarnDays,
+      supplyWarnDoses,
+      given,
+      quantityOnHand,
+      ...f
+    }) => ({
       ...f,
       doseUnit: doseUnit || null,
-      repeatEvery: optionalNumber(repeatEvery),
-      repeatUnit: repeatEvery.trim() ? repeatUnit : null,
-      dosesPerDay: optionalNumber(dosesPerDay),
+      repeatEvery: given === "interval" ? optionalNumber(repeatEvery) : null,
+      repeatUnit: given === "interval" && repeatEvery.trim() ? repeatUnit : null,
+      dosesPerDay: given === "daily" ? optionalNumber(dosesPerDay) : null,
       amountPerDose: optionalNumber(amountPerDose),
       refillsRemaining: optionalNumber(refillsRemaining),
-      supplyWarnDays: optionalNumber(supplyWarnDays),
+      supplyWarnDays: given === "daily" ? optionalNumber(supplyWarnDays) : null,
+      supplyWarnDoses: given === "asNeeded" ? optionalNumber(supplyWarnDoses) : null,
+      // What is on hand is counted today, and only as the medication is added.
+      ...(!record &&
+        counted(given) &&
+        quantityOnHand.trim() && { supply: { date: localToday(), quantity: Number(quantityOnHand) } }),
       dosesOnTimeline,
       interactions: ruled.map((m) => {
         const { kind, hours } = ruleOf(m.id);
@@ -349,14 +370,63 @@ export function MedicationForm({
             max={MAX_COURSE_DAYS}
           />
         </Field>
-        <Field
-          label="Doses per day"
-          htmlFor={`${id}-dosesPerDay`}
-          error={errors.dosesPerDay}
-          hint="From the vet or the label, to tick off each day's doses and, with the usual dose, estimate when the supply runs out."
-        >
-          <Input {...field("dosesPerDay")} type="number" inputMode="numeric" min={1} max={24} />
+        <Field label="How it is given" htmlFor={`${id}-given`} hint={GIVEN_HINT[form.given]} className="sm:col-span-2">
+          <Select {...field("given")}>
+            {GIVEN.map((given) => (
+              <option key={given} value={given}>
+                {GIVEN_LABEL[given]}
+              </option>
+            ))}
+          </Select>
         </Field>
+        {form.given === "daily" && (
+          <Field
+            label="Doses per day"
+            htmlFor={`${id}-dosesPerDay`}
+            error={errors.dosesPerDay}
+            hint="From the vet or the label."
+          >
+            <Input {...field("dosesPerDay")} type="number" inputMode="numeric" min={1} max={24} />
+          </Field>
+        )}
+        {form.given === "interval" && (
+          <Field
+            label="Repeats every"
+            htmlFor={`${id}-repeatEvery`}
+            error={errors.repeatEvery}
+            hint="The interval from the vet or the label."
+            className="sm:col-span-2"
+          >
+            <div className="flex gap-2">
+              <Input {...field("repeatEvery")} type="number" inputMode="numeric" min={1} max={999} className="w-24" />
+              <Select {...field("repeatUnit")} invalid={false} aria-label="Interval unit" className="flex-1">
+                {REPEAT_UNITS.map((unit) => (
+                  <option key={unit} value={unit}>
+                    {UNIT_LABEL[unit]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </Field>
+        )}
+        {!record && counted(form.given) && (
+          <Field
+            label="Quantity on hand"
+            htmlFor={`${id}-quantityOnHand`}
+            // The schema names it by its place in the body; a number left unfinished, by the field.
+            error={errors["supply.quantity"] ?? errors.quantityOnHand}
+            hint="Everything you have today, in the units of the usual dose. Leave empty if you don't keep count."
+          >
+            <Input
+              {...field("quantityOnHand")}
+              invalid={!!(errors["supply.quantity"] ?? errors.quantityOnHand)}
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+            />
+          </Field>
+        )}
         <Field
           label="Refills remaining"
           htmlFor={`${id}-refillsRemaining`}
@@ -365,34 +435,35 @@ export function MedicationForm({
         >
           <Input {...field("refillsRemaining")} type="number" inputMode="numeric" min={0} max={99} />
         </Field>
-        <Field
-          label="Warn when supply is under"
-          htmlFor={`${id}-supplyWarnDays`}
-          error={errors.supplyWarnDays}
-          hint="In days. Leave empty for no warning."
-        >
-          <Input {...field("supplyWarnDays")} type="number" inputMode="numeric" min={1} max={365} className="w-24" />
-        </Field>
+        {form.given === "daily" && (
+          <Field
+            label="Warn when supply is under"
+            htmlFor={`${id}-supplyWarnDays`}
+            error={errors.supplyWarnDays}
+            hint="In days. Leave empty for no warning."
+          >
+            <Input {...field("supplyWarnDays")} type="number" inputMode="numeric" min={1} max={365} className="w-24" />
+          </Field>
+        )}
+        {form.given === "asNeeded" && (
+          <Field
+            label="Warn when supply is under"
+            htmlFor={`${id}-supplyWarnDoses`}
+            error={errors.supplyWarnDoses}
+            hint="In doses left. Leave empty for no warning."
+          >
+            <Input
+              {...field("supplyWarnDoses")}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={9999}
+              className="w-24"
+            />
+          </Field>
+        )}
         <Field label="Reason" htmlFor={`${id}-reason`} error={errors.reason} className="sm:col-span-2">
           <Input {...field("reason")} autoComplete="off" />
-        </Field>
-        <Field
-          label="Repeats every"
-          htmlFor={`${id}-repeatEvery`}
-          error={errors.repeatEvery}
-          hint="For a dose given on an interval, such as a flea or worming treatment: the interval from the vet or the label. Leave empty otherwise."
-          className="sm:col-span-2"
-        >
-          <div className="flex gap-2">
-            <Input {...field("repeatEvery")} type="number" inputMode="numeric" min={1} max={999} className="w-24" />
-            <Select {...field("repeatUnit")} invalid={false} aria-label="Interval unit" className="flex-1">
-              {REPEAT_UNITS.map((unit) => (
-                <option key={unit} value={unit}>
-                  {UNIT_LABEL[unit]}
-                </option>
-              ))}
-            </Select>
-          </div>
         </Field>
         <div className="sm:col-span-2">
           <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
@@ -461,6 +532,22 @@ export function MedicationForm({
     </form>
   );
 }
+
+/** The ways a medication is given; the first is one with neither doses per day nor an interval. */
+const GIVEN = ["asNeeded", "daily", "interval"] as const;
+type Given = (typeof GIVEN)[number];
+const GIVEN_LABEL: Record<Given, string> = {
+  daily: "Every day",
+  interval: "On an interval",
+  asNeeded: "As needed",
+};
+const GIVEN_HINT: Record<Given, string> = {
+  daily: "Each day's doses are ticked off and, with the usual dose, the supply is counted by the day.",
+  interval: "For a dose every so many days, weeks or months, such as a flea or worming treatment.",
+  asNeeded: "On no schedule: no dose is ever due. The supply is counted down by the usual dose for each dose logged.",
+};
+/** Whether a supply is counted for a medication given this way. */
+const counted = (given: Given) => given === "daily" || given === "asNeeded";
 
 /** A new medication says what its doses are measured in, so logging one can offer amounts. */
 const measuredMedication = medicationInput.refine((m) => m.doseUnit != null, {
@@ -575,14 +662,17 @@ export function SupplyForm({
   petId,
   medicationId,
   record,
+  expected,
   onDone,
 }: {
   petId: number;
   medicationId: number;
   record?: MedicationSupply;
+  /** What should be on hand today by the last entry, for a new count to be checked against. */
+  expected?: number | null | undefined;
   onDone: () => void;
 }) {
-  const { id, errors, field, submit, actions } = useHealthForm(
+  const { id, form, errors, field, submit, actions } = useHealthForm(
     petId,
     "medication-supplies",
     medicationSupplyInput,
@@ -619,7 +709,12 @@ export function SupplyForm({
           label="Quantity on hand"
           htmlFor={`${id}-quantity`}
           error={errors.quantity}
-          hint="Everything you have, in the units of the usual dose."
+          hint={
+            // A count that differs from what the last entry leaves is the correction: it is counted from afresh.
+            !record && expected != null && form.kind === "count"
+              ? `About ${expected} should be left by the last entry. Enter what you count, in the units of the usual dose: it is counted from in its place.`
+              : "Everything you have, in the units of the usual dose."
+          }
         >
           <Input {...field("quantity")} type="number" inputMode="decimal" min={0} step="any" />
         </Field>

@@ -162,7 +162,7 @@ test("the calendar returns every pet's dated records as stored, with no status",
     ...fields,
   });
   const short = await post(`/api/pets/${zeus}/medications`, course({ endDate: "2026-11-30" }));
-  await post(`/api/pets/${zeus}/medications`, course({ drug: "Methimazole" }));
+  const plain = await post(`/api/pets/${zeus}/medications`, course({ drug: "Methimazole" }));
   const daily = await post(
     `/api/pets/${zeus}/medications`,
     course({ drug: "Prednisolone", dosesPerDay: 2, amountPerDose: 0.5, refillsRemaining: 2, supplyWarnDays: 7 }),
@@ -202,7 +202,7 @@ test("the calendar returns every pet's dated records as stored, with no status",
       { id: old.id, petId, vaccine: "Rabies", dateGiven: "2023-12-01", dueDate: "2024-12-01" },
       { id: latest.id, petId, vaccine: "Rabies", dateGiven: "2025-12-01", dueDate: null },
     ],
-    // Only courses with a last day, a repeat interval or doses per day, as entered, with the day each was last
+    // Every course, as entered (one with no interval and no doses per day is given as needed), with the day each was last
     // given, for one with doses per day the date of every dose, and the latest refill or count of its supply.
     medications: [
       {
@@ -217,6 +217,24 @@ test("the calendar returns every pet's dated records as stored, with no status",
         amountPerDose: null,
         refillsRemaining: null,
         supplyWarnDays: null,
+        supplyWarnDoses: null,
+        lastDose: null,
+        doseDates: [],
+        supply: null,
+      },
+      {
+        id: plain.id,
+        petId: zeus,
+        drug: "Methimazole",
+        startDate: "2026-11-20",
+        endDate: null,
+        repeatEvery: null,
+        repeatUnit: null,
+        dosesPerDay: null,
+        amountPerDose: null,
+        refillsRemaining: null,
+        supplyWarnDays: null,
+        supplyWarnDoses: null,
         lastDose: null,
         doseDates: [],
         supply: null,
@@ -234,10 +252,11 @@ test("the calendar returns every pet's dated records as stored, with no status",
         // One refill was recorded.
         refillsRemaining: 1,
         supplyWarnDays: 7,
+        supplyWarnDoses: null,
         lastDose: "2026-11-21",
         doseDates: ["2026-11-20", "2026-11-21", "2026-11-21"],
         // The latest by its date, not by when it was entered.
-        supply: { date: "2026-11-22", quantity: 27.5 },
+        supply: { date: "2026-11-22", quantity: 27.5, dosesSince: 0 },
       },
       {
         id: flea.id,
@@ -251,6 +270,7 @@ test("the calendar returns every pet's dated records as stored, with no status",
         amountPerDose: null,
         refillsRemaining: null,
         supplyWarnDays: null,
+        supplyWarnDoses: null,
         lastDose: "2026-08-01",
         // Sent only for a course with doses per day.
         doseDates: [],

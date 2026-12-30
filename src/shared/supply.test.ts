@@ -1,16 +1,18 @@
 import { expect, test } from "bun:test";
-import { runOutDate, supplyStatus, type Supplied } from "./supply";
+import { dosesSince, onHand, runOutDate, supplyStatus, type Supplied } from "./supply";
 
 const medication = (fields: Partial<Supplied> = {}): Supplied => ({
   startDate: "2026-01-01",
   endDate: null,
+  repeatEvery: null,
   dosesPerDay: 2,
   amountPerDose: 0.5,
   supplyWarnDays: 7,
+  supplyWarnDoses: null,
   refillsRemaining: 2,
   ...fields,
 });
-const counted = (quantity: number, date = "2026-11-01") => ({ date, quantity });
+const counted = (quantity: number, date = "2026-11-01", dosesSince = 0) => ({ date, quantity, dosesSince });
 
 test("half a tablet twice a day uses one tablet a day from the day of the count", () => {
   // 30 tablets cover Nov 1 to Nov 30; Dec 1 is the first day without its doses.
@@ -83,4 +85,72 @@ test("nothing is estimated for a medication that has ended, a supply that outlas
     runsOutOn: "2027-01-09",
     low: false,
   });
+});
+
+test("what is left of a daily medication is the count less each day's doses since", () => {
+  // Half a tablet twice a day: one tablet for each day from the count to yesterday.
+  expect(onHand(medication(), counted(30), "2026-11-01")).toBe(30);
+  expect(onHand(medication(), counted(30), "2026-11-11")).toBe(20);
+  expect(onHand(medication(), counted(30), "2026-12-25")).toBe(0);
+  expect(onHand(medication({ amountPerDose: 0.1, dosesPerDay: 3 }), counted(0.9), "2026-11-03")).toBe(0.3);
+  // Counted before its first day, and after its last: only the days it is given use any.
+  expect(onHand(medication({ startDate: "2026-11-10" }), counted(10), "2026-11-12")).toBe(8);
+  expect(onHand(medication({ endDate: "2026-11-05" }), counted(30), "2026-11-20")).toBe(25);
+  // The doses logged are not read: it counts by the schedule.
+  expect(onHand(medication(), counted(30, "2026-11-01", 9), "2026-11-11")).toBe(20);
+  expect(onHand(medication(), null, "2026-11-11")).toBeNull();
+  // One that repeats on an interval is not counted.
+  expect(onHand(medication({ dosesPerDay: null, repeatEvery: 1 }), counted(30), "2026-11-11")).toBeNull();
+  expect(onHand(medication({ amountPerDose: null }), counted(30), "2026-11-11")).toBeNull();
+});
+
+const asNeeded = (fields: Partial<Supplied> = {}) =>
+  medication({ dosesPerDay: null, supplyWarnDays: null, supplyWarnDoses: 3, ...fields });
+
+test("what is left of an as-needed medication is the count less the doses logged since", () => {
+  expect(onHand(asNeeded(), counted(10), "2026-12-25")).toBe(10);
+  expect(onHand(asNeeded(), counted(10, "2026-11-01", 5), "2026-12-25")).toBe(7.5);
+  expect(onHand(asNeeded({ amountPerDose: 0.1 }), counted(0.9, "2026-11-01", 3), "2026-11-02")).toBe(0.6);
+  expect(onHand(asNeeded(), counted(1, "2026-11-01", 5), "2026-12-25")).toBe(0);
+  expect(onHand(asNeeded({ amountPerDose: null }), counted(10), "2026-12-25")).toBeNull();
+  expect(onHand(asNeeded(), null, "2026-12-25")).toBeNull();
+});
+
+test("a dose counts against a supply entry when it was given after the entry was made", () => {
+  const entry = { date: "2026-11-10", createdAt: 500 };
+  const doses = [
+    { date: "2026-11-09", createdAt: 900 },
+    // The morning's dose was gone from the bottle by the time it was counted.
+    { date: "2026-11-10", createdAt: 400 },
+    { date: "2026-11-10", createdAt: 600 },
+    { date: "2026-11-11", createdAt: 100 },
+  ];
+  expect(dosesSince(entry, doses)).toBe(2);
+  expect(dosesSince(entry, [])).toBe(0);
+});
+
+test("an as-needed supply is low at the doses left that were asked for, and out with no dose left", () => {
+  // Ten counted at half a tablet a dose, warning at three doses left.
+  const status = (dosesSince: number, fields: Partial<Supplied> = {}) =>
+    supplyStatus(asNeeded(fields), counted(10, "2026-11-01", dosesSince), "2026-12-25");
+  expect(status(0)).toEqual({ runsOutOn: null, left: 10, doses: 20, low: false, out: false, renew: false });
+  expect(status(16)).toMatchObject({ left: 2, doses: 4, low: false, out: false });
+  expect(status(17)).toMatchObject({ left: 1.5, doses: 3, low: true, out: false });
+  expect(status(20)).toMatchObject({ left: 0, doses: 0, low: true, out: true });
+  // Only whole doses count: less than one usual dose is none to give.
+  expect(status(0, { amountPerDose: 4 })).toMatchObject({ left: 10, doses: 2, low: true, out: false });
+  expect(status(2, { amountPerDose: 4 })).toMatchObject({ left: 2, doses: 0, low: true, out: true });
+  expect(status(0, { amountPerDose: 0.3 })).toMatchObject({ doses: 33 });
+  // No number of doses entered: it is counted, and nothing warns.
+  expect(status(20, { supplyWarnDoses: null })).toMatchObject({ left: 0, low: false, out: true });
+  expect(status(0, { refillsRemaining: 0 })).toMatchObject({ renew: true });
+  // The days of warning belong to a schedule, which it does not have.
+  expect(status(0, { supplyWarnDays: 365 })).toMatchObject({ low: false });
+});
+
+test("an as-needed supply has no status without a count, once ended, or for a pet that has died", () => {
+  expect(supplyStatus(asNeeded(), null, "2026-12-25")).toBeNull();
+  expect(supplyStatus(asNeeded({ amountPerDose: null }), counted(10), "2026-12-25")).toBeNull();
+  expect(supplyStatus(asNeeded({ endDate: "2026-12-01" }), counted(10), "2026-12-25")).toBeNull();
+  expect(supplyStatus(asNeeded(), counted(10), "2026-12-25", "2026-12-20")).toBeNull();
 });

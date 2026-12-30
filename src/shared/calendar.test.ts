@@ -72,6 +72,7 @@ const course = (id: number, petId: number, drug: string, endDate: string | null,
   amountPerDose: null,
   refillsRemaining: null,
   supplyWarnDays: null,
+  supplyWarnDoses: null,
   supply: null,
   ...repeat,
 });
@@ -299,7 +300,12 @@ test("events are in date order, untimed first, then by time, pet and title", () 
 test("a medication's supply is on the calendar the day it runs out, late until a refill or count is recorded", () => {
   // Half a tablet twice a day.
   const supplied = (id: number, drug: string, date: string, quantity: number, fields: object = {}) =>
-    course(id, 1, drug, null, { dosesPerDay: 2, amountPerDose: 0.5, supply: { date, quantity }, ...fields });
+    course(id, 1, drug, null, {
+      dosesPerDay: 2,
+      amountPerDose: 0.5,
+      supply: { date, quantity, dosesSince: 0 },
+      ...fields,
+    });
   const events = calendarEvents(
     data({
       pets: [MISO, { ...BISCUIT, deceasedOn: "2026-01-12" }],
@@ -312,7 +318,10 @@ test("a medication's supply is on the calendar the day it runs out, late until a
         supplied(5, "Gabapentin", "2026-11-20", 20, { endDate: "2026-12-09" }),
         // No count, or no amount per dose: no estimate.
         course(6, 1, "Atenolol", null, { dosesPerDay: 2, amountPerDose: 0.5 }),
-        course(7, 1, "Amlodipine", null, { dosesPerDay: 2, supply: { date: "2026-11-20", quantity: 20 } }),
+        course(7, 1, "Amlodipine", null, {
+          dosesPerDay: 2,
+          supply: { date: "2026-11-20", quantity: 20, dosesSince: 0 },
+        }),
         { ...supplied(8, "Insulin", "2026-11-20", 3), petId: 2 },
       ],
     }),

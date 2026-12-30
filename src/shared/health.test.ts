@@ -344,6 +344,68 @@ test("a course's length counts its first and last day, and a length gives the la
 });
 
 // Ten days, twice a day, from the 20th to the 29th.
+test("a medication given as needed, with no doses per day or interval, warns at a number of doses left", () => {
+  const input = (fields: object) => ({
+    drug: "Trazodone",
+    dose: "",
+    frequency: "",
+    startDate: "2026-11-20",
+    endDate: "",
+    reason: "",
+    notes: "",
+    ...fields,
+  });
+  const issues = (fields: object) =>
+    medicationInput.safeParse(input(fields)).error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  // A body from before it existed has no doses to warn at.
+  expect(medicationInput.parse(input({}))).toMatchObject({ supplyWarnDoses: null });
+  expect(medicationInput.parse(input({ amountPerDose: 0.25, supplyWarnDoses: 10 }))).toMatchObject({
+    dosesPerDay: null,
+    repeatEvery: null,
+    supplyWarnDoses: 10,
+  });
+  for (const supplyWarnDoses of [0, -1, 1.5, 10_000, "2"]) {
+    expect(issues({ amountPerDose: 1, supplyWarnDoses })).toEqual([
+      "supplyWarnDoses: Use a whole number of doses from 1 to 9999",
+    ]);
+  }
+  // Doses are counted in usual doses, so there must be one.
+  expect(issues({ supplyWarnDoses: 10 })).toEqual([
+    "amountPerDose: Enter the usual dose, which the supply is counted by",
+  ]);
+});
+
+test("a new medication can carry what is on hand, as a quantity and the day it was counted", () => {
+  const input = (supply: unknown) => ({
+    drug: "Trazodone",
+    dose: "",
+    frequency: "",
+    startDate: "2026-11-20",
+    endDate: "",
+    reason: "",
+    notes: "",
+    amountPerDose: 0.5,
+    supply,
+  });
+  const issues = (supply: unknown) =>
+    medicationInput.safeParse(input(supply)).error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  expect(medicationInput.parse(input(undefined)).supply).toBeUndefined();
+  expect(medicationInput.parse(input({ date: "2026-11-20", quantity: 12.5 })).supply).toEqual({
+    date: "2026-11-20",
+    quantity: 12.5,
+  });
+  expect(issues({ date: "2026-11-20", quantity: -1 })).toEqual([
+    "supply.quantity: Use a number from 0, with up to 3 decimals",
+  ]);
+  expect(issues({ date: "2999-01-01", quantity: 1 })).toEqual(["supply.date: Can't be in the future"]);
+  // A quantity is counted down by the usual dose, so there must be one.
+  expect(
+    medicationInput
+      .safeParse({ ...input({ date: "2026-11-20", quantity: 12 }), amountPerDose: null })
+      .error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`),
+  ).toEqual(["amountPerDose: Enter the usual dose, which the supply is counted by"]);
+});
+
 const antibiotic = { startDate: "2026-11-20", endDate: "2026-11-29", dosesPerDay: 2 };
 const twice = (...days: string[]) => days.flatMap((day) => [day, day]);
 

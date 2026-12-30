@@ -471,11 +471,25 @@ export function writeTools(ctx: AppContext): RecordTool[] {
         endDate: optionalDay("The last day; none while it goes on"),
         reason: text("What it is for"),
         notes: text("Anything worth noting"),
-        dosesPerDay: count("Doses a day, for one given every day. Not with repeatEvery"),
+        dosesPerDay: count(
+          "Doses a day, for one given every day. Not with repeatEvery. With neither it is given as needed: no dose is due and its supply counts down by the doses logged",
+        ),
         repeatEvery: count("For one given on an interval: every this many repeatUnits"),
         repeatUnit: z.enum(REPEAT_UNITS).nullable().optional().describe("The unit of repeatEvery"),
         refillsRemaining: count("Refills left on the prescription"),
-        supplyWarnDays: count("How many days before it runs out to warn"),
+        supplyWarnDays: count("How many days before it runs out to warn, for one with dosesPerDay"),
+        supplyWarnDoses: count(
+          "For one given as needed: warns once this many usual doses are left. Needs amountPerDose",
+        ),
+        supply: z
+          .strictObject({
+            date: z.string().describe("The day the quantity was counted, YYYY-MM-DD"),
+            quantity: z.number().describe("All that was on hand that day, in the medication's dose unit"),
+          })
+          .optional()
+          .describe(
+            "What is on hand, for a new medication only; needs amountPerDose. Later refills and counts go with save_supply",
+          ),
         dosesOnTimeline: z
           .boolean()
           .optional()

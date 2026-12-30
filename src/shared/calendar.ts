@@ -37,7 +37,7 @@ export type CalendarData = {
   pets: CalendarPet[];
   vaccinations: { id: number; petId: number; vaccine: string; dateGiven: string; dueDate: string | null }[];
   /**
-   * Courses that have an end date, a repeat interval or doses per day.
+   * Courses that have an end date, a repeat interval or doses per day, or are given as needed.
    * `lastDose` is the latest date in the dose log; `doseDates` is every date
    * in it, for a course with doses per day only; `supply` is its latest
    * refill or count.
@@ -148,8 +148,9 @@ export function calendarEvents(data: CalendarData, today: string): CalendarEvent
         });
       }
       // A supply that has run out wants a refill or a count until one is recorded.
+      // An as-needed medication has no day it runs out, so nothing to show here.
       const supply = supplyStatus(course, course.supply, today);
-      if (supply) {
+      if (supply?.runsOutOn) {
         events.push({
           kind: "supply",
           key: `supply-${course.id}`,
